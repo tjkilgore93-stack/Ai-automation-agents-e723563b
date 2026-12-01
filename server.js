@@ -8,6 +8,15 @@ const root = join(fileURLToPath(new URL('.', import.meta.url)), '.');
 const publicDir = join(root, 'public');
 const dataDir = join(root, 'data');
 const dataFile = join(dataDir, 'store.json');
+// Only these repository-root files are intentionally exposed as legacy web assets.
+// Everything else must live under public/ to be served.
+const ROOT_PUBLIC_FILES = new Set([
+  'index.html',
+  'styles.css',
+  'app.js',
+  'success.html',
+  'course.html'
+]);
 const port = Number(process.env.PORT || 3000);
 const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
 const product = {
@@ -360,21 +369,23 @@ async function staticFile(pathname, response) {
   } catch {
     return json(response, 404, { error: 'Not found' });
   }
+
   const requested = normalize(join(publicDir, fileName));
-  const repositoryUpload = normalize(join(root, fileName));
-  const withinPublicDir = withinDirectory(publicDir, requested);
-  const withinRoot = withinDirectory(root, repositoryUpload);
-  if (!withinPublicDir && !withinRoot) return json(response, 404, { error: 'Not found' });
+  if (!withinDirectory(publicDir, requested)) {
+    return json(response, 404, { error: 'Not found' });
+  }
+
   try {
     let candidate = requested;
     let content;
     try {
-      if (!withinPublicDir) throw Object.assign(new Error('Not found'), { code: 'ENOENT' });
       content = await readFile(candidate);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      if (!withinRoot) throw error;
-      candidate = repositoryUpload;
+      // Preserve the legacy root-level website assets without exposing arbitrary
+      // application source, configuration, data, or deployment files.
+      if (!ROOT_PUBLIC_FILES.has(fileName)) throw error;
+      candidate = join(root, fileName);
       content = await readFile(candidate);
     }
     const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
