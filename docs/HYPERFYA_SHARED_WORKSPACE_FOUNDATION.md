@@ -222,3 +222,18 @@ Do not add the supplied Express route or its SQL to the current Next.js/Supabase
 ### Scope boundary
 
 This is an architecture decision, not permission to deploy or alter the production Supabase project. No analytics route, table, SQL migration, or UI has been added yet. Implementation begins only after source-of-truth data inventory and schema verification, and any production migration remains a separate explicit approval gate.
+
+
+## Initial dashboard implementation checkpoint
+
+The repository now includes role-gated dashboard entry points in the existing Next.js app:
+
+- `/dashboard/analytics` checks for `app_metadata.workspace_role = 'founder'`.
+- `/dashboard/my-performance` checks for `app_metadata.workspace_role = 'employee'`.
+- The shared dashboard shows only the navigation item appropriate to the verified role.
+- Role parsing is isolated in one helper and has tests rejecting `user_metadata`, top-level role values, and unknown roles.
+- The auth CI workflow runs the new authorization tests before type-check/build.
+
+**Important limitations:** the code does not provision any roles. A trusted administrative provisioning step must assign the protected Supabase `app_metadata.workspace_role` claim. The current Supabase project schema contains only `public.profiles`; it has no analytics source tables. The funnel's lead/order/subscription data is stored separately in a local JSON store, not in a durable shared database. Therefore both analytics pages currently show an explicit unconnected-data state rather than fabricated metrics.
+
+This checkpoint is application-level route gating only. No analytics table or RLS policy has been added, because there is no verified metrics schema to protect yet. Before exposing real figures, implement and test database-level row isolation for founder and employee queries, connect a durable source of truth, and verify the source's definitions for leads, attempts, conversions, refunds, and attributed revenue. No production Supabase roles, schema, DNS, or deployment were changed.
