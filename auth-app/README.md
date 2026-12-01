@@ -67,6 +67,14 @@ Never add a Supabase service-role/secret key to this app, a browser bundle, or a
 The existing root `hyperfya` Worker and public website must remain unchanged. Do not change DNS or bind `auth.hyperfya.com` until the domain's current DNS records, Worker preview, callback flow, and rollback plan have been reviewed.
 
 
+## Root funnel deployment boundary
+
+The repository root is **not yet a Cloudflare Workers application**. Its `server.js` starts a Node.js HTTP server and persists leads, orders, subscriptions, and processed webhook IDs through `node:fs` to `data/store.json`. The current `render.yaml` describes a Node web service with a persistent disk. The root app has no Wrangler configuration or Workers entry point.
+
+Do not point the root directory at the `hyperfya-auth` Worker, and do not treat the existing `hyperfya` Workers build as proof that the root Node service is Workers-compatible. A deliberate root-app migration would need a separate design and acceptance review, including durable storage (for example, D1 or another supported database), Stripe webhook idempotency, email delivery, and rollback behavior. A Workers runtime must not be assumed to provide the persistent local filesystem used by the current funnel.
+
+Until that migration is separately reviewed and approved, keep the root Node funnel and its existing data/persistence boundary unchanged. The auth app remains a separate Worker with its own preview and production gates.
+
 ## Supabase Auth URL and email settings
 
 In the Supabase dashboard for project `yxrspvibmnfgnytijedd`, open **Authentication → URL Configuration**:
