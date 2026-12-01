@@ -26,7 +26,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <a className="nav-item active" href="#overview"><span className="nav-icon">◈</span>Overview</a>
           <a className="nav-item" href="#agents"><span className="nav-icon">✳</span>AI Agents<span className="nav-soon">NEXT</span></a>
           <a className="nav-item" href="#workflows"><span className="nav-icon">⌘</span>Workflows<span className="nav-soon">NEXT</span></a>
-          <a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a>
+          <a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a><a className="nav-item" href="#profile"><span className="nav-icon">◎</span>Account</a>
         </nav>
         <div className="sidebar-bottom">
           <div className="account-card">
@@ -40,7 +40,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <section className="workspace-main" id="overview">
         <header className="workspace-topbar">
           <div className="breadcrumb">Workspace <span>/</span> Overview</div>
-          <div className="topbar-right"><span className="secure-label"><i /> Secure session</span><span className="topbar-avatar">{displayName.slice(0, 1).toUpperCase()}</span></div>
+          <div className="topbar-right"><span className="secure-label"><i /> Secure session</span><span className="topbar-avatar">{displayName.slice(0, 1).toUpperCase()}</span><form action={logout} className="topbar-logout"><button type="submit">Sign out</button></form></div>
         </header>
 
         <div className="workspace-content">
