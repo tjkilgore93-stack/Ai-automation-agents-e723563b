@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -26,20 +26,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            auth-app/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Test root application
         run: |
           npm ci
           npm test
 
+      # auth-app intentionally has no committed lockfile yet. Use npm install
+      # until a reviewed lockfile is added; do not run npm ci without one.
       - name: Install auth app dependencies
         working-directory: auth-app
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
-      - name: Build auth app
+      - name: Validate auth app
         working-directory: auth-app
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -48,4 +48,5 @@ jobs:
         run: |
           npm run typecheck
           npm run test:runtime
+          npm run test:workspace
           npm run build
