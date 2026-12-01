@@ -166,7 +166,7 @@ test('allowlisted repository-root website assets remain publicly available', asy
 
   const homepage = await fetch(new URL('/', origin));
   assert.equal(homepage.status, 200);
-  assert.match(await homepage.text(), /AI Agent/);
+  assert.match(await homepage.text(), /Hyperfya/);
 });
 
 test('repository-root application and configuration files are not publicly served', async () => {
@@ -239,22 +239,29 @@ test('subscription checkout creates a Stripe subscription session using its own 
   }
 });
 
-test('homepage serves the HVAC sales funnel and retains both form hooks', async () => {
+test('homepage serves one valid Hyperfya document with a free scorecard and separate Bootcamp checkout', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
+  assert.match(html, /<title>Hyperfya \\| AI Receptionist/);
   assert.match(html, /Turn missed calls into/);
-  assert.match(html, /id="lead-form"/);
+  assert.match(html, /id="scorecard"/);
+  assert.match(html, /id="scorecard-form"/);
   assert.match(html, /id="checkout-form"/);
-  assert.match(html, /Managed Growth/);
-  assert.match(html, /\$499/);
-  assert.match(html, /id="managed-growth-form"/);
+  assert.match(html, /\\$297/);
+  assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
+  assert.equal((html.match(/<html\\b/gi) || []).length, 1);
+  assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
+  assert.doesNotMatch(html, /id="lead-form"/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.match(appScript, /managed-growth-form/);
-  assert.match(appScript, /\/api\/subscription\/checkout/);
+  assert.match(appScript, /scorecard-form/);
+  assert.match(appScript, /\\/api\\/leads/);
+  assert.match(appScript, /if \\(managedGrowthForm\\)/);
+  assert.match(appScript, /\\/api\\/subscription\\/checkout/);
+  assert.match(appScript, /if \\(checkoutForm\\)/);
 });
 
 test('path traversal attempts are rejected', async () => {
