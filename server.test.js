@@ -268,6 +268,34 @@ test('homepage serves one valid Hyperfya document with a free scorecard and sepa
   assert.ok(appScript.includes('if (checkoutForm)'));
 });
 
+test('lead capture reports missing email configuration instead of claiming delivery', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  process.env.NODE_ENV = 'test';
+  try {
+    const result = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'not-configured-' + Date.now() + '@example.com', consent: true })
+    });
+    assert.equal(result.response.status, 503);
+    assert.match(result.data.error, /email delivery is not configured/i);
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+
 test('lead capture sends the normalized HVAC scorecard URL with an idempotency key only once', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
