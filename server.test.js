@@ -239,24 +239,27 @@ test('subscription checkout creates a Stripe subscription session using its own 
   }
 });
 
-test('homepage serves the HVAC sales funnel and retains both form hooks', async () => {
+test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.match(html, /Turn missed calls into/);
-  assert.match(html, /id="lead-form"/);
-  assert.match(html, /id="checkout-form"/);
   assert.match(html, /Managed Growth/);
-  assert.match(html, /\$499/);
-  assert.match(html, /id="managed-growth-form"/);
+  assert.match(html, /Discuss managed service/);
+  assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
+  assert.equal((html.match(/<\\/html>/gi) || []).length, 1);
+  assert.equal((html.match(/id="lead-form"/g) || []).length, 1);
+  assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
+  assert.doesNotMatch(html, /id="managed-growth-form"/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.match(appScript, /managed-growth-form/);
-  assert.match(appScript, /\/api\/subscription\/checkout/);
+  assert.match(appScript, /document\\.querySelector\\('#lead-form'\\)/);
+  assert.match(appScript, /document\\.querySelector\\('#checkout-form'\\)/);
+  assert.doesNotMatch(appScript, /managed-growth-form/);
+  assert.doesNotMatch(appScript, /\\/api\\/subscription\\/checkout/);
 });
-
 test('path traversal attempts are rejected', async () => {
   const { response, data } = await request('/..%2Fpackage.json');
 
