@@ -166,7 +166,7 @@ test('allowlisted repository-root website assets remain publicly available', asy
 
   const homepage = await fetch(new URL('/', origin));
   assert.equal(homepage.status, 200);
-  assert.match(await homepage.text(), /AI Agent/);
+  assert.match(await homepage.text(), /Hyperfya/);
 });
 
 test('repository-root application and configuration files are not publicly served', async () => {
