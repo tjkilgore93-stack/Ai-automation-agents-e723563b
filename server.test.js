@@ -331,9 +331,9 @@ test('lead capture uses a normalized public scorecard URL and idempotent Resend 
     assert.equal(data.ok, true);
     assert.match(data.message, /scorecard is on its way/i);
     assert.match(sentEmail.subject, /Hyperfya HVAC Call-Handling Scorecard/);
-    assert.match(sentEmail.html, /https:\\/\\/hyperfya\\.example\\/hvac-call-handling-scorecard\\.html/);
+    assert.ok(sentEmail.html.includes('https://hyperfya.example/hvac-call-handling-scorecard.html'));
     assert.match(sentEmail.html, /Unsubscribe/);
-    assert.match(sentOptions.headers['Idempotency-Key'], /^hvac-scorecard\\//);
+    assert.ok(sentOptions.headers['Idempotency-Key'].startsWith('hvac-scorecard/'));
 
     const repeated = await request('/api/leads', {
       method: 'POST',
