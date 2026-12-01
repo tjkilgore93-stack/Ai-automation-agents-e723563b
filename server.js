@@ -232,23 +232,70 @@ async function sendCourseEmail(email, token) {
   return result.ok;
 }
 
-async function sendLeadEmail(email) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) return false;
-  const unsubscribe = `${baseUrl}/api/unsubscribe?email=${encodeURIComponent(email)}&token=${accessToken(email)}`;
-  const result = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      from: process.env.FROM_EMAIL,
-      to: [email],
-      subject: 'Your AI automation scorecard',
-      html: `<p>Use this scorecard to choose one repeatable task to automate this week.</p><p>Reply with your task and we will help you think through the workflow.</p><p><a href="${unsubscribe}">Unsubscribe</a></p>`
-    })
-  });
-  return result.ok;
+const leadDeliveryLocks = new Map();
+
+async function withLeadDeliveryLock(key, operation) {
+  const previous = leadDeliveryLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  leadDeliveryLocks.set(key, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (leadDeliveryLocks.get(key) === current) leadDeliveryLocks.delete(key);
+  }
+}
+
+async function sendLeadEmail(email, idempotencyKey) {
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) {
+    return { configured: false, sent: false };
+  }
+  const origin = getPublicBaseUrl();
+  if (!origin) {
+    console.error('Lead email skipped: BASE_URL must be a valid public HTTPS origin in production.');
+    return { configured: false, sent: false };
+  }
+  const unsubscribeUrl = new URL(
+    `/api/unsubscribe?email=${encodeURIComponent(email)}&token=${accessToken(email)}`,
+    `${origin}/`
+  ).toString();
+  const scorecardUrl = new URL('/hvac-call-handling-scorecard.html', `${origin}/`).toString();
+
+  let result;
+  try {
+    result = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey
+      },
+      body: JSON.stringify({
+        from: process.env.FROM_EMAIL,
+        to: [email],
+        subject: 'Your Hyperfya HVAC Call-Handling Scorecard',
+        html: `<p>Thanks for requesting the Hyperfya HVAC Call-Handling Scorecard.</p><p><a href="${scorecardUrl}">Open your 10-point HVAC Call-Handling Scorecard</a></p><p>Use it to identify where calls, intake details, handoffs, and follow-up may be slipping through. Reply to this email if you would like to discuss one practical improvement for your team.</p><p><a href="${unsubscribeUrl}">Unsubscribe</a></p>`
+      })
+    });
+  } catch (error) {
+    console.error('Lead email request failed or timed out.', {
+      name: error?.name || 'Error',
+      message: error?.message || 'Unknown email provider error'
+    });
+    return { configured: true, sent: false };
+  }
+
+  if (!result.ok) {
+    const providerBody = (await result.text().catch(() => '')).slice(0, 500);
+    console.error('Lead email provider rejected the request.', {
+      status: result.status,
+      response: providerBody
+    });
+  }
+  return { configured: true, sent: result.ok };
 }
 
 async function handleLead(request, response) {
@@ -256,18 +303,72 @@ async function handleLead(request, response) {
   const email = String(input.email || '').trim().toLowerCase();
   if (!isEmail(email)) return json(response, 400, { error: 'Enter a valid email address.' });
   if (input.consent !== true) return json(response, 400, { error: 'Consent is required to receive the scorecard.' });
-  const store = await loadStore();
-  if (store.leads.some((lead) => lead.email === email && lead.unsubscribedAt)) {
-    return json(response, 409, { error: 'This address is unsubscribed. Use a different address to opt in.' });
-  }
-  if (!store.leads.some((lead) => lead.email === email)) {
-    store.leads.push({ id: randomUUID(), email, consentAt: new Date().toISOString(), source: String(input.source || 'landing-page') });
-    await saveStore(store);
-  }
-  await sendLeadEmail(email);
-  return json(response, 201, { ok: true, message: 'Check your inbox for the scorecard and next steps.' });
-}
 
+  return withLeadDeliveryLock(email, async () => {
+    const store = await loadStore();
+    let lead = store.leads.find((item) => item.email === email);
+    if (lead?.unsubscribedAt) {
+      return json(response, 409, { error: 'This address is unsubscribed. Use a different address to opt in.' });
+    }
+    if (!lead) {
+      lead = {
+        id: randomUUID(),
+        email,
+        consentAt: new Date().toISOString(),
+        source: String(input.source || 'landing-page')
+      };
+      store.leads.push(lead);
+    }
+    if (lead.emailDelivery?.status === 'sent') {
+      return json(response, 200, {
+        ok: true,
+        message: 'Your scorecard email was already sent. Please check your inbox.'
+      });
+    }
+
+    const previousAttempt = lead.emailDelivery?.status === 'pending'
+      ? lead.emailDelivery.attemptStartedAt
+      : null;
+    if (previousAttempt && Date.now() - Date.parse(previousAttempt) > 23 * 60 * 60 * 1000) {
+      return json(response, 202, {
+        ok: true,
+        message: 'Your scorecard email is still awaiting delivery confirmation. Please do not submit again; contact Hyperfya if it has not arrived.'
+      });
+    }
+
+    lead.id ||= createHash('sha256').update(email).digest('hex');
+    const idempotencyKey = `hvac-scorecard/${lead.id}`;
+    lead.emailDelivery = {
+      status: 'pending',
+      idempotencyKey,
+      attemptStartedAt: previousAttempt || new Date().toISOString()
+    };
+    await saveStore(store);
+
+    const delivery = await sendLeadEmail(email, idempotencyKey);
+    if (!delivery.configured) {
+      lead.emailDelivery.status = 'not_configured';
+      await saveStore(store);
+      return json(response, 503, {
+        error: 'Your request was saved, but scorecard email delivery is not configured. Please try again later.'
+      });
+    }
+    if (!delivery.sent) {
+      await saveStore(store);
+      return json(response, 502, {
+        error: 'Your request was saved, but email delivery could not be confirmed. Please avoid repeated submissions while delivery is checked.'
+      });
+    }
+
+    lead.emailDelivery.status = 'sent';
+    lead.emailDelivery.sentAt = new Date().toISOString();
+    await saveStore(store);
+    return json(response, 201, {
+      ok: true,
+      message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.'
+    });
+  });
+}
 async function handleCheckout(request, response) {
   const input = await body(request);
   const email = String(input.email || '').trim().toLowerCase();
