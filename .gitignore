@@ -1,6 +1,9 @@
 # Node
 
 # Logs
+
+# Runtime customer, order, and subscription records
+/data/
 logs
 *.log
 npm-debug.log*
