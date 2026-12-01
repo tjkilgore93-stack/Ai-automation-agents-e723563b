@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import { logout } from '@/app/auth/actions'
 import { updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
