@@ -255,10 +255,10 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.match(appScript, /document\\.querySelector\\('#lead-form'\\)/);
-  assert.match(appScript, /document\\.querySelector\\('#checkout-form'\\)/);
+  assert.ok(appScript.includes("document.querySelector('#lead-form')"));
+  assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
   assert.doesNotMatch(appScript, /managed-growth-form/);
-  assert.doesNotMatch(appScript, /\\/api\\/subscription\\/checkout/);
+  assert.ok(!appScript.includes('/api/subscription/checkout'));
 });
 test('path traversal attempts are rejected', async () => {
   const { response, data } = await request('/..%2Fpackage.json');
