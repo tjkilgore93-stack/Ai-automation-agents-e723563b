@@ -260,6 +260,76 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.doesNotMatch(appScript, /managed-growth-form/);
   assert.ok(!appScript.includes('/api/subscription/checkout'));
 });
+test('HVAC call-handling scorecard is publicly served from the explicit asset allowlist', async () => {
+  const response = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /^text\/html; charset=utf-8$/);
+  assert.match(html, /HVAC Call-Handling Scorecard/);
+  assert.match(html, /10-point self-assessment/i);
+});
+
+test('lead capture does not claim email was sent when Resend is not configured', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  try {
+    const { response, data } = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `not-configured-${Date.now()}@example.com`, consent: true })
+    });
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.match(data.message, /email delivery is not configured/i);
+    assert.doesNotMatch(data.message, /check your inbox/i);
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+  }
+});
+
+test('lead capture email links to the HVAC scorecard when Resend succeeds', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  const originalFetch = globalThis.fetch;
+  let sentEmail;
+  process.env.RESEND_API_KEY = 're_test_hyperfya';
+  process.env.FROM_EMAIL = 'hello@example.com';
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === 'https://api.resend.com/emails') {
+      sentEmail = JSON.parse(options.body);
+      return new Response(JSON.stringify({ id: 'email_test_123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `scorecard-${Date.now()}@example.com`, consent: true })
+    });
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.match(data.message, /scorecard is on its way/i);
+    assert.match(sentEmail.subject, /Hyperfya HVAC Call-Handling Scorecard/);
+    assert.match(sentEmail.html, /hvac-call-handling-scorecard\.html/);
+    assert.match(sentEmail.html, /Unsubscribe/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+  }
+});
+
 test('path traversal attempts are rejected', async () => {
   const { response, data } = await request('/..%2Fpackage.json');
 
