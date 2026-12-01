@@ -3,12 +3,15 @@ import { redirect } from 'next/navigation'
 import { logout } from '@/app/auth/actions'
 import { updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
+import { getWorkspaceRole } from '@/lib/workspace/access.mjs'
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string }> }) {
   const supabase = await createClient()
   const { data, error: claimsError } = await supabase.auth.getClaims()
-  const userId = data?.claims?.sub
-  if (claimsError || !userId) redirect('/login')
+  const claims = data?.claims as Record<string, unknown> | undefined
+  const userId = claims?.sub
+  if (claimsError || typeof userId !== 'string' || !userId) redirect('/login')
+  const workspaceRole = getWorkspaceRole(claims)
 
   const email = typeof data.claims.email === 'string' ? data.claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
@@ -26,7 +29,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <a className="nav-item active" href="#overview"><span className="nav-icon">◈</span>Overview</a>
           <a className="nav-item" href="#agents"><span className="nav-icon">✳</span>AI Agents<span className="nav-soon">NEXT</span></a>
           <a className="nav-item" href="#workflows"><span className="nav-icon">⌘</span>Workflows<span className="nav-soon">NEXT</span></a>
-          <a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a><a className="nav-item" href="#profile"><span className="nav-icon">◎</span>Account</a>
+          <a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a>{workspaceRole === 'founder' ? <Link className="nav-item" href="/dashboard/analytics"><span className="nav-icon">▥</span>Analytics</Link> : workspaceRole === 'employee' ? <Link className="nav-item" href="/dashboard/my-performance"><span className="nav-icon">◫</span>My performance</Link> : null}<a className="nav-item" href="#profile"><span className="nav-icon">◎</span>Account</a>
         </nav>
         <div className="sidebar-bottom">
           <div className="account-card">
@@ -49,6 +52,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
           </div>
 
+          {!workspaceRole && <p className="workspace-notice" role="status">Your workspace role has not been assigned yet. Founder access and employee permissions will appear here after secure account provisioning.</p>}
           {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
           {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}
 
