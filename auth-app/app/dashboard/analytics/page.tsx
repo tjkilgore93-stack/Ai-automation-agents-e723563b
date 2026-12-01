@@ -21,7 +21,7 @@ export default async function FounderAnalyticsPage() {
         <span className="analytics-access">FOUNDER ACCESS</span>
       </header>
       <section className="analytics-content">
-        <div className="eyebrow">DYNafUSE INC. · OWNER VIEW</div>
+        <div className="eyebrow">HYPERFYA · FOUNDER VIEW</div>
         <h1>Business analytics</h1>
         <p className="analytics-intro">A private view of company performance, funnel activity, and attributed revenue.</p>
 
