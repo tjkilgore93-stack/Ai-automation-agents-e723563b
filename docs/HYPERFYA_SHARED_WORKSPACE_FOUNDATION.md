@@ -176,3 +176,49 @@ Before introducing shared business data:
 ### Integration decision
 
 Do not add the supplied Express route or its SQL to the current Next.js/Supabase auth app. First decide whether analytics belongs in the existing Next.js application or a separately deployed Express service. Then design against the real schema and trusted authorization model, reuse the existing auth boundary where appropriate, and add only missing files/migrations after confirming there is no equivalent implementation. No production database, Supabase settings, DNS, or deployment changes are authorized by this review.
+
+
+## Analytics placement decision
+
+**Approved direction:** build analytics inside the existing `auth-app/` Next.js dashboard. Do not introduce a parallel Express server or duplicate authentication stack for this feature.
+
+### Dashboard surfaces
+
+- **Founder-only analytics view:** company-wide funnel performance, conversion totals/rates, attributed revenue, time-series trends, and (only if explicitly approved) an employee performance comparison.
+- **Employee dashboard:** only the employee's own permitted work/activity metrics. No company-wide revenue, other employees' metrics, or leaderboard.
+- **Existing overview:** keep the current workspace overview and profile experience intact; add navigation to analytics only after the server authorization and RLS controls are implemented.
+
+### Authorization contract
+
+- Resolve the signed-in actor from the existing server-side Supabase session using `getClaims()`; derive identity from the verified `sub` claim.
+- Resolve Founder/Owner or Employee authority from trusted server-side database records. Do not trust a role, user ID, or target employee ID supplied by the browser.
+- Founder-only queries must reject employees at the server boundary, even when an employee manually requests the URL or calls the route directly.
+- Employee metrics must be bound to the verified actor ID. Ignore or reject client-supplied scope overrides.
+- Enforce row access in PostgreSQL RLS as a second, independent boundary. Do not use a service-role client for user-facing analytics queries.
+- Founder company-wide access must be explicit in the policy and query design; do not create broad employee read access to make the dashboard easier to build.
+- Founder access must remain independent of customer subscription/billing status.
+
+### Implementation sequence
+
+1. Inventory the real event, lead, funnel, conversion, and revenue sources already in the repository and connected database. Reuse existing sources; do not create parallel tables for data that already exists.
+2. Confirm metric definitions: what counts as an attempt, conversion, attributed revenue, refund, and reporting day/timezone.
+3. Design the smallest additive schema/query change only for metrics that cannot be derived reliably from existing records.
+4. Add server-only analytics data access and role checks to the existing Next.js app. Keep database queries parameterized and use verified actor context.
+5. Add RLS policies and negative tests before rendering sensitive metrics.
+6. Build a founder-only analytics page and a separately scoped employee view. Avoid loading founder-only data into shared client components or serialized page props.
+7. Verify existing auth/profile routes and the current build/typecheck/test suite remain intact.
+
+### Acceptance tests
+
+- Employee cannot load founder analytics by URL, server action, route handler, or modified request parameters.
+- Employee A cannot query Employee B's metrics by changing an ID.
+- Employee receives only their own authorized metrics.
+- Founder can view company-wide analytics and, if enabled, inspect an employee's metrics.
+- Anonymous, non-member, and suspended users are denied.
+- RLS denies cross-user and cross-organization access even if an application query is accidentally too broad.
+- Founder-only figures never appear in employee HTML, serialized props, API responses, or shared client caches.
+- Existing login, signup, profile update, logout, and dashboard overview continue to work.
+
+### Scope boundary
+
+This is an architecture decision, not permission to deploy or alter the production Supabase project. No analytics route, table, SQL migration, or UI has been added yet. Implementation begins only after source-of-truth data inventory and schema verification, and any production migration remains a separate explicit approval gate.
