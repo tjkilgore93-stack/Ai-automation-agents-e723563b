@@ -123,7 +123,7 @@ Before introducing shared business data:
 
 ### Phase 4 — rollout
 - Verify all critical auth, role, RLS, privacy, and audit tests.
-- Deploy to preview and test with separate founder, admin, manager, member, and unauthorized accounts.
+- Deploy to preview and test with separate founder, employee, and unauthorized accounts.
 - Require explicit review before production migration, DNS changes, or deployment.
 - Preserve rollback paths and existing projects until migration is verified.
 
@@ -133,7 +133,7 @@ Before introducing shared business data:
 - An authenticated user without membership cannot access company data.
 - Members can collaborate on shared projects and see relevant task progress.
 - Members cannot access payroll, compensation, credentials, or private employee records.
-- Managers cannot access company-wide administration unless explicitly granted.
+- Employees cannot access company-wide administration or founder-only analytics.
 - Employees cannot invite users, change roles, or expand permissions.
 - Only the founder can manage employee invitations, onboarding, role assignments, and offboarding.
 - Founder permissions remain available independently of Stripe subscription status.
@@ -141,3 +141,38 @@ Before introducing shared business data:
 - Revoked/suspended membership loses access on the next authorized request.
 - Every privileged role, membership, and sensitive administrative change is auditable.
 - Existing login/profile functionality remains intact.
+
+
+## Analytics route and conversion-metrics review (supplied proposal)
+
+**Review status: design review only; not integrated as executable code.** The supplied `analyticsRoutes.ts` is an Express/PostgreSQL implementation, but this repository currently has a Next.js App Router auth application, no Express dependency, no analytics route, and no `conversion_metrics`, `users`, or `user_scopes` schema/migration. The existing Supabase migration creates only `public.profiles`. Adding the Express route to `auth-app` would introduce a second server architecture and unverified data model, so it is intentionally not copied into the application.
+
+### Findings to resolve before implementation
+
+1. **Migration safety:** adding `attempts_count DEFAULT 0` together with `CHECK (attempts_count >= conversions_count)` can fail when legacy rows already have positive conversions. Inspect the actual table definition and data first. Backfill from a real attempts source where available; otherwise any `GREATEST(conversions_count, 0)` backfill is only a consistency baseline, not a claim about historical attempts. Add/validate the constraint in a staged migration and verify behavior when the column already exists but its constraint does not.
+2. **Role authority:** `req.user?.role === 'FOUNDER'` is safe only if the role is derived from verified server-side identity and trusted database membership—not request payloads or client-controlled metadata. The approved first-release model has only Founder/Owner and Employee; there are no Admin or Manager roles. Employees must never receive leaderboard access.
+3. **RLS context:** verify that `attachRlsContext` binds the verified actor identity to the same transaction/connection used for each query, uses transaction-local settings, and cannot leak identity between pooled connections. Confirm the query client is not a service-role client or another RLS-bypassing path.
+4. **Scope enforcement:** employees must be hard-bound to their own verified user ID. Only the founder may request global data or select an employee. Reject invalid target IDs and unknown roles; never interpret a missing employee scope as global access. Database RLS must independently enforce the same boundary.
+5. **Leaderboard aggregation:** joining raw metrics to multiple `user_scopes` rows before aggregation can duplicate metric rows and inflate totals. Aggregate metrics and scope codes independently, then join the aggregates.
+6. **Metric semantics:** define whether `success_rating` is row-weighted or should be weighted by attempts/conversions. Define whether `attributed_revenue` is gross or net of refunds; a nonnegative check is appropriate only if negative adjustments are represented elsewhere.
+7. **Numeric precision:** PostgreSQL `NUMERIC` values should remain decimal strings or be handled with a decimal library for financial calculations; avoid converting revenue totals to JavaScript `Number` before calculation.
+8. **Range validation:** use an own-property check for accepted range keys rather than `rangeKey in RANGE_DAYS`, which also accepts inherited object properties.
+9. **Time boundaries:** define the reporting timezone and whether date ranges include today. `CURRENT_DATE` and `generate_series` depend on database date/time semantics; align all summary and daily-pulse queries.
+10. **Runtime/error handling:** confirm request type declarations, parameterized query helper behavior, route mounting, async error propagation, and the actual database schema before writing an Express route. None of these route dependencies are present in the current auth app baseline.
+
+### Required tests before code or migration
+
+- Employee A cannot read Employee B's metrics, even with a forged target ID.
+- Employee cannot request global metrics or the leaderboard.
+- Founder can read global metrics and a specifically selected employee's metrics.
+- Unauthenticated, suspended, and non-member actors are denied.
+- Missing/invalid RLS context fails closed; pooled-connection reuse cannot retain another actor's context.
+- Multiple scope rows do not inflate leaderboard totals.
+- Legacy conversion rows migrate without violating the attempts invariant.
+- Empty date ranges return a complete zero-filled daily series.
+- Invalid/inherited range keys are rejected.
+- Revenue calculations preserve decimal precision and follow the documented gross/net definition.
+
+### Integration decision
+
+Do not add the supplied Express route or its SQL to the current Next.js/Supabase auth app. First decide whether analytics belongs in the existing Next.js application or a separately deployed Express service. Then design against the real schema and trusted authorization model, reuse the existing auth boundary where appropriate, and add only missing files/migrations after confirming there is no equivalent implementation. No production database, Supabase settings, DNS, or deployment changes are authorized by this review.
