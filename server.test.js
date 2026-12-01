@@ -156,13 +156,25 @@ test('versioned API health endpoint rejects unsupported methods', async () => {
   assert.deepEqual(data, { error: 'Method not allowed.' });
 });
 
-test('repository-root static file fallback still serves existing assets', async () => {
+test('allowlisted repository-root website assets remain publicly available', async () => {
   const response = await fetch(new URL('/styles.css', origin));
   const text = await response.text();
 
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') || '', /^text\/css; charset=utf-8$/);
   assert.match(text, /body/i);
+
+  const homepage = await fetch(new URL('/', origin));
+  assert.equal(homepage.status, 200);
+  assert.match(await homepage.text(), /AI Agent/);
+});
+
+test('repository-root application and configuration files are not publicly served', async () => {
+  for (const path of ['/server.js', '/server.test.js', '/package.json', '/.gitignore', '/deploy-production.yml']) {
+    const response = await fetch(new URL(path, origin));
+    assert.equal(response.status, 404, `${path} should not be public`);
+    assert.deepEqual(await response.json(), { error: 'Not found' });
+  }
 });
 
 
