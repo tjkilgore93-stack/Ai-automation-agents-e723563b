@@ -181,3 +181,11 @@ Supabase's 2026-04-28 Data API change states that new public tables are no longe
 ### Safe next test environment
 
 The configured Auth project is healthy, but no separate CRM test database is currently established. A Supabase development branch is the preferred isolated test target before creating/applying DDL. The quoted branch compute cost for the current Supabase organization is USD $0.01344 per hour. This is a recurring hourly cost while the branch exists/runs; obtain explicit user approval before creating it. Do not merge a branch into production without separate explicit approval.
+
+## Supabase isolation constraint update — 2026-12-01
+
+A development branch was requested for the Hyperfya Auth project after the user approved the quoted hourly cost. Supabase returned that branching is supported only on the Pro plan or above. No branch was created and no database changes were made.
+
+Do not upgrade the plan or use the live Auth project as a substitute test database without a separate decision. The fallback is a disposable local Supabase stack if Docker and the Supabase CLI are available in a controlled development environment. Their availability has not yet been verified.
+
+The detailed, non-executable schema/RLS design and negative-test matrix are in `docs/CRM_TENANT_SECURITY_DESIGN.md`. The next implementation gate is to verify local tooling and then create a migration draft only after bootstrap and RLS design review. Production remains untouched.
