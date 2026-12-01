@@ -3,17 +3,15 @@ import { redirect } from 'next/navigation'
 import { logout } from '@/app/auth/actions'
 import { updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
-import { getWorkspaceRole } from '@/lib/workspace/access.mjs'
+import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string }> }) {
   const supabase = await createClient()
-  const { data, error: claimsError } = await supabase.auth.getClaims()
-  const claims = data?.claims as Record<string, unknown> | undefined
-  const userId = claims?.sub
-  if (claimsError || typeof userId !== 'string' || !userId) redirect('/login')
-  const workspaceRole = getWorkspaceRole(claims)
+  const { userId, claims } = await requireVerifiedUser(supabase)
+  const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
 
-  const email = typeof data.claims.email === 'string' ? data.claims.email : 'Workspace member'
+  const email = typeof claims.email === 'string' ? claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
   const params = await searchParams
   const displayName = profile?.display_name?.trim() || email.split('@')[0] || 'there'
