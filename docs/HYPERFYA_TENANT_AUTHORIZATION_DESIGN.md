@@ -54,7 +54,7 @@ Enforce a unique membership per `(organization_id, user_id)`. Only active member
 
 ### `organization_invitations` (later, optional)
 
-Invitation workflow should be a separate phase. Store a hash of a high-entropy, single-use token, invited email, intended role, expiry, creator, and accepted/revoked timestamps. Never store the raw invitation token. Do not create an invitation endpoint until email delivery, rate limiting, enumeration resistance, and acceptance tests are designed.
+Invitation workflow should be a separate phase. Store organization_id as a non-null foreign key, a hash of a high-entropy single-use token, invited email, intended role, expiry, creator, and accepted/revoked timestamps. Bind the organization and role to the token at invitation creation; redemption must never accept an organization or role from the client. Never store the raw token. Consume the token and create the membership in one transaction, with a unique constraint preventing reuse. Do not create an invitation endpoint until email delivery, rate limiting, enumeration resistance, and acceptance tests are designed.
 
 ### Tenant-owned resource tables (future)
 
@@ -80,6 +80,47 @@ User-private profile data remains in `profiles`; it should not be copied into or
 
 Do not treat role names as arbitrary strings in application logic. Define a closed enum and a centralized permission map. Organization roles are not equivalent to individual agent/tool permissions.
 
+## Database-enforced invariants required before tenant APIs
+
+The following are mandatory design constraints, not optional application conventions. They must be implemented and tested in the database migration before shared tenant resources or agent execution are exposed.
+
+### Initial owner and last-owner protection
+
+- Organization creation and creation of its first active owner membership must occur in one database transaction. The creator is the initial owner; there must be no committed organization row without an active owner.
+- All membership mutations that can affect ownership must serialize on the parent organizations row (for example, lock it with SELECT ... FOR UPDATE) before checking or changing owner membership.
+- Revoke direct authenticated-user writes to membership role/status/organization fields. Route owner-affecting changes through narrowly scoped database functions that lock the organization, validate the actor's permission, apply the change, verify at least one active owner remains, and append the audit outbox record in the same transaction.
+- The database must reject demotion, suspension, deletion, or transfer that would leave zero active owners. Concurrent attempts must be covered by two-session tests; a preflight count in application code is insufficient.
+- Ownership transfer must atomically activate the new owner and update the former owner's role/status, preserving at least one active owner throughout the committed transaction.
+
+### Nonrecursive membership lookup for RLS
+
+- The membership table must have a direct, nonrecursive self-read policy: an authenticated user may select only rows where user_id = (select auth.uid()).
+- Tenant-resource RLS predicates may use a narrowly scoped, reviewed helper such as public.is_active_org_member(org_id) to test membership. If a SECURITY DEFINER helper is used, it must have an empty/fixed search_path, a dedicated non-login owner with only the minimum required table privileges, explicit EXECUTE grants, and no caller-controlled dynamic SQL.
+- The helper must read membership rows without re-entering the same membership policy. Review whether table ownership bypasses RLS; do not enable FORCE ROW LEVEL SECURITY on the membership table unless the helper's access model is redesigned and tested.
+- Organization roster reads for admins/owners must use a separate role-checked path; do not broaden the self-read policy to expose all membership rows.
+
+### Immutable tenant ownership and dedicated transfers
+
+- Normal authenticated roles must not have column-level UPDATE privilege on organization_id for tenant-owned resources. Grant update privileges only for mutable business fields.
+- Add a database trigger that rejects any change to organization_id on existing resources. Membership in both source and destination organizations must never make re-parenting possible through ordinary RLS-authorized updates.
+- Cross-organization movement, if ever supported, must use a dedicated SECURITY DEFINER transfer function with explicit source/destination owner authorization, resource-type allowlisting, destination membership/ownership checks, and an immutable audit record.
+- The transfer function must use a database-controlled authorization mechanism unavailable to ordinary SQL callers; do not rely on a client-settable custom GUC, request-body flag, or API-only check to bypass the immutability trigger.
+- The transfer, its audit/outbox event, and any dependent reference updates must commit or roll back together. Until that function exists and has negative tests, tenant ownership is immutable.
+
+### Atomic audit trail for privileged mutations
+
+- Create an append-only tenant audit/outbox table in the same database as the protected tenant records. Each privileged database function must insert its audit event in the same transaction as the mutation.
+- The event must include actor, organization, action, resource type/id, timestamp, request/correlation id, and a redacted before/after or change summary. Never store secrets, raw invitation tokens, or full prompt content in audit payloads.
+- Revoke UPDATE/DELETE from application roles. A separate worker may read pending outbox events and deliver them to downstream logging/monitoring, then mark delivery state through a narrowly scoped function.
+- Downstream delivery may be asynchronous; creation of the durable outbox record may not be asynchronous or best-effort. A failed audit insert must roll back the protected mutation.
+- Add uniqueness/idempotency fields so retries cannot duplicate the logical audit event.
+
+### Invitation organization binding
+
+- Every invitation row must store a non-null organization_id; the token hash, intended organization, intended role, invited email, expiry, and single-use status are bound together.
+- Redemption must look up the organization only from the token record, verify the authenticated email and expiry, lock and consume the invitation, create the membership, and append the audit event in one transaction.
+- Ignore or reject client-supplied organization/role values during redemption. A replay, revoked token, expired token, or email mismatch must create no membership.
+
 ## Trusted authorization flow
 
 1. Verify the Supabase session server-side using `getClaims()`.
@@ -97,9 +138,9 @@ A client may send an organization identifier to express which workspace it wants
 
 - Enable RLS on every tenant-owned table.
 - Require `organization_id` on every tenant-owned record.
-- A row is visible only when the current `auth.uid()` has an active membership in that row's organization.
+- A row is visible only when the current `auth.uid()` has an active membership in that row's organization. Use the direct self-read membership policy or a reviewed nonrecursive helper described above; do not query memberships recursively through the same RLS policy.
 - Write policies must enforce the same tenant membership and role requirements in both `USING` and `WITH CHECK` as applicable.
-- Prevent users from changing `organization_id` on existing rows unless a dedicated, audited transfer operation exists.
+- Prevent users from changing `organization_id` on existing rows with column privileges and a database trigger; permit movement only through the separately authorized and audited transfer function described above.
 - Index membership lookup columns, including `(user_id, organization_id, status)` and the unique `(organization_id, user_id)` key.
 - Prefer straightforward RLS predicates that can be reviewed and tested. If a security-definer helper is considered for policy performance, review its owner, grants, fixed `search_path`, row visibility, and privilege escalation risks before use.
 - Revoke unnecessary table privileges from `anon`; grant only required operations to `authenticated`.
@@ -119,7 +160,11 @@ Before applying a migration or exposing tenant APIs, prove all of the following:
 8. A user who belongs to A and B sees only the data for the selected authorized organization.
 9. Forged request-body `user_id`, `role`, `organization_id`, and `owner` fields cannot bypass authorization.
 10. Cross-tenant joins, nested selects, storage objects, retrieval results, and tool calls preserve the same boundary.
-11. Ownership transfer is atomic and leaves the organization with at least one active owner.
+11. Organization creation always commits with an initial active owner; concurrent demotion/removal/suspension attempts cannot remove the last active owner.
+12. Membership RLS self-lookup works without recursion; organization roster reads remain role-restricted.
+13. An ordinary update cannot change organization_id, even when the actor belongs to both organizations; only the dedicated audited transfer function can do so.
+14. A privileged mutation rolls back if its transactional audit/outbox insert fails.
+15. Invitation redemption derives organization and role only from the token record, consumes the token once, and creates membership plus audit event atomically.
 12. Revoked or suspended membership stops access on the next authorized request; do not rely on stale client role state.
 
 ## Migration and rollout sequence
@@ -131,7 +176,7 @@ Before applying a migration or exposing tenant APIs, prove all of the following:
 5. Review the exact migration diff and test output before any application to the existing Auth project.
 6. Add server-side organization selection and authorization helpers without changing existing login/signup/profile behavior.
 7. Add tenant-owned agent tables only after the membership foundation is accepted.
-8. Add audit events and invitation workflow in separate, reviewable changes.
+8. Add the transactional audit outbox and database-enforced ownership invariants before privileged membership APIs; add invitation workflow separately with organization-bound tokens.
 9. Roll out behind disabled feature flags or an inaccessible preview until cross-tenant negative tests pass.
 
 ## Explicit approval gates
