@@ -86,14 +86,15 @@ The `profiles` table and row-level-security policies have been applied to projec
 
 ## Launch checklist
 
-1. Deploy the `auth-app/` Vercel project and confirm the selected domain is serving this app over HTTPS.
-2. Set the three Production environment variables and redeploy after changes.
-3. Configure Supabase Site URL, allowed redirect URLs, and the confirmation email template as above.
-4. Run `npm run typecheck` and `npm run build` locally or confirm the GitHub Actions workflow passes.
+1. Run the vinext compatibility check and review the generated Cloudflare Worker configuration; do not deploy production as part of this step.
+2. Deploy a separate `hyperfya-auth` Worker preview with Cloudflare Workers Builds root directory set to `auth-app`.
+3. Set the three preview environment variables and configure preview-only Supabase callback URLs.
+4. Run `npm run typecheck`, the auth/workspace tests, and the Cloudflare production build; confirm GitHub Actions and the Worker preview both pass.
 5. Test a new account end-to-end: signup, receive email, click confirmation, reach dashboard, save profile, log out, and verify a logged-out browser is redirected away from `/dashboard`.
-6. Test login and logout again in production. Do not call the flow launch-ready until real email delivery and callback behavior have been confirmed.
+6. Test founder, employee, suspended, and unassigned accounts separately. Confirm employees cannot access founder analytics or other employees' data.
+7. Only after preview acceptance, review the exact DNS record and Supabase production callback changes before binding `auth.hyperfya.com`. Test real email delivery and production login before inviting employees.
 
-The repository editing connection cannot itself configure DNS, create a Vercel project, set Supabase dashboard Auth URL settings, or verify live email delivery; those external steps require access to the respective dashboards.
+Repository edits cannot configure Cloudflare account settings, DNS, Supabase dashboard Auth URL settings, or verify live email delivery. Those external steps require the respective dashboards and explicit production approval.
 
 
 ## Workspace analytics access (implementation status)
