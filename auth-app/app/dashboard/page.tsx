@@ -6,6 +6,8 @@ import { createClient } from '@/lib/supabase/server'
 import { requireVerifiedUser } from '@/lib/supabase/require-user'
 import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
 
+export const dynamic = 'force-dynamic'
+
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string }> }) {
   const supabase = await createClient()
   const { userId, claims } = await requireVerifiedUser(supabase)
