@@ -76,3 +76,19 @@ The `profiles` table and row-level-security policies have been applied to projec
 6. Test login and logout again in production. Do not call the flow launch-ready until real email delivery and callback behavior have been confirmed.
 
 The repository editing connection cannot itself configure DNS, create a Vercel project, set Supabase dashboard Auth URL settings, or verify live email delivery; those external steps require access to the respective dashboards.
+
+
+## Workspace analytics access (implementation status)
+
+The existing dashboard now has role-scoped entry points:
+
+- Founder/Owner: `/dashboard/analytics`
+- Employee: `/dashboard/my-performance`
+
+Both pages verify the Supabase JWT with `auth.getClaims()` and read the role only from trusted `app_metadata.workspace_role`. Accepted values are exactly `founder` and `employee`. The app does not trust `user_metadata`, profile fields, URL parameters, or browser-submitted roles. Unknown or missing roles receive no analytics navigation; direct requests are redirected to the overview.
+
+**Provisioning is not yet configured.** No workspace roles are assigned by this code, and the current Supabase project has only the `profiles` table. Do not self-assign a role from the browser. A trusted owner/admin provisioning process must assign `app_metadata.workspace_role` and refresh the user's session before the role-specific navigation appears.
+
+**Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project currently has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate data-source and RLS design is required before adding real metrics or employee comparisons.
+
+Run `npm run test:workspace`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI now includes the workspace authorization tests. This work changes repository code only; it does not assign production roles, alter Supabase schema, or deploy the app.
