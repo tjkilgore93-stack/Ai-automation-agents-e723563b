@@ -14,14 +14,17 @@ document.querySelector('#lead-form').addEventListener('submit', async (event) =>
     const result = await post('/api/leads', { email: form.get('email'), consent: form.get('consent') === 'on' });
     status.textContent = result.message;
     event.currentTarget.reset();
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) {
+    if (status) status.textContent = error.message;
+    else console.error('Checkout failed.', error);
+  }
 });
 
 document.querySelector('#checkout-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   const status = document.querySelector('#checkout-status');
-  status.textContent = 'Preparing secure checkout...';
+  if (status) status.textContent = 'Preparing secure checkout...';
   try {
     const result = await post('/api/checkout', { email: form.get('email') });
     window.location.href = result.url;
