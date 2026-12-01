@@ -257,6 +257,7 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.equal(appResponse.status, 200);
   assert.ok(appScript.includes("document.querySelector('#lead-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
+  assert.match(appScript, /if \(status\) status\.textContent = 'Preparing secure checkout\.\.\.'/);
   assert.doesNotMatch(appScript, /managed-growth-form/);
   assert.ok(!appScript.includes('/api/subscription/checkout'));
 });
@@ -267,6 +268,7 @@ test('HVAC call-handling scorecard is publicly served from the explicit asset al
   assert.match(response.headers.get('content-type') || '', /^text\/html; charset=utf-8$/);
   assert.match(html, /HVAC Call-Handling Scorecard/);
   assert.match(html, /10-point self-assessment/i);
+  assert.doesNotMatch(html, /contact Hyperfya through the scorecard form/i);
 });
 
 test('lead capture does not claim email was sent when Resend is not configured', async () => {
@@ -353,6 +355,83 @@ test('lead capture uses a normalized public scorecard URL and idempotent Resend 
     else process.env.NODE_ENV = originalNodeEnv;
   }
 });
+test('production lead email refuses to use a localhost fallback without BASE_URL', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  process.env.RESEND_API_KEY = 're_test_hyperfya';
+  process.env.FROM_EMAIL = 'hello@example.com';
+  process.env.NODE_ENV = 'production';
+  delete process.env.BASE_URL;
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === 'https://api.resend.com/emails') providerCalls += 1;
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `missing-base-${Date.now()}@example.com`, consent: true })
+    });
+    assert.equal(response.status, 201);
+    assert.match(data.message, /could not be sent automatically/i);
+    assert.equal(providerCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+
+test('lead email provider timeout returns a bounded delivery failure', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalFetch = globalThis.fetch;
+  let capturedSignal;
+  process.env.RESEND_API_KEY = 're_test_hyperfya';
+  process.env.FROM_EMAIL = 'hello@example.com';
+  process.env.BASE_URL = 'https://hyperfya.example';
+  process.env.NODE_ENV = 'test';
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === 'https://api.resend.com/emails') {
+      capturedSignal = options.signal;
+      throw new DOMException('The operation was aborted', 'TimeoutError');
+    }
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `timeout-${Date.now()}@example.com`, consent: true })
+    });
+    assert.equal(response.status, 502);
+    assert.match(data.error, /delivery could not be confirmed/i);
+    assert.ok(capturedSignal instanceof AbortSignal);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+
 test('path traversal attempts are rejected', async () => {
   const { response, data } = await request('/..%2Fpackage.json');
 
