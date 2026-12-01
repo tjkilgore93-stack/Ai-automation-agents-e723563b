@@ -80,15 +80,17 @@ The repository editing connection cannot itself configure DNS, create a Vercel p
 
 ## Workspace analytics access (implementation status)
 
-The existing dashboard now has role-scoped entry points:
+The existing dashboard has role-scoped entry points:
 
 - Founder/Owner: `/dashboard/analytics`
 - Employee: `/dashboard/my-performance`
 
-Both pages verify the Supabase JWT with `auth.getClaims()` and read the role only from trusted `app_metadata.workspace_role`. Accepted values are exactly `founder` and `employee`. The app does not trust `user_metadata`, profile fields, URL parameters, or browser-submitted roles. Unknown or missing roles receive no analytics navigation; direct requests are redirected to the overview.
+The server verifies the Supabase session with `auth.getClaims()` and derives identity only from the verified `sub` claim. It then reads the current role and active/suspended status from `public.workspace_roles` on every dashboard request. JWT role claims and user-editable metadata are not used for authorization. The database migration grants authenticated users SELECT access to their own role row only; users cannot insert, update, or delete role assignments.
 
-**Provisioning is not yet configured.** No workspace roles are assigned by this code, and the current Supabase project has only the `profiles` table. Do not self-assign a role from the browser. A trusted owner/admin provisioning process must assign `app_metadata.workspace_role` and refresh the user's session before the role-specific navigation appears.
+**Migration and provisioning are not yet applied.** The SQL file `supabase/migrations/202612010001_create_workspace_roles.sql` is committed for review, but it has not been run against Supabase. Once reviewed and applied in the intended environment, the founder role must be provisioned through trusted service-role administration. Never expose the service-role key to the browser or allow users to self-assign roles.
 
-**Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project currently has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate data-source and RLS design is required before adding real metrics or employee comparisons.
+**Auth failures are distinguished.** Rejected/expired sessions redirect to login. Network, rate-limit, and upstream verification failures are logged and return a temporary 503 response on protected requests. Server-component failures render the dashboard temporary-error boundary.
 
-Run `npm run test:workspace`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI now includes the workspace authorization tests. This work changes repository code only; it does not assign production roles, alter Supabase schema, or deploy the app.
+**Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate source-of-truth and metric RLS design is required before adding real metrics or employee comparisons.
+
+Run `npm run test:workspace`, `npm run test:auth`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI includes both authorization and auth-failure tests. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
