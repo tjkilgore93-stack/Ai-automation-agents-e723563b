@@ -124,3 +124,39 @@ Use synthetic test data in preview. Test tenant isolation, consent, unsubscribe,
 - No telephony integration in the first pilot.
 - No autonomous outbound marketing or AI-generated promises to customers.
 - No merge to `main` or production deployment without explicit approval.
+
+
+## Phase 0 review findings — repository cross-check
+
+Reviewed the current `main` branch on 2026-12-01 and compared the CRM proposal with the existing workspace and tenant-authorization designs.
+
+### Verified migration and authorization baseline
+
+- The existing profile migration is `auth-app/supabase/migrations/202610200001_create_profiles_with_owner_rls.sql`; migrations belong under `auth-app/supabase/migrations/`, not a new root-level migration folder.
+- That migration creates only `public.profiles`, enables RLS, and restricts each authenticated user to their own profile using `auth.uid()`.
+- `auth-app/lib/supabase/server.ts` creates a user-scoped SSR client using the publishable key and request cookies.
+- `auth-app/lib/supabase/proxy.ts` refreshes sessions and checks signed-in status; protected dashboard pages also verify claims server-side.
+- `getWorkspaceRole()` accepts only `founder` and `employee` from verified `app_metadata`. Existing tests reject user-editable metadata and malformed role claims.
+- The README explicitly says no roles are currently provisioned and there is no trusted provisioning process in this code. Founder/employee dashboard links therefore do not imply a usable, provisioned founder account.
+- No CRM, organization, membership, lead-event, or workflow-run tables exist in the current Auth migration.
+
+### Design reconciliation
+
+The repository has two related but not identical proposals: the shared Dynafuse workspace design (Founder/Owner + Employee) and a generic multi-organization tenant authorization design (Owner/Admin/Member). For this first CRM release, use the already approved Dynafuse company workspace role model: Founder/Owner and Employee only. Do not introduce Admin or Manager. Keep the schema capable of tenant scoping, but do not expand the product into a general organization-management system in this MVP.
+
+### Required gates before writing/applying SQL
+
+1. Confirm the exact initial founder identity through an out-of-band, trusted provisioning process. Do not infer identity from a GitHub account, email guess, client form, user metadata, or the current chat.
+2. Design organization creation and initial-owner membership as one atomic transaction. A company workspace must never commit without an active owner.
+3. Use database-backed membership as the authorization source for CRM records. Existing `app_metadata.workspace_role` may gate the dashboard entry point but is not, by itself, proof of membership in a tenant.
+4. Resolve membership-RLS recursion using the existing tenant-authorization design's narrowly scoped helper requirements. Do not write a naïve policy that queries the membership table through its own RLS policy.
+5. Ensure owner/role/status mutations and their append-only audit outbox records are atomic; protect the last active owner under concurrent operations.
+6. Keep tenant ownership immutable on ordinary updates. Any future transfer must be a separate, privileged, audited database function.
+7. Build and run negative RLS tests in a disposable/local Supabase environment before considering a preview migration.
+8. Confirm the Supabase CLI/local environment and migration workflow. Do not apply a migration to project `yxrspvibmnfgnytijedd` without separate explicit approval.
+
+### Updated implementation decision
+
+Proceed with a reviewed additive migration draft in `auth-app/supabase/migrations/` only after the owner bootstrap and policy design are settled. The first database slice should contain only the minimum company workspace/membership foundation plus CRM contacts, leads, and append-only lead events. Defer integrations, invitations, employee self-service, and workflow automation until the database boundary has passing negative tests.
+
+No SQL has been applied to Supabase. No founder role has been provisioned. No production data, secrets, DNS, deployments, or billing settings have been changed.
