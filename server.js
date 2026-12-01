@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
+import { createHmac, createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
@@ -15,10 +15,25 @@ const ROOT_PUBLIC_FILES = new Set([
   'styles.css',
   'app.js',
   'success.html',
-  'course.html'
+  'course.html',
+  'hvac-call-handling-scorecard.html'
 ]);
 const port = Number(process.env.PORT || 3000);
 const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
+
+function getPublicBaseUrl() {
+  const configured = process.env.BASE_URL;
+  if (process.env.NODE_ENV === 'production' && !configured) return null;
+  try {
+    const parsed = new URL(configured || baseUrl);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    if (process.env.NODE_ENV === 'production' &&
+        (parsed.protocol !== 'https:' || ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname))) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
 const product = {
   name: 'AI Agent Automation Bootcamp',
   price: '$297',
