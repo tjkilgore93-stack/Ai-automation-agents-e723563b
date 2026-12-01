@@ -99,7 +99,6 @@ Auth app:
 cd auth-app
 npm install
 npm run test:runtime
-npm run test:workspace
 npm run typecheck
 npm run dev
 ```
