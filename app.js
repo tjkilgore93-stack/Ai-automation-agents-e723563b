@@ -16,7 +16,7 @@ document.querySelector('#lead-form').addEventListener('submit', async (event) =>
     event.currentTarget.reset();
   } catch (error) {
     if (status) status.textContent = error.message;
-    else console.error('Checkout failed.', error);
+    else console.error('Lead capture failed.', error);
   }
 });
 
