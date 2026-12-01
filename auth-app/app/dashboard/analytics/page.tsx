@@ -30,7 +30,7 @@ export default async function FounderAnalyticsPage() {
           <p>The dashboard access boundary is in place, but this account does not yet have a verified analytics data source. No sample figures or estimated revenue are being displayed.</p>
           <ul>
             <li>Existing funnel records are currently stored by the separate Node.js service.</li>
-            <li>The Supabase auth project currently contains the protected profiles table and workspace-role authorization records.</li>
+            <li>Workspace roles are managed separately from profile data and are not an analytics data source.</li>
             <li>We will connect verified lead, conversion, and payment records after choosing a durable shared source.</li>
           </ul>
           <span className="analytics-status-pill">WAITING FOR DATA-SOURCE INTEGRATION</span>
