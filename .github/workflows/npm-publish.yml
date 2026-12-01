@@ -17,7 +17,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - id: package
-        run: echo "private=$(node -p \"require('./package.json').private === true ? 'true' : 'false'\")" >> "$GITHUB_OUTPUT"
+        name: Determine whether the package is private
+        run: |
+          if node -e "process.exit(require('./package.json').private === true ? 0 : 1)"; then
+            echo "private=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "private=false" >> "$GITHUB_OUTPUT"
+          fi
 
   publish-npm:
     needs: build
