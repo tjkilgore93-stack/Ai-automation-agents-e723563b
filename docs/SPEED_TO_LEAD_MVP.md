@@ -160,3 +160,24 @@ The repository has two related but not identical proposals: the shared Dynafuse 
 Proceed with a reviewed additive migration draft in `auth-app/supabase/migrations/` only after the owner bootstrap and policy design are settled. The first database slice should contain only the minimum company workspace/membership foundation plus CRM contacts, leads, and append-only lead events. Defer integrations, invitations, employee self-service, and workflow automation until the database boundary has passing negative tests.
 
 No SQL has been applied to Supabase. No founder role has been provisioned. No production data, secrets, DNS, deployments, or billing settings have been changed.
+
+
+## Live Supabase Auth project read-only verification — 2026-12-01
+
+Read-only inspection was performed against the configured project `yxrspvibmnfgnytijedd` (Hyperfya Auth).
+
+- Project status: `ACTIVE_HEALTHY`; PostgreSQL 17.11.0.003.
+- Public schema contains exactly one table: `public.profiles` (0 rows), with RLS enabled.
+- Migration history contains one migration: `20261020100936 / create_profiles_with_owner_rls`.
+- Live `pg_policies` inspection confirms four profile policies: own-row SELECT, INSERT, UPDATE, DELETE, all scoped to `auth.uid()`; UPDATE has both `USING` and `WITH CHECK`.
+- Supabase security checks returned complete with no warning-level findings.
+- No CRM/workspace tables or founder provisioning records were created or changed by this inspection.
+- Other Supabase projects were not queried or modified.
+
+### Current platform constraint
+
+Supabase's 2026-04-28 Data API change states that new public tables are no longer automatically exposed to the Data/GraphQL API, with enforcement on all projects from 2026-10-30. Any future CRM migration must explicitly review table grants and Data API exposure in addition to RLS. Do not assume that creating a table makes it available to the browser client.
+
+### Safe next test environment
+
+The configured Auth project is healthy, but no separate CRM test database is currently established. A Supabase development branch is the preferred isolated test target before creating/applying DDL. The quoted branch compute cost for the current Supabase organization is USD $0.01344 per hour. This is a recurring hourly cost while the branch exists/runs; obtain explicit user approval before creating it. Do not merge a branch into production without separate explicit approval.
