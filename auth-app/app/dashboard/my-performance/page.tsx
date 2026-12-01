@@ -1,18 +1,17 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { getWorkspaceRole } from '@/lib/workspace/access.mjs'
+import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
 
 export const dynamic = 'force-dynamic'
 
 export default async function MyPerformancePage() {
   const supabase = await createClient()
-  const { data, error } = await supabase.auth.getClaims()
-  const claims = data?.claims as Record<string, unknown> | undefined
-  const userId = claims?.sub
+  const { userId } = await requireVerifiedUser(supabase)
+  const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
 
-  if (error || typeof userId !== 'string' || !userId) redirect('/login')
-  if (getWorkspaceRole(claims) !== 'employee') redirect('/dashboard')
+  if (workspaceRole !== 'employee') redirect('/dashboard')
 
   return (
     <main className="analytics-page">
@@ -31,7 +30,7 @@ export default async function MyPerformancePage() {
           <p>When approved activity tracking is connected, this page will show only records you are authorized to see. Company-wide revenue and other employees' performance are not available in this view.</p>
           <span className="analytics-status-pill">WAITING FOR DATA-SOURCE INTEGRATION</span>
         </section>
-        <p className="analytics-footnote">This route requires the employee role on verified Supabase app_metadata. Changing a URL or request parameter cannot grant access.</p>
+        <p className="analytics-footnote">Employee access is checked on every request against the current database role and active status. Changing a URL or waiting for a JWT refresh cannot preserve a revoked role.</p>
       </section>
     </main>
   )

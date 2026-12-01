@@ -1,16 +1,13 @@
 const WORKSPACE_ROLES = new Set(['founder', 'employee'])
 
 /**
- * Read the workspace role only from verified Supabase JWT app_metadata.
- * Never authorize from user_metadata, profile fields, request parameters,
- * or browser-submitted role values.
+ * Accept only a current database role row. JWT claims, user metadata, profile
+ * fields, request parameters, and browser-submitted roles are not authority.
  */
-export function getWorkspaceRole(claims) {
-  if (!claims || typeof claims !== 'object' || Array.isArray(claims)) return null
+export function getWorkspaceRole(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null
+  if (record.status !== 'active') return null
 
-  const appMetadata = claims.app_metadata
-  if (!appMetadata || typeof appMetadata !== 'object' || Array.isArray(appMetadata)) return null
-
-  const role = appMetadata.workspace_role
+  const role = record.role
   return typeof role === 'string' && WORKSPACE_ROLES.has(role) ? role : null
 }
