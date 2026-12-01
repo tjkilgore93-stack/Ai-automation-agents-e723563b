@@ -28,5 +28,8 @@ document.querySelector('#checkout-form').addEventListener('submit', async (event
   try {
     const result = await post('/api/checkout', { email: form.get('email') });
     window.location.href = result.url;
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) {
+    if (status) status.textContent = error.message;
+    else console.error('Checkout failed.', error);
+  }
 });
