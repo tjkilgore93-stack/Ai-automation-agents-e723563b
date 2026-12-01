@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isInvalidSessionError, logAuthVerificationFailure } from './auth-errors'
+import { isInvalidSessionError, logAuthVerificationFailure } from './auth-errors.mjs'
 
 export async function requireVerifiedUser(supabase: SupabaseClient): Promise<{ userId: string; claims: Record<string, unknown> }> {
   const { data, error } = await supabase.auth.getClaims()
