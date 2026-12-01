@@ -44,7 +44,12 @@ function Invoke-WslAppCheck {
 function Invoke-HyperfyaEnvironmentAudit {
   $os = Get-CimInstance -ClassName Win32_OperatingSystem
   $cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
-  $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+  $architectureValue = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  $architecture = switch -Regex ($architectureValue) {
+    "^(AMD64|x86_64)$" { "X64"; break }
+    "^(ARM64|AARCH64)$" { "Arm64"; break }
+    default { $architectureValue }
+  }
   $architectureOk = $architecture -in @("X64", "Arm64")
   $architectureHint = switch ($architecture) {
     "Arm64" { "Use Windows ARM64-compatible tools and packages." }
@@ -71,6 +76,7 @@ function Invoke-HyperfyaEnvironmentAudit {
   $wslStatus = "wsl.exe not found"
   $distributionNames = @()
   $appChecks = @()
+  $repoPathReachable = $false
 
   if ($wslAvailable) {
     $wslStatus = (& $script:WslExecutable --status 2>&1 | Out-String).Trim()
@@ -79,8 +85,13 @@ function Invoke-HyperfyaEnvironmentAudit {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     $linuxRepoPath = (& $script:WslExecutable --exec wslpath -u $repoRoot 2>$null | Out-String).Trim()
     if ($linuxRepoPath) {
-      $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "." -MinimumNodeMajor 20
-      $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "auth-app" -MinimumNodeMajor 22
+      $quotedRepoPath = "'" + $linuxRepoPath.Replace("'", "'\''") + "'"
+      $null = & $script:WslExecutable --exec sh -lc "test -d $quotedRepoPath" 2>$null
+      $repoPathReachable = ($LASTEXITCODE -eq 0)
+      if ($repoPathReachable) {
+        $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "." -MinimumNodeMajor 20
+        $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "auth-app" -MinimumNodeMajor 22
+      }
     }
   }
 
@@ -89,7 +100,7 @@ function Invoke-HyperfyaEnvironmentAudit {
     [pscustomobject]@{ name = "Windows Terminal"; ok = [bool]$terminalPath; detail = if ($terminalPath) { $terminalPath } else { "Not found in PATH or Hyperfya portable tools directory" } },
     [pscustomobject]@{ name = "WSL"; ok = $wslAvailable; detail = $wslStatus },
     [pscustomobject]@{ name = "WSL distribution"; ok = ($distributionNames.Count -gt 0); detail = if ($distributionNames.Count) { $distributionNames -join ", " } else { "No installed WSL distributions detected" } },
-    [pscustomobject]@{ name = "Repository path in WSL"; ok = ($appChecks.Count -eq 2); detail = if ($appChecks.Count -eq 2) { "Root and auth-app paths resolved" } else { "Could not resolve this checkout into the WSL filesystem" } }
+    [pscustomobject]@{ name = "Repository path in WSL"; ok = $repoPathReachable; detail = if ($repoPathReachable) { "This checkout is reachable from the default WSL distribution" } else { "Could not access this checkout from the default WSL distribution" } }
   )
   foreach ($app in $appChecks) {
     $checks += [pscustomobject]@{ name = "$($app.name) Node/npm"; ok = $app.ok; detail = "$($app.detail); node=$($app.nodeVersion); npm=$($app.npmVersion); minimumNodeMajor=$($app.nodeMinimumMajor)" }
