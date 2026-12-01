@@ -15,7 +15,8 @@ const ROOT_PUBLIC_FILES = new Set([
   'styles.css',
   'app.js',
   'success.html',
-  'course.html'
+  'course.html',
+  'hvac-call-handling-scorecard.html'
 ]);
 const port = Number(process.env.PORT || 3000);
 const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
@@ -218,22 +219,29 @@ async function sendCourseEmail(email, token) {
 }
 
 async function sendLeadEmail(email) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) return false;
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) {
+    return { configured: false, sent: false };
+  }
   const unsubscribe = `${baseUrl}/api/unsubscribe?email=${encodeURIComponent(email)}&token=${accessToken(email)}`;
-  const result = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      from: process.env.FROM_EMAIL,
-      to: [email],
-      subject: 'Your AI automation scorecard',
-      html: `<p>Use this scorecard to choose one repeatable task to automate this week.</p><p>Reply with your task and we will help you think through the workflow.</p><p><a href="${unsubscribe}">Unsubscribe</a></p>`
-    })
-  });
-  return result.ok;
+  const scorecard = `${baseUrl}/hvac-call-handling-scorecard.html`;
+  try {
+    const result = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: process.env.FROM_EMAIL,
+        to: [email],
+        subject: 'Your Hyperfya HVAC Call-Handling Scorecard',
+        html: `<p>Thanks for requesting the Hyperfya HVAC Call-Handling Scorecard.</p><p><a href="${scorecard}">Open your 10-point HVAC Call-Handling Scorecard</a></p><p>Use it to identify where calls, intake details, handoffs, and follow-up may be slipping through. Reply to this email if you would like to discuss one practical improvement for your team.</p><p><a href="${unsubscribe}">Unsubscribe</a></p>`
+      })
+    });
+    return { configured: true, sent: result.ok };
+  } catch {
+    return { configured: true, sent: false };
+  }
 }
 
 async function handleLead(request, response) {
@@ -249,8 +257,19 @@ async function handleLead(request, response) {
     store.leads.push({ id: randomUUID(), email, consentAt: new Date().toISOString(), source: String(input.source || 'landing-page') });
     await saveStore(store);
   }
-  await sendLeadEmail(email);
-  return json(response, 201, { ok: true, message: 'Check your inbox for the scorecard and next steps.' });
+  const delivery = await sendLeadEmail(email);
+  if (!delivery.configured) {
+    return json(response, 201, {
+      ok: true,
+      message: 'Your request was saved, but email delivery is not configured yet, so the scorecard was not sent automatically.'
+    });
+  }
+  if (!delivery.sent) {
+    return json(response, 502, {
+      error: 'Your request was saved, but we could not send the scorecard email. Please try again shortly.'
+    });
+  }
+  return json(response, 201, { ok: true, message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.' });
 }
 
 async function handleCheckout(request, response) {
