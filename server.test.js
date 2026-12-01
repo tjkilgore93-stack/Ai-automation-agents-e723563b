@@ -243,25 +243,25 @@ test('homepage serves one valid Hyperfya document with a free scorecard and sepa
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /<title>Hyperfya \\| AI Receptionist/);
-  assert.match(html, /Turn missed calls into/);
-  assert.match(html, /id="scorecard"/);
-  assert.match(html, /id="scorecard-form"/);
-  assert.match(html, /id="checkout-form"/);
-  assert.match(html, /\\$297/);
-  assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
-  assert.equal((html.match(/<html\\b/gi) || []).length, 1);
-  assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
-  assert.doesNotMatch(html, /id="lead-form"/);
+  assert.ok(html.includes('<title>Hyperfya | AI Receptionist'));
+  assert.ok(html.includes('Turn missed calls into'));
+  assert.ok(html.includes('id="scorecard"'));
+  assert.ok(html.includes('id="scorecard-form"'));
+  assert.ok(html.includes('id="checkout-form"'));
+  assert.ok(html.includes('$297'));
+  assert.equal(html.split('<!doctype html>').length - 1, 1);
+  assert.equal(html.split('<html ').length - 1, 1);
+  assert.equal(html.split('id="scorecard-form"').length - 1, 1);
+  assert.ok(!html.includes('id="lead-form"'));
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.match(appScript, /scorecard-form/);
-  assert.match(appScript, /\\/api\\/leads/);
-  assert.match(appScript, /if \\(managedGrowthForm\\)/);
-  assert.match(appScript, /\\/api\\/subscription\\/checkout/);
-  assert.match(appScript, /if \\(checkoutForm\\)/);
+  assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
+  assert.ok(appScript.includes("post('/api/leads'"));
+  assert.ok(appScript.includes('if (managedGrowthForm)'));
+  assert.ok(appScript.includes("post('/api/subscription/checkout'"));
+  assert.ok(appScript.includes('if (checkoutForm)'));
 });
 
 test('path traversal attempts are rejected', async () => {
