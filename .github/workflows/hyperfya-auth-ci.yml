@@ -35,6 +35,8 @@ jobs:
         run: npm run test:runtime
       - name: Workspace authorization tests
         run: npm run test:workspace
+      - name: Auth failure classification tests
+        run: npm run test:auth
       - name: Type-check
         run: npm run typecheck
       - name: Build
