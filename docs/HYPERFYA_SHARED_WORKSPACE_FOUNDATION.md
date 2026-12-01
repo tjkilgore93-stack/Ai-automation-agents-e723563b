@@ -24,19 +24,22 @@ The founder has company-wide administrative authority. Authentication, authoriza
 
 Use a closed role enum and a centralized permission map. Do not accept roles or permissions from client-submitted fields.
 
-| Capability | Founder / Owner | Admin | Manager | Member |
-|---|---:|---:|---:|---:|
-| View company workspace | Yes | Yes | Yes | Yes, scoped |
-| View shared team projects and task status | All | All | Assigned teams | Assigned/shared |
-| Create and assign tasks | Yes | Yes | Assigned teams | No, unless delegated |
-| Manage projects | All | Yes | Assigned teams | Assigned projects |
-| Invite employees | Yes | Yes, without owner grant | No | No |
-| Change employee roles | Yes | Limited, no owner grant | No | No |
-| View customer records | All | Role-scoped | Role-scoped | Explicitly assigned |
-| View company financials | All | Explicit grant | No by default | No by default |
-| View compensation and payroll | Restricted founder/authorized payroll role | No by default | No | Own records only |
-| Manage security and integrations | Yes | Explicitly delegated | No | No |
-| Transfer or revoke founder ownership | Controlled founder-only process | No | No | No |
+| Capability | Founder / Owner | Employee |
+|---|---:|---:|
+| View company workspace | Yes | Yes, scoped to work |
+| View shared team projects and task status | All | Assigned/shared |
+| Create and assign tasks | Yes | No, unless specifically delegated |
+| Manage projects | All | Assigned projects, as permitted |
+| Invite, hire, or onboard employees | Yes | No |
+| Change employee roles or permissions | Yes | No |
+| Suspend or remove employee access | Yes | No |
+| View customer records | All | Explicitly assigned / role-scoped |
+| View company financials | All | No by default |
+| View compensation and payroll | Yes | Own records only, where provided |
+| Manage security and integrations | Yes | No, unless specifically delegated |
+| Transfer or revoke founder ownership | Controlled founder-only process | No |
+
+**Initial authority rule:** the founder retains exclusive authority over hiring, invitations, onboarding, role assignment, permission changes, and employee offboarding. Employees cannot invite additional people, create accounts for others, promote colleagues, or expand their own access. Do not provision Admin or Manager privileges in the first release. Those roles may be considered later only after the founder explicitly approves a delegation policy.
 
 The founder is a company-level authority, not merely an organization role that an ordinary admin can grant. The first founder identity must be bootstrapped through a reviewed, server-side administrative process; never infer it from GitHub identity or a client-supplied email/role.
 
@@ -81,7 +84,8 @@ Before introducing shared business data:
 - Enable RLS on every organization-owned table.
 - Ensure anonymous users cannot read or mutate private workspace data.
 - Prevent members from changing their own role, status, or organization membership.
-- Prevent admins from granting founder/owner privileges.
+- Prevent employees from granting roles, changing membership status, inviting users, or expanding their own access.
+- Do not provision elevated admin/manager roles in the initial release.
 - Ensure an organization cannot exist without an active owner.
 - Protect the last active owner against concurrent removal, suspension, or demotion.
 - Prevent ordinary updates from changing a resource's organization ID.
@@ -103,10 +107,11 @@ Before introducing shared business data:
 - Add transactional organization/initial-owner provisioning.
 - Add server-side authorization helpers and negative tests.
 - Test against a disposable/local Supabase environment first.
+- Ensure only the founder can invite, onboard, suspend, remove, or change employee permissions.
 - Review exact SQL and test results before any application to the existing Auth project.
 
 ### Phase 2 — employee workspace
-- Add invitations and employee membership lifecycle.
+- Add founder-controlled invitations and employee membership lifecycle; employees cannot invite or onboard other users.
 - Add teams and project membership.
 - Add task assignment, shared progress, and activity history.
 - Add employee offboarding and work reassignment.
@@ -129,7 +134,8 @@ Before introducing shared business data:
 - Members can collaborate on shared projects and see relevant task progress.
 - Members cannot access payroll, compensation, credentials, or private employee records.
 - Managers cannot access company-wide administration unless explicitly granted.
-- Admins cannot create or promote a second founder.
+- Employees cannot invite users, change roles, or expand permissions.
+- Only the founder can manage employee invitations, onboarding, role assignments, and offboarding.
 - Founder permissions remain available independently of Stripe subscription status.
 - Cross-organization reads and writes fail at the database boundary.
 - Revoked/suspended membership loses access on the next authorized request.
