@@ -1,0 +1,126 @@
+# Hyperfya Speed-to-Lead MVP
+
+Status: implementation specification; no production changes.
+
+## Objective
+
+Deliver a founder-first CRM and a repeatable Speed-to-Lead workflow that can be demonstrated to a first local service-business pilot. Start with Hyperfya's own prospecting and discovery records. Preserve tenant isolation so the same workflow can later serve multiple customer businesses.
+
+## Verified repository baseline
+
+- Canonical repository: `tjkilgore93-stack/Ai-automation-agents-e723563b`.
+- Root `server.js` is the existing Node.js funnel. Its `POST /api/leads` handler currently accepts an email address, requires `consent: true`, stores scorecard leads in the root JSON store, and may send the existing scorecard email through Resend.
+- Root `/api/checkout`, `/api/subscription/checkout`, `/api/stripe/webhook`, `/api/course-access`, `/api/unsubscribe`, and health routes are existing contracts and must remain compatible.
+- `auth-app/` is a separate Next.js 16 + Supabase application. It currently authenticates users and protects the `profiles` table. Its founder/employee workspace role is read only from verified JWT `app_metadata`.
+- The founder analytics page explicitly reports that lead records are still held by the separate Node.js service and that the Supabase auth project currently contains only the protected profiles table.
+- The auth app's configured Supabase project is Hyperfya Auth, project ref `yxrspvibmnfgnytijedd`. The older Ingestion Engine project is out of scope and must not be modified.
+- Keep the root funnel and auth app as separate deployable surfaces. Do not consolidate apps, change DNS, or alter production deployment configuration in this work.
+
+## Product scope for the first pilot
+
+1. Founder CRM for prospecting and discovery.
+2. Business/contact records and manually logged calls or conversations.
+3. A customer lead-capture form for one pilot workflow.
+4. Lead acknowledgment, qualification fields, and owner handoff.
+5. A simple activity timeline and operational metrics.
+6. Human approval for outbound messages and consequential actions.
+
+Phone outreach begins as manual activity logging. Do not add telephony in the first release.
+
+## API compatibility and intake
+
+- Preserve the existing public `POST /api/leads` scorecard contract and its consent/unsubscribe behavior.
+- Add service-inquiry support as a backward-compatible, explicitly validated payload path; do not silently reinterpret existing scorecard submissions.
+- Server code assigns the internal tenant/workspace identifier. Never trust a browser-supplied tenant ID, workspace ID, role, or owner ID.
+- Reject malformed payloads, oversized requests, unsupported fields where appropriate, and invalid contact details.
+- Apply rate limiting and abuse controls before public launch.
+- Record consent purpose, source, timestamp, and opt-out state where applicable. Do not send marketing messages merely because a person submitted a service inquiry.
+- Keep personal data out of logs and error responses.
+
+## Data model direction
+
+Use the Hyperfya Auth Supabase project as the CRM/auth foundation, after schema review and migration design. The older Ingestion Engine project is explicitly excluded.
+
+Proposed logical entities (final SQL names and constraints require migration review):
+
+- `workspaces`: tenant boundary and business profile.
+- `workspace_members`: membership and role mapping; founder/employee roles must be server-controlled.
+- `business_contacts`: prospects and customer contacts scoped to a workspace.
+- `leads`: inquiry details, source, consent metadata, status, assigned owner, and timestamps.
+- `lead_events`: append-only activity timeline for capture, acknowledgment, qualification, handoff, status changes, and human actions.
+- `workflow_runs`: execution state, idempotency key, result, error category, and timestamps.
+- `integrations`: approved integration configuration references; never store provider secrets in browser-readable rows.
+
+Every tenant-owned row must carry a non-null workspace identifier and have RLS policies for both reads and writes. Membership must be checked against authenticated identity. Public intake must use a server-trusted tenant mapping, not a client-supplied tenant value.
+
+## Workflow
+
+1. Receive an inquiry from the approved website form or lead source.
+2. Validate, normalize, rate-limit, and assign the server-configured tenant.
+3. Persist the lead and an initial event.
+4. Prepare an acknowledgment using an approved template.
+5. Send only when the pilot's channel, consent, and provider configuration permit it; otherwise show a prepared preview and queue human follow-up.
+6. Capture qualification details: service type, location, urgency, preferred contact method, and customer-provided notes.
+7. Notify the authorized owner and record the handoff.
+8. Record subsequent human actions and outcome.
+9. Expose response-time and follow-up metrics from persisted events, not fabricated demo data.
+
+## Integrations
+
+- Cal.com: accept discovery/intro booking webhooks for the founder's configured Cal.com account only after verifying the provider's signature scheme, event allowlist, replay/idempotency handling, and tenant mapping.
+- Email/SMS: do not assume an SMS provider. Select and configure one only after pilot requirements, consent rules, costs, and credentials are verified.
+- Phone: manual CRM activity logging only in the initial release.
+- Stripe: do not modify checkout or subscription billing as part of this CRM foundation.
+
+## Security requirements
+
+- Validate Supabase JWT claims server-side for authenticated dashboard actions.
+- Founder-only routes require verified `app_metadata.workspace_role === 'founder'`; never authorize from user-editable metadata or form fields.
+- Use RLS as the data boundary, not merely UI filtering.
+- Keep any server-side database secret in server-only deployment secrets. Never expose it through `NEXT_PUBLIC_*`, browser code, logs, or third-party voice systems.
+- Verify webhook signatures against raw request bytes where the provider requires it.
+- Make webhook and workflow processing idempotent.
+- Add rate limits, input validation, least-privilege access, audit events, and safe error handling.
+- Define data retention and deletion behavior before accepting real customer data.
+
+## Acceptance criteria
+
+- Existing root funnel tests continue to pass without changing legacy scorecard behavior.
+- Legacy `POST /api/leads` payloads continue to receive the same validation and response semantics.
+- New service inquiry submissions cannot select or spoof a tenant.
+- A user from workspace A cannot read or mutate workspace B's contacts, leads, events, or workflow runs, including through direct API requests.
+- Employee access is restricted to explicitly granted workspace capabilities; founder-only administration is separately enforced.
+- Duplicate webhook deliveries do not create duplicate leads, events, notifications, or bookings.
+- Consent and opt-out rules are enforced before outbound communication.
+- Every workflow transition is auditable and can be retried safely.
+- The UI clearly distinguishes prepared, queued, sent, failed, and human-completed actions.
+- No sample/demo records are presented as real customer or revenue metrics.
+
+## Delivery sequence
+
+### Phase 0 — Schema and contract review
+Inspect all current Supabase migrations, auth role provisioning, root lead tests, deployment roots, and existing lead/booking contracts. Confirm the target project ref before any database change.
+
+### Phase 1 — Isolated schema and tests
+Create additive migrations and RLS tests in an isolated branch/preview environment. Do not apply migrations to production.
+
+### Phase 2 — Founder CRM
+Add founder-only prospect/contact views and manual call/discovery logging. Keep employee access out until explicit permission rules are implemented.
+
+### Phase 3 — Public inquiry intake
+Extend `POST /api/leads` without breaking scorecard behavior; add service inquiry validation, tenant assignment, persistence, rate limits, and integration tests.
+
+### Phase 4 — Workflow and handoff
+Add acknowledgment preparation, qualification, owner notifications, event timeline, retries, and idempotency. Enable actual delivery only after pilot consent and credentials are configured.
+
+### Phase 5 — Pilot verification
+Use synthetic test data in preview. Test tenant isolation, consent, unsubscribe, webhook replay, failure recovery, audit history, and mobile usability. Obtain explicit approval before production rollout.
+
+## Explicit exclusions
+
+- No changes to production DNS, hosting, deployment roots, or production secrets.
+- No modifications to the older Ingestion Engine Supabase project.
+- No changes to existing Stripe checkout/subscription behavior.
+- No telephony integration in the first pilot.
+- No autonomous outbound marketing or AI-generated promises to customers.
+- No merge to `main` or production deployment without explicit approval.
