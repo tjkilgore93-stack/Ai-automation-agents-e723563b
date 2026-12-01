@@ -11,7 +11,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:runtime": "node --test ./test/ai-runtime.test.mjs",
-    "test:workspace": "node --test ./test/workspace-access.test.mjs"
+    "test:workspace": "node --test ./test/workspace-access.test.mjs",
+    "test:auth": "node --test ./test/auth-errors.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
