@@ -292,16 +292,25 @@ test('lead capture does not claim email was sent when Resend is not configured',
   }
 });
 
-test('lead capture email links to the HVAC scorecard when Resend succeeds', async () => {
+test('lead capture uses a normalized public scorecard URL and idempotent Resend delivery', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
   const originalFetch = globalThis.fetch;
   let sentEmail;
+  let sentOptions;
+  let sendCount = 0;
+  const email = `scorecard-${Date.now()}@example.com`;
   process.env.RESEND_API_KEY = 're_test_hyperfya';
   process.env.FROM_EMAIL = 'hello@example.com';
+  process.env.BASE_URL = 'https://hyperfya.example/';
+  process.env.NODE_ENV = 'test';
   globalThis.fetch = async (url, options) => {
     if (String(url) === 'https://api.resend.com/emails') {
+      sendCount += 1;
       sentEmail = JSON.parse(options.body);
+      sentOptions = options;
       return new Response(JSON.stringify({ id: 'email_test_123' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
@@ -310,26 +319,40 @@ test('lead capture email links to the HVAC scorecard when Resend succeeds', asyn
     return originalFetch(url, options);
   };
   try {
+    const payload = JSON.stringify({ email, consent: true });
     const { response, data } = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `scorecard-${Date.now()}@example.com`, consent: true })
+      body: payload
     });
     assert.equal(response.status, 201);
     assert.equal(data.ok, true);
     assert.match(data.message, /scorecard is on its way/i);
     assert.match(sentEmail.subject, /Hyperfya HVAC Call-Handling Scorecard/);
-    assert.match(sentEmail.html, /hvac-call-handling-scorecard\.html/);
+    assert.match(sentEmail.html, /https:\\/\\/hyperfya\\.example\\/hvac-call-handling-scorecard\\.html/);
     assert.match(sentEmail.html, /Unsubscribe/);
+    assert.match(sentOptions.headers['Idempotency-Key'], /^hvac-scorecard\\//);
+
+    const repeated = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+    assert.equal(repeated.response.status, 200);
+    assert.match(repeated.data.message, /already sent/i);
+    assert.equal(sendCount, 1);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = originalKey;
     if (originalFrom === undefined) delete process.env.FROM_EMAIL;
     else process.env.FROM_EMAIL = originalFrom;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
   }
 });
-
 test('path traversal attempts are rejected', async () => {
   const { response, data } = await request('/..%2Fpackage.json');
 
