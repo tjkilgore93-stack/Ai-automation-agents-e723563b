@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { logout } from '@/app/auth/actions'
 import { updateProfile } from './actions'
@@ -8,8 +9,78 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { data, error: claimsError } = await supabase.auth.getClaims()
   const userId = data?.claims?.sub
   if (claimsError || !userId) redirect('/login')
-  const email = typeof data.claims.email === 'string' ? data.claims.email : 'Signed-in user'
+
+  const email = typeof data.claims.email === 'string' ? data.claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
   const params = await searchParams
-  return <main><section className="panel"><h1>Your protected dashboard</h1><p>You are signed in as <strong>{email}</strong>.</p>{params.message === 'saved' && <p className="notice" role="status">Profile saved.</p>}{params.error === 'profile' && <p className="notice error" role="alert">Profile could not be saved.</p>}<h2>Profile</h2><form action={updateProfile}><label>Display name<input name="display_name" defaultValue={profile?.display_name || ''} maxLength={120} /></label><button type="submit">Save profile</button></form><form action={logout} className="actions"><button type="submit">Log out</button></form></section></main>
+  const displayName = profile?.display_name?.trim() || email.split('@')[0] || 'there'
+
+  return (
+    <main className="workspace">
+      <aside className="sidebar">
+        <Link className="brand" href="/dashboard" aria-label="Hyperfya workspace home">
+          <span className="brand-mark">H</span><span>HYPERFYA<span className="brand-dot">.</span></span>
+        </Link>
+        <div className="sidebar-label">WORKSPACE</div>
+        <nav className="side-nav" aria-label="Workspace navigation">
+          <a className="nav-item active" href="#overview"><span className="nav-icon">◈</span>Overview</a>
+          <a className="nav-item" href="#agents"><span className="nav-icon">✳</span>AI Agents<span className="nav-soon">NEXT</span></a>
+          <a className="nav-item" href="#workflows"><span className="nav-icon">⌘</span>Workflows<span className="nav-soon">NEXT</span></a>
+          <a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a><a className="nav-item" href="#profile"><span className="nav-icon">◎</span>Account</a>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="account-card">
+            <div className="avatar">{displayName.slice(0, 1).toUpperCase()}</div>
+            <div className="account-copy"><strong>{displayName}</strong><span>{email}</span></div>
+          </div>
+          <form action={logout}><button className="logout-button" type="submit">↗ <span>Sign out</span></button></form>
+        </div>
+      </aside>
+
+      <section className="workspace-main" id="overview">
+        <header className="workspace-topbar">
+          <div className="breadcrumb">Workspace <span>/</span> Overview</div>
+          <div className="topbar-right"><span className="secure-label"><i /> Secure session</span><span className="topbar-avatar">{displayName.slice(0, 1).toUpperCase()}</span><form action={logout} className="topbar-logout"><button type="submit">Sign out</button></form></div>
+        </header>
+
+        <div className="workspace-content">
+          <div className="welcome-row">
+            <div><div className="eyebrow">YOUR BUSINESS. YOUR INTELLIGENCE.</div><h1>Welcome back, {displayName}.</h1><p className="welcome-subtitle">Your AI-powered workspace is taking shape. Here’s your command center.</p></div>
+            <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
+          </div>
+
+          {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
+          {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}
+
+          <div className="section-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Workspace overview</h2></div><span className="demo-label">FOUNDATION PHASE</span></div>
+          <div className="metric-grid">
+            <article className="metric-card"><div className="metric-top"><span>AI AGENTS</span><span className="metric-icon">✳</span></div><strong>0</strong><p>No agents deployed yet</p><div className="metric-foot">Agent builder is coming next</div></article>
+            <article className="metric-card"><div className="metric-top"><span>WORKFLOWS</span><span className="metric-icon">⌘</span></div><strong>0</strong><p>No workflows running</p><div className="metric-foot">Automation tools are in development</div></article>
+            <article className="metric-card"><div className="metric-top"><span>RUNS THIS MONTH</span><span className="metric-icon">◷</span></div><strong>0</strong><p>No activity recorded</p><div className="metric-foot">Your activity will appear here</div></article>
+          </div>
+
+          <div className="feature-grid">
+            <article className="feature-card feature-primary" id="agents">
+              <div className="feature-kicker"><span className="feature-symbol">✳</span><span>INTELLIGENT AUTOMATION</span></div>
+              <h2>Your AI team starts here.</h2>
+              <p>Build specialized AI agents that help your business handle work, serve customers, and move faster—with your approval at the center.</p>
+              <span className="status-pill"><i /> AGENT BUILDER — IN DEVELOPMENT</span>
+            </article>
+            <article className="feature-card" id="workflows">
+              <div className="feature-kicker"><span className="feature-symbol">⌘</span><span>CONNECTED OPERATIONS</span></div>
+              <h2>Make the busywork flow.</h2>
+              <p>Connect repeatable business processes into workflows you can monitor and control.</p>
+              <span className="status-pill muted">WORKFLOW BUILDER — PLANNED</span>
+            </article>
+          </div>
+
+          <section className="lower-grid" id="activity">
+            <article className="activity-card"><div className="section-heading compact"><div><span className="eyebrow">WHAT'S HAPPENING</span><h2>Recent activity</h2></div><span className="live-indicator"><i /> LIVE</span></div><div className="empty-activity"><span className="empty-icon">◷</span><strong>Your activity starts here</strong><p>When you create agents and run workflows, their activity will show up here.</p></div></article>
+            <article className="profile-card" id="profile"><div className="section-heading compact"><div><span className="eyebrow">ACCOUNT</span><h2>Your profile</h2></div></div><p className="profile-email">{email}</p><form action={updateProfile} className="profile-form"><label htmlFor="display_name">Display name</label><input id="display_name" name="display_name" defaultValue={profile?.display_name || ''} maxLength={120} placeholder="How should we address you?" /><button type="submit">Save profile <span>→</span></button></form></article>
+          </section>
+          <footer className="workspace-footer"><span>HYPERFYA <b>·</b> EMPOWERING TECHNOLOGY</span><span>BUILT FOR WHAT'S NEXT.</span></footer>
+        </div>
+      </section>
+    </main>
+  )
 }
