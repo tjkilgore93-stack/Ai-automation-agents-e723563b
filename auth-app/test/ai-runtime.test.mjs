@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BudgetLedger, RuntimeError, createFakeProvider, createLocalRuntime, transitionToolCall } from "../lib/ai-runtime/runtime.mjs";
+import { BudgetLedger, createLocalRuntime, transitionToolCall } from "../lib/ai-runtime/runtime.mjs";
 
 function request(overrides = {}) {
   return {
@@ -50,7 +50,7 @@ test("per-request ceiling blocks dispatch when maximum cost is too high", async 
 
 test("tenant budget reservations prevent concurrent requests from overspending", async () => {
   const runtime = createLocalRuntime();
-  const smallBudget = { maxOutputTokens: 2048, maxCostUsd: 0.001, tenantBudgetUsd: 0.0002 };
+  const smallBudget = { maxOutputTokens: 2048, maxCostUsd: 0.001, tenantBudgetUsd: 0.0009 };
   const outcomes = await Promise.allSettled([
     runtime.run(request({ requestId: "r1", idempotencyKey: "i1", limits: smallBudget })),
     runtime.run(request({ requestId: "r2", idempotencyKey: "i2", limits: smallBudget })),
