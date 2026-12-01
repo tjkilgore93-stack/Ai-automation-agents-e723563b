@@ -247,7 +247,7 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.match(html, /Managed Growth/);
   assert.match(html, /Discuss managed service/);
   assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
-  assert.equal((html.match(/<\\/html>/gi) || []).length, 1);
+  assert.equal(html.split('</html>').length - 1, 1);
   assert.equal((html.match(/id="lead-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
