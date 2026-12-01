@@ -6,13 +6,13 @@ const INVALID_SESSION_CODES = new Set([
 ])
 
 /**
- * Supabase's 400/401 auth responses indicate a rejected session. Errors with
- * no HTTP status (network/DNS/timeouts) and 5xx/429 responses are operational
- * failures and must not be presented as a sign-in problem.
+ * Only explicit unauthorized responses or known Supabase session codes
+ * indicate a rejected session. A generic 400 can also represent a malformed
+ * request, so it must not automatically send a user back to sign-in.
  */
 export function isInvalidSessionError(error) {
   if (!error || typeof error !== 'object') return false
-  if (error.status === 400 || error.status === 401) return true
+  if (error.status === 401) return true
   return typeof error.code === 'string' && INVALID_SESSION_CODES.has(error.code)
 }
 
