@@ -412,12 +412,15 @@ async function handleWebhook(request, response) {
   if (!event || typeof event.type !== 'string' || !event.data?.object) {
     throw new HttpError(400, 'Invalid Stripe event payload.');
   }
+  const object = event.data.object;
+  if (event.type === 'checkout.session.completed' &&
+      object.mode === 'payment' && !courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured.');
+  }
   const store = await loadStore();
   if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
     return json(response, 200, { received: true, duplicate: true });
   }
-
-  const object = event.data.object;
   if (event.type === 'checkout.session.completed') {
     const email = String(object.customer_details?.email || object.customer_email || '').trim().toLowerCase();
     if (object.mode === 'subscription' && typeof object.subscription === 'string') {
