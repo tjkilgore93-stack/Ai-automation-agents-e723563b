@@ -5,6 +5,8 @@ import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
 import { accessToken, server, upsertSubscription } from './server.js';
 
+process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
+
 let origin;
 
 before(async () => {
@@ -27,6 +29,19 @@ async function request(path, options) {
 test('access tokens are deterministic and email-normalized', () => {
   assert.equal(accessToken('USER@example.com'), accessToken('user@example.com'));
   assert.notEqual(accessToken('one@example.com'), accessToken('two@example.com'));
+});
+
+test('access tokens fail closed when the configured secret is missing or too short', () => {
+  const originalSecret = process.env.COURSE_ACCESS_SECRET;
+  try {
+    delete process.env.COURSE_ACCESS_SECRET;
+    assert.throws(() => accessToken('user@example.com'), /Course access is not configured/);
+    process.env.COURSE_ACCESS_SECRET = 'short-secret';
+    assert.throws(() => accessToken('user@example.com'), /Course access is not configured/);
+  } finally {
+    if (originalSecret === undefined) delete process.env.COURSE_ACCESS_SECRET;
+    else process.env.COURSE_ACCESS_SECRET = originalSecret;
+  }
 });
 
 
@@ -181,6 +196,39 @@ test('repository-root application and configuration files are not publicly serve
   }
 });
 
+
+test('one-time checkout fails closed when the course access secret is missing', async () => {
+  const originalSecret = process.env.COURSE_ACCESS_SECRET;
+  const originalStripeSecret = process.env.STRIPE_SECRET_KEY;
+  const originalPrice = process.env.STRIPE_PRICE_ID;
+  const originalFetch = globalThis.fetch;
+  let stripeCalls = 0;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_course_access';
+  process.env.STRIPE_PRICE_ID = 'price_one_time_test';
+  delete process.env.COURSE_ACCESS_SECRET;
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === 'https://api.stripe.com/v1/checkout/sessions') stripeCalls += 1;
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com' })
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(data, { error: 'Course access is not configured yet.' });
+    assert.equal(stripeCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.COURSE_ACCESS_SECRET;
+    else process.env.COURSE_ACCESS_SECRET = originalSecret;
+    if (originalStripeSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalStripeSecret;
+    if (originalPrice === undefined) delete process.env.STRIPE_PRICE_ID;
+    else process.env.STRIPE_PRICE_ID = originalPrice;
+  }
+});
 
 test('subscription checkout fails closed when recurring Stripe configuration is missing', async () => {
   const originalSecret = process.env.STRIPE_SECRET_KEY;
