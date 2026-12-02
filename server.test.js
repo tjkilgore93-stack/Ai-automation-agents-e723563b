@@ -121,6 +121,44 @@ test('missing Stripe signature headers return an invalid signature response', as
   }
 });
 
+test('one-time purchase webhooks fail closed when course access signing is unavailable', async () => {
+  const originalWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const originalCourseSecret = process.env.COURSE_ACCESS_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  delete process.env.COURSE_ACCESS_SECRET;
+  const raw = JSON.stringify({
+    id: 'evt_missing_course_secret',
+    type: 'checkout.session.completed',
+    data: { object: {
+      id: 'cs_test_missing_course_secret',
+      mode: 'payment',
+      customer_email: 'buyer@example.com'
+    } }
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`
+      },
+      body: raw
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(data, { error: 'Course access is not configured.' });
+  } finally {
+    if (originalWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalWebhookSecret;
+    if (originalCourseSecret === undefined) delete process.env.COURSE_ACCESS_SECRET;
+    else process.env.COURSE_ACCESS_SECRET = originalCourseSecret;
+  }
+});
+
 test('valid webhook signatures still return a controlled 400 response for malformed JSON', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
