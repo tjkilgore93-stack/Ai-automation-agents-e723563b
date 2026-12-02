@@ -118,6 +118,11 @@ function envReady() {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID);
 }
 
+function courseAccessSecretReady() {
+  return typeof process.env.COURSE_ACCESS_SECRET === 'string' &&
+    Buffer.byteLength(process.env.COURSE_ACCESS_SECRET, 'utf8') >= 32;
+}
+
 function subscriptionEnvReady() {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SUBSCRIPTION_PRICE_ID);
 }
@@ -128,6 +133,9 @@ function isEmail(email) {
 
 async function createCheckoutSession(email) {
   if (!envReady()) return { demo: true, url: `${baseUrl}/success.html?demo=1&email=${encodeURIComponent(email)}` };
+  if (!courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured yet.');
+  }
   const params = new URLSearchParams({
     mode: 'payment',
     'line_items[0][price]': process.env.STRIPE_PRICE_ID,
@@ -210,8 +218,18 @@ function verifyStripeSignature(raw, signature) {
 }
 
 function accessToken(email) {
-  const secret = process.env.COURSE_ACCESS_SECRET || 'local-development-secret';
-  return createHmac('sha256', secret).update(email.toLowerCase()).digest('hex');
+  if (!courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured.');
+  }
+  return createHmac('sha256', process.env.COURSE_ACCESS_SECRET)
+    .update(email.toLowerCase()).digest('hex');
+}
+
+function isValidAccessToken(email, token) {
+  if (!isEmail(email) || typeof token !== 'string') return false;
+  const expected = Buffer.from(accessToken(email), 'utf8');
+  const actual = Buffer.from(token, 'utf8');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 async function sendCourseEmail(email, token) {
@@ -249,7 +267,7 @@ async function withLeadDeliveryLock(key, operation) {
 }
 
 async function sendLeadEmail(email, idempotencyKey) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) {
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !courseAccessSecretReady()) {
     return { configured: false, sent: false };
   }
   const origin = getPublicBaseUrl();
@@ -460,7 +478,7 @@ async function handleWebhook(request, response) {
 async function handleCourseAccess(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
   const token = String(url.searchParams.get('token') || '');
-  if (!isEmail(email) || token !== accessToken(email)) return json(response, 401, { error: 'Invalid course access.' });
+  if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid course access.' });
   const store = await loadStore();
   const order = store.orders.find((item) => item.email === email);
   if (!order) return json(response, 403, { error: 'A completed purchase is required.' });
@@ -470,7 +488,7 @@ async function handleCourseAccess(url, response) {
 async function handleUnsubscribe(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
   const token = String(url.searchParams.get('token') || '');
-  if (!isEmail(email) || token !== accessToken(email)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
+  if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
   const store = await loadStore();
   const lead = store.leads.find((item) => item.email === email);
   if (lead) lead.unsubscribedAt = new Date().toISOString();
