@@ -18,7 +18,7 @@ npm install
 Copy `.env.example` to `.env` and set the values you need:
 
 - `PORT` — optional HTTP port; defaults to `3000`
-- `BASE_URL` — optional public base URL; defaults to `http://localhost:<PORT>`
+- `BASE_URL` — local development defaults to `http://localhost:<PORT>`; production lead emails require an explicitly configured public HTTPS origin
 - `COURSE_ACCESS_SECRET` — required for stable course and unsubscribe tokens outside local development
 - `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` — required for live one-time Bootcamp checkout and webhook verification
 - `STRIPE_SUBSCRIPTION_PRICE_ID` — required for the separate recurring Hyperfya service checkout; create a recurring Price in Stripe and set its Price ID here
@@ -39,7 +39,9 @@ npm test
 - `/api/subscription/checkout` creates a recurring Stripe Checkout session using `STRIPE_SUBSCRIPTION_PRICE_ID`; it fails closed with HTTP 503 until configured and never returns a demo payment URL.
 - Configure the Stripe webhook endpoint at `/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
 - Subscription records are currently written to the root funnel's JSON store on its configured persistent disk. This is a first billing-integration step, not yet a Supabase user-entitlement system or a multi-instance billing database.
-- When Resend is not configured, lead capture and order handling continue, but email delivery is skipped.
+- Lead capture sends the public HVAC Call-Handling Scorecard link. Production email delivery fails closed unless `BASE_URL` is a valid public HTTPS origin.
+- Resend requests use an 8-second timeout, provider diagnostics, and a stable per-lead idempotency key to prevent duplicate scorecards after retries. Delivery state is stored with the lead record; unresolved sends are not blindly retried beyond Resend's 24-hour idempotency window.
+- When Resend is not configured, the lead is retained but the API returns HTTP 503 instead of claiming an email was sent.
 
 ## GitHub Actions
 

@@ -1,5 +1,8 @@
 # Node
 
+# Runtime customer, order, and subscription records
+/data/
+
 # Logs
 logs
 *.log

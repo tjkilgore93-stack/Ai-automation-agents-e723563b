@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090806">
+  <meta name="description" content="A practical 10-point self-assessment for HVAC call handling, intake, handoffs, and follow-up.">
+  <title>Hyperfya | HVAC Call-Handling Scorecard</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .scorecard-wrap{width:min(100% - 2rem,900px);margin:0 auto;padding:42px 0 64px}
+    .scorecard-top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:34px}
+    .scorecard-top a{color:#d9b66b;text-decoration:none}
+    .scorecard-intro{max-width:700px;margin-bottom:28px}
+    .scorecard-intro h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.05;margin:10px 0 14px}
+    .scorecard-intro p,.scorecard-note{color:#b5b0a6;line-height:1.65}
+    .scorecard-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .scorecard-item{display:flex;gap:12px;padding:17px;border:1px solid #39342b;border-radius:12px;background:#12110f;min-height:112px}
+    .scorecard-item input{width:20px;height:20px;accent-color:#c9a45d;flex:none;margin-top:2px}
+    .scorecard-item strong{display:block;color:#f5ead4;margin-bottom:5px}
+    .scorecard-item span{display:block;color:#a9a398;font-size:.9rem;line-height:1.45}
+    .scorecard-result{margin-top:22px;padding:20px;border:1px solid #51442e;border-radius:12px;background:#17140f}
+    .scorecard-result h2{margin:0 0 10px;color:#f5ead4}
+    .scorecard-result p{margin:7px 0;color:#b5b0a6;line-height:1.5}
+    .scorecard-cta{margin-top:24px;padding-top:20px;border-top:1px solid #39342b;color:#b5b0a6;line-height:1.6}
+    @media(max-width:640px){.scorecard-list{grid-template-columns:1fr}.scorecard-wrap{padding-top:24px}.scorecard-top{margin-bottom:24px}}
+    @media print{body{background:#fff!important;color:#111!important}.scorecard-wrap{width:100%;padding:0}.scorecard-top a{color:#111}.scorecard-intro p,.scorecard-note,.scorecard-item span,.scorecard-result p,.scorecard-cta{color:#333}.scorecard-item,.scorecard-result{background:#fff;border-color:#bbb;break-inside:avoid}.scorecard-item strong,.scorecard-result h2{color:#111}}
+  </style>
+</head>
+<body>
+  <main class="scorecard-wrap">
+    <div class="scorecard-top">
+      <a href="/" aria-label="Hyperfya home">← HYPERFYA</a>
+      <span class="scorecard-note">HVAC OPERATIONS CHECK</span>
+    </div>
+    <header class="scorecard-intro">
+      <p class="eyebrow">10-POINT SELF-ASSESSMENT</p>
+      <h1>HVAC Call-Handling Scorecard</h1>
+      <p>Check each item that your team does consistently today. This is a practical process review—not a revenue forecast or a promise of results.</p>
+    </header>
+    <section class="scorecard-list" aria-label="Call handling checklist">
+      <label class="scorecard-item"><input type="checkbox"><span><strong>1. Calls are answered consistently</strong><span>During business hours, callers reach a person or a clearly defined intake path.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>2. After-hours calls have a response</strong><span>Callers receive a clear next step when the office is closed.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>3. Missed calls create a callback task</strong><span>Unanswered calls do not depend on someone remembering to check voicemail.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>4. Caller details are captured</strong><span>Name and reliable callback number are recorded accurately.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>5. Service location is captured</strong><span>Address or ZIP is collected so the team can check service-area fit.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>6. The issue and urgency are documented</strong><span>Equipment, reported problem, and requested timing are recorded.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>7. Urgent cases reach a human</strong><span>Emergency and safety-related calls follow an agreed escalation rule.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>8. The right teammate is notified</strong><span>Dispatch or the on-call person receives the details through an agreed channel.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>9. Follow-up has a defined time</strong><span>New inquiries receive a timely, approved follow-up rather than being left open-ended.</span></span></label>
+      <label class="scorecard-item"><input type="checkbox"><span><strong>10. Outcomes are recorded</strong><span>The team can tell whether the inquiry was booked, declined, unreachable, or still pending.</span></span></label>
+    </section>
+    <section class="scorecard-result">
+      <h2>Review your result</h2>
+      <p><strong>0–3 checked:</strong> Start by defining call ownership, callback responsibility, and urgent-call escalation.</p>
+      <p><strong>4–7 checked:</strong> Focus on consistent intake details, teammate notifications, and follow-up timing.</p>
+      <p><strong>8–10 checked:</strong> Your baseline is more structured. Review exceptions, handoff quality, and outcome tracking.</p>
+      <p class="scorecard-note">Count only processes that happen reliably—not steps that happen occasionally.</p>
+    </section>
+    <p class="scorecard-cta">Want to discuss one gap? Reply directly to the email that delivered this scorecard and describe the issue you would like to improve.</p>
+  </main>
+</body>
+</html>
