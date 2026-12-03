@@ -220,10 +220,6 @@ test('allowlisted repository-root website assets remain publicly available', asy
   const homepage = await fetch(new URL('/', origin));
   assert.equal(homepage.status, 200);
   assert.match(await homepage.text(), /Hyperfya/);
-
-  const scorecard = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));
-  assert.equal(scorecard.status, 200);
-  assert.match(await scorecard.text(), /HVAC Call-Handling Scorecard/);
 });
 
 test('repository-root application and configuration files are not publicly served', async () => {
@@ -329,69 +325,71 @@ test('subscription checkout creates a Stripe subscription session using its own 
   }
 });
 
-test('homepage serves one valid Hyperfya document with a free scorecard and separate Bootcamp checkout', async () => {
+test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.ok(html.includes('<title>Hyperfya | AI Receptionist'));
-  assert.ok(html.includes('Turn missed calls into'));
-  assert.ok(html.includes('id="scorecard"'));
-  assert.ok(html.includes('id="scorecard-form"'));
-  assert.ok(html.includes('id="checkout-form"'));
-  assert.ok(html.includes('$297'));
-  assert.equal(html.split('<!doctype html>').length - 1, 1);
-  assert.equal(html.split('<html ').length - 1, 1);
-  assert.equal(html.split('id="scorecard-form"').length - 1, 1);
-  assert.ok(!html.includes('id="lead-form"'));
+  assert.match(html, /Turn missed calls into/);
+  assert.match(html, /Managed Growth/);
+  assert.match(html, /Discuss managed service/);
+  assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
+  assert.equal(html.split('</html>').length - 1, 1);
+  assert.equal((html.match(/id="lead-form"/g) || []).length, 1);
+  assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
+  assert.doesNotMatch(html, /id="managed-growth-form"/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
-  assert.ok(appScript.includes("post('/api/leads'"));
-  assert.ok(appScript.includes('if (managedGrowthForm)'));
-  assert.ok(appScript.includes("post('/api/subscription/checkout'"));
-  assert.ok(appScript.includes('if (checkoutForm)'));
+  assert.ok(appScript.includes("document.querySelector('#lead-form')"));
+  assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
+  assert.match(appScript, /if \(status\) status\.textContent = 'Preparing secure checkout\.\.\.'/);
+  assert.doesNotMatch(appScript, /managed-growth-form/);
+  assert.ok(!appScript.includes('/api/subscription/checkout'));
+});
+test('HVAC call-handling scorecard is publicly served from the explicit asset allowlist', async () => {
+  const response = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /^text\/html; charset=utf-8$/);
+  assert.match(html, /HVAC Call-Handling Scorecard/);
+  assert.match(html, /10-point self-assessment/i);
+  assert.doesNotMatch(html, /contact Hyperfya through the scorecard form/i);
 });
 
-test('lead capture reports missing email configuration instead of claiming delivery', async () => {
+test('lead capture does not claim email was sent when Resend is not configured', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
-  const originalBaseUrl = process.env.BASE_URL;
-  const originalNodeEnv = process.env.NODE_ENV;
   delete process.env.RESEND_API_KEY;
   delete process.env.FROM_EMAIL;
-  process.env.NODE_ENV = 'test';
   try {
-    const result = await request('/api/leads', {
+    const { response, data } = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'not-configured-' + Date.now() + '@example.com', consent: true })
+      body: JSON.stringify({ email: `not-configured-${Date.now()}@example.com`, consent: true })
     });
-    assert.equal(result.response.status, 503);
-    assert.match(result.data.error, /email delivery is not configured/i);
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.match(data.message, /email delivery is not configured/i);
+    assert.doesNotMatch(data.message, /check your inbox/i);
   } finally {
     if (originalKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = originalKey;
     if (originalFrom === undefined) delete process.env.FROM_EMAIL;
     else process.env.FROM_EMAIL = originalFrom;
-    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
-    else process.env.BASE_URL = originalBaseUrl;
-    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = originalNodeEnv;
   }
 });
 
-test('lead capture sends the normalized HVAC scorecard URL with an idempotency key only once', async () => {
+test('lead capture uses a normalized public scorecard URL and idempotent Resend delivery', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
   const originalBaseUrl = process.env.BASE_URL;
   const originalNodeEnv = process.env.NODE_ENV;
   const originalFetch = globalThis.fetch;
-  const email = 'scorecard-' + Date.now() + '@example.com';
+  let sentEmail;
   let sentOptions;
-  let sentMessage;
   let sendCount = 0;
+  const email = `scorecard-${Date.now()}@example.com`;
   process.env.RESEND_API_KEY = 're_test_hyperfya';
   process.env.FROM_EMAIL = 'hello@example.com';
   process.env.BASE_URL = 'https://hyperfya.example/';
@@ -399,8 +397,8 @@ test('lead capture sends the normalized HVAC scorecard URL with an idempotency k
   globalThis.fetch = async (url, options) => {
     if (String(url) === 'https://api.resend.com/emails') {
       sendCount += 1;
+      sentEmail = JSON.parse(options.body);
       sentOptions = options;
-      sentMessage = JSON.parse(options.body);
       return new Response(JSON.stringify({ id: 'email_test_123' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
@@ -409,24 +407,27 @@ test('lead capture sends the normalized HVAC scorecard URL with an idempotency k
     return originalFetch(url, options);
   };
   try {
-    const payload = JSON.stringify({ email, consent: true, source: 'hyperfya-scorecard' });
-    const first = await request('/api/leads', {
+    const payload = JSON.stringify({ email, consent: true });
+    const { response, data } = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: payload
     });
-    assert.equal(first.response.status, 201);
-    assert.match(first.data.message, /scorecard is on its way/i);
-    assert.ok(sentMessage.html.includes('https://hyperfya.example/hvac-call-handling-scorecard.html'));
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.match(data.message, /scorecard is on its way/i);
+    assert.match(sentEmail.subject, /Hyperfya HVAC Call-Handling Scorecard/);
+    assert.ok(sentEmail.html.includes('https://hyperfya.example/hvac-call-handling-scorecard.html'));
+    assert.match(sentEmail.html, /Unsubscribe/);
     assert.ok(sentOptions.headers['Idempotency-Key'].startsWith('hvac-scorecard/'));
 
-    const second = await request('/api/leads', {
+    const repeated = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: payload
     });
-    assert.equal(second.response.status, 200);
-    assert.match(second.data.message, /already sent/i);
+    assert.equal(repeated.response.status, 200);
+    assert.match(repeated.data.message, /already sent/i);
     assert.equal(sendCount, 1);
   } finally {
     globalThis.fetch = originalFetch;
@@ -440,8 +441,7 @@ test('lead capture sends the normalized HVAC scorecard URL with an idempotency k
     else process.env.NODE_ENV = originalNodeEnv;
   }
 });
-
-test('production lead capture refuses localhost scorecard links without a public BASE_URL', async () => {
+test('production lead email refuses to use a localhost fallback without BASE_URL', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
   const originalBaseUrl = process.env.BASE_URL;
@@ -457,13 +457,13 @@ test('production lead capture refuses localhost scorecard links without a public
     return originalFetch(url, options);
   };
   try {
-    const result = await request('/api/leads', {
+    const { response, data } = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'missing-base-' + Date.now() + '@example.com', consent: true })
+      body: JSON.stringify({ email: `missing-base-${Date.now()}@example.com`, consent: true })
     });
-    assert.equal(result.response.status, 503);
-    assert.match(result.data.error, /delivery is not configured/i);
+    assert.equal(response.status, 201);
+    assert.match(data.message, /could not be sent automatically/i);
     assert.equal(providerCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
@@ -478,7 +478,7 @@ test('production lead capture refuses localhost scorecard links without a public
   }
 });
 
-test('lead email timeout returns a bounded delivery failure', async () => {
+test('lead email provider timeout returns a bounded delivery failure', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
   const originalBaseUrl = process.env.BASE_URL;
@@ -497,13 +497,13 @@ test('lead email timeout returns a bounded delivery failure', async () => {
     return originalFetch(url, options);
   };
   try {
-    const result = await request('/api/leads', {
+    const { response, data } = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'timeout-' + Date.now() + '@example.com', consent: true })
+      body: JSON.stringify({ email: `timeout-${Date.now()}@example.com`, consent: true })
     });
-    assert.equal(result.response.status, 502);
-    assert.match(result.data.error, /delivery could not be confirmed/i);
+    assert.equal(response.status, 502);
+    assert.match(data.error, /delivery could not be confirmed/i);
     assert.ok(capturedSignal instanceof AbortSignal);
   } finally {
     globalThis.fetch = originalFetch;
