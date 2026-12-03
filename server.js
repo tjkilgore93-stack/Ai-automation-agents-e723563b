@@ -117,6 +117,11 @@ function envReady() {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID);
 }
 
+function courseAccessSecretReady() {
+  return typeof process.env.COURSE_ACCESS_SECRET === 'string' &&
+    Buffer.byteLength(process.env.COURSE_ACCESS_SECRET, 'utf8') >= 32;
+}
+
 function subscriptionEnvReady() {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SUBSCRIPTION_PRICE_ID);
 }
@@ -127,6 +132,9 @@ function isEmail(email) {
 
 async function createCheckoutSession(email) {
   if (!envReady()) return { demo: true, url: `${baseUrl}/success.html?demo=1&email=${encodeURIComponent(email)}` };
+  if (!courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured yet.');
+  }
   const params = new URLSearchParams({
     mode: 'payment',
     'line_items[0][price]': process.env.STRIPE_PRICE_ID,
@@ -209,8 +217,18 @@ function verifyStripeSignature(raw, signature) {
 }
 
 function accessToken(email) {
-  const secret = process.env.COURSE_ACCESS_SECRET || 'local-development-secret';
-  return createHmac('sha256', secret).update(email.toLowerCase()).digest('hex');
+  if (!courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured.');
+  }
+  return createHmac('sha256', process.env.COURSE_ACCESS_SECRET)
+    .update(email.toLowerCase()).digest('hex');
+}
+
+function isValidAccessToken(email, token) {
+  if (!isEmail(email) || typeof token !== 'string') return false;
+  const expected = Buffer.from(accessToken(email), 'utf8');
+  const actual = Buffer.from(token, 'utf8');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 async function sendCourseEmail(email, token) {
@@ -249,6 +267,7 @@ async function withLeadDeliveryLock(key, operation) {
 
 async function sendLeadEmail(email, idempotencyKey) {
   if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) {
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !courseAccessSecretReady()) {
     return { configured: false, sent: false };
   }
   const origin = getPublicBaseUrl();
@@ -320,6 +339,16 @@ async function handleLead(request, response) {
     const attemptStartedAt = lead.emailDelivery?.attemptStartedAt;
     if (lead.emailDelivery?.status === 'pending' && attemptStartedAt &&
         Date.now() - Date.parse(attemptStartedAt) > 23 * 60 * 60 * 1000) {
+      return json(response, 200, {
+        ok: true,
+        message: 'Your scorecard email was already sent. Please check your inbox.'
+      });
+    }
+
+    const previousAttempt = lead.emailDelivery?.status === 'pending'
+      ? lead.emailDelivery.attemptStartedAt
+      : null;
+    if (previousAttempt && Date.now() - Date.parse(previousAttempt) > 23 * 60 * 60 * 1000) {
       return json(response, 202, {
         ok: true,
         message: 'Your scorecard email is still awaiting delivery confirmation. Please do not submit again; contact Hyperfya if it has not arrived.'
@@ -356,7 +385,39 @@ async function handleLead(request, response) {
     return json(response, 201, { ok: true, message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.' });
   });
 }
+    lead.id ||= createHash('sha256').update(email).digest('hex');
+    const idempotencyKey = `hvac-scorecard/${lead.id}`;
+    lead.emailDelivery = {
+      status: 'pending',
+      idempotencyKey,
+      attemptStartedAt: previousAttempt || new Date().toISOString()
+    };
+    await saveStore(store);
 
+    const delivery = await sendLeadEmail(email, idempotencyKey);
+    if (!delivery.configured) {
+      lead.emailDelivery.status = 'not_configured';
+      await saveStore(store);
+      return json(response, 503, {
+        error: 'Your request was saved, but scorecard email delivery is not configured. Please try again later.'
+      });
+    }
+    if (!delivery.sent) {
+      await saveStore(store);
+      return json(response, 502, {
+        error: 'Your request was saved, but email delivery could not be confirmed. Please avoid repeated submissions while delivery is checked.'
+      });
+    }
+
+    lead.emailDelivery.status = 'sent';
+    lead.emailDelivery.sentAt = new Date().toISOString();
+    await saveStore(store);
+    return json(response, 201, {
+      ok: true,
+      message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.'
+    });
+  });
+}
 async function handleCheckout(request, response) {
   const input = await body(request);
   const email = String(input.email || '').trim().toLowerCase();
@@ -382,12 +443,15 @@ async function handleWebhook(request, response) {
   if (!event || typeof event.type !== 'string' || !event.data?.object) {
     throw new HttpError(400, 'Invalid Stripe event payload.');
   }
+  const object = event.data.object;
+  if (event.type === 'checkout.session.completed' &&
+      object.mode === 'payment' && !courseAccessSecretReady()) {
+    throw new HttpError(503, 'Course access is not configured.');
+  }
   const store = await loadStore();
   if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
     return json(response, 200, { received: true, duplicate: true });
   }
-
-  const object = event.data.object;
   if (event.type === 'checkout.session.completed') {
     const email = String(object.customer_details?.email || object.customer_email || '').trim().toLowerCase();
     if (object.mode === 'subscription' && typeof object.subscription === 'string') {
@@ -448,7 +512,7 @@ async function handleWebhook(request, response) {
 async function handleCourseAccess(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
   const token = String(url.searchParams.get('token') || '');
-  if (!isEmail(email) || token !== accessToken(email)) return json(response, 401, { error: 'Invalid course access.' });
+  if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid course access.' });
   const store = await loadStore();
   const order = store.orders.find((item) => item.email === email);
   if (!order) return json(response, 403, { error: 'A completed purchase is required.' });
@@ -458,7 +522,7 @@ async function handleCourseAccess(url, response) {
 async function handleUnsubscribe(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
   const token = String(url.searchParams.get('token') || '');
-  if (!isEmail(email) || token !== accessToken(email)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
+  if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
   const store = await loadStore();
   const lead = store.leads.find((item) => item.email === email);
   if (lead) lead.unsubscribedAt = new Date().toISOString();

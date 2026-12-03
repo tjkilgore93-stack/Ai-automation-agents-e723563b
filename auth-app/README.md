@@ -27,17 +27,53 @@ Open http://localhost:3000. Routes: `/login`, `/signup`, and authenticated `/das
 
 Never add a Supabase service-role/secret key to this app or any `NEXT_PUBLIC_*` variable.
 
-## Production deployment (Vercel)
+## Production deployment (Cloudflare Workers)
 
-The app lives in the `auth-app/` subdirectory. Create a separate Vercel project connected to this repository and set **Root Directory** to `auth-app`. Use Node.js 22 or newer.
+The auth app is a separate Next.js 16 application under `auth-app/`. It must be deployed as its own Cloudflare Worker, separate from the existing `hyperfya` website Worker and root Node.js funnel.
 
-Configure these Vercel environment variables for Production (and Preview separately if needed):
+Cloudflare currently recommends **vinext** for Next.js 16+ on Workers. vinext is in beta, so compatibility must be checked before adoption or production use.
+
+### Compatibility and configuration gate
+
+1. From the repository, open the `auth-app/` directory.
+2. Run `npx vinext check` and review the complete compatibility report and compatibility dashboard before changing dependencies.
+3. If the report is acceptable, initialize with explicit non-interactive options:
+
+   ```bash
+   npx vinext init --platform=cloudflare --name hyperfya-auth --cdn-cache=none --data-cache=none --image-optimization=none
+   ```
+
+   These cache/image choices match the current auth-app source, which has no `revalidatePath`, `revalidateTag`, `use cache`, or `next/image` usage. Reassess the options if those features are added. The non-interactive initializer requires all three cache/image options.
+4. Review every generated change to `package.json`, `vite.config.ts`, `cloudflare.config.ts`, `tsconfig.json`, ESLint configuration, and `.gitignore`. vinext uses `cloudflare.config.ts`; do not add a `wrangler.jsonc` file or run `wrangler setup` (that selects the OpenNext path).
+5. Ensure `.cloudflare/types` is included in the TypeScript config and `.cloudflare/**`, `.vinext/**`, and `dist/**` are ignored by ESLint. If the initializer adds `nodejs_compat` to compatibility flags, remove it; a compatibility date of `2026-08-04` or later enables Node.js compatibility by default.
+6. Preserve the existing `next dev`, `next build`, and Next.js app structure while validating vinext. Do not remove the existing runtime until the Worker preview passes the auth acceptance tests.
+7. Configure Cloudflare Workers Builds with **Root directory = `auth-app`**. Do not point this Worker at the repository root: the repository contains multiple applications and a separate Node.js funnel.
+8. Use the distinct Worker name `hyperfya-auth`; do not reuse or overwrite the existing `hyperfya` website Worker.
+9. Validate locally with `npm run dev:vinext`, `npm run build:vinext`, and `npm run start:vinext`. Test login, signup, callback, logout, founder/employee authorization, and suspended/unassigned access on the preview Worker.
+10. Keep deployment preview-only on a `workers.dev` address. Do not bind a custom domain, change DNS, or run a production deploy during compatibility testing.
+
+Cloudflare currently recommends vinext for Next.js 16+, but it remains in beta. `NEXT_PUBLIC_*` values must be present in the Cloudflare build environment because they are embedded at build time. Set preview-only values for preview builds; production values and `auth.hyperfya.com` remain behind a separate explicit approval gate.
+
+### Production environment variables
+
+Configure these as build-time environment variables for the preview Worker first, then use separately approved production values only after the preview app has passed validation:
 
 - `NEXT_PUBLIC_SUPABASE_URL=https://yxrspvibmnfgnytijedd.supabase.co`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: copy the publishable key from the Supabase project API settings
-- `NEXT_PUBLIC_SITE_URL=https://hyperfya.com` only if this deployment will own the root domain
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: copy the publishable key from the Hyperfya Auth project's API settings
+- `NEXT_PUBLIC_SITE_URL=https://auth.hyperfya.com` only after that exact hostname is bound to the auth Worker and HTTPS is active
 
-Before assigning `hyperfya.com`, verify that it is intended to serve this Next.js auth app and will not replace another live Hyperfya website. If the root domain will host another app, use a dedicated subdomain such as `https://auth.hyperfya.com` instead, and set `NEXT_PUBLIC_SITE_URL` to that exact origin. Add the chosen domain in Vercel and apply the DNS records Vercel provides; do not change existing DNS records blindly. Wait for Vercel to confirm domain and HTTPS readiness before testing production email links.
+Never add a Supabase service-role/secret key to this app, a browser bundle, or any `NEXT_PUBLIC_*` variable.
+
+The existing root `hyperfya` Worker and public website must remain unchanged. Do not change DNS or bind `auth.hyperfya.com` until the domain's current DNS records, Worker preview, callback flow, and rollback plan have been reviewed.
+
+
+## Root funnel deployment boundary
+
+The repository root is **not yet a Cloudflare Workers application**. Its `server.js` starts a Node.js HTTP server and persists leads, orders, subscriptions, and processed webhook IDs through `node:fs` to `data/store.json`. The current `render.yaml` describes a Node web service with a persistent disk. The root app has no Wrangler configuration or Workers entry point.
+
+Do not point the root directory at the `hyperfya-auth` Worker, and do not treat the existing `hyperfya` Workers build as proof that the root Node service is Workers-compatible. A deliberate root-app migration would need a separate design and acceptance review, including durable storage (for example, D1 or another supported database), Stripe webhook idempotency, email delivery, and rollback behavior. A Workers runtime must not be assumed to provide the persistent local filesystem used by the current funnel.
+
+Until that migration is separately reviewed and approved, keep the root Node funnel and its existing data/persistence boundary unchanged. The auth app remains a separate Worker with its own preview and production gates.
 
 ## Supabase Auth URL and email settings
 
@@ -80,15 +116,17 @@ The repository editing connection cannot itself configure DNS, create a Vercel p
 
 ## Workspace analytics access (implementation status)
 
-The existing dashboard now has role-scoped entry points:
+The existing dashboard has role-scoped entry points:
 
 - Founder/Owner: `/dashboard/analytics`
 - Employee: `/dashboard/my-performance`
 
-Both pages verify the Supabase JWT with `auth.getClaims()` and read the role only from trusted `app_metadata.workspace_role`. Accepted values are exactly `founder` and `employee`. The app does not trust `user_metadata`, profile fields, URL parameters, or browser-submitted roles. Unknown or missing roles receive no analytics navigation; direct requests are redirected to the overview.
+The server verifies the Supabase session with `auth.getClaims()` and derives identity only from the verified `sub` claim. It then reads the current role and active/suspended status from `public.workspace_roles` on every dashboard request. JWT role claims and user-editable metadata are not used for authorization. The database migration grants authenticated users SELECT access to their own role row only; users cannot insert, update, or delete role assignments.
 
-**Provisioning is not yet configured.** No workspace roles are assigned by this code, and the current Supabase project has only the `profiles` table. Do not self-assign a role from the browser. A trusted owner/admin provisioning process must assign `app_metadata.workspace_role` and refresh the user's session before the role-specific navigation appears.
+**Migration and provisioning are not yet applied.** The SQL file `supabase/migrations/202612010001_create_workspace_roles.sql` is committed for review, but it has not been run against Supabase. Once reviewed and applied in the intended environment, the founder role must be provisioned through trusted service-role administration. Never expose the service-role key to the browser or allow users to self-assign roles.
 
-**Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project currently has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate data-source and RLS design is required before adding real metrics or employee comparisons.
+**Auth failures are distinguished.** Rejected/expired sessions redirect to login. Network, rate-limit, and upstream verification failures are logged and return a temporary 503 response on protected requests. Server-component failures render the dashboard temporary-error boundary.
 
-Run `npm run test:workspace`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI now includes the workspace authorization tests. This work changes repository code only; it does not assign production roles, alter Supabase schema, or deploy the app.
+**Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate source-of-truth and metric RLS design is required before adding real metrics or employee comparisons.
+
+Run `npm run test:workspace`, `npm run test:auth`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI includes both authorization and auth-failure tests. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.

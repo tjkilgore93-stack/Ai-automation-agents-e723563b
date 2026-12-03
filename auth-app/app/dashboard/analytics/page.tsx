@@ -1,18 +1,17 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { getWorkspaceRole } from '@/lib/workspace/access.mjs'
+import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
 
 export const dynamic = 'force-dynamic'
 
 export default async function FounderAnalyticsPage() {
   const supabase = await createClient()
-  const { data, error } = await supabase.auth.getClaims()
-  const claims = data?.claims as Record<string, unknown> | undefined
-  const userId = claims?.sub
+  const { userId } = await requireVerifiedUser(supabase)
+  const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
 
-  if (error || typeof userId !== 'string' || !userId) redirect('/login')
-  if (getWorkspaceRole(claims) !== 'founder') redirect('/dashboard')
+  if (workspaceRole !== 'founder') redirect('/dashboard')
 
   return (
     <main className="analytics-page">
@@ -31,7 +30,7 @@ export default async function FounderAnalyticsPage() {
           <p>The dashboard access boundary is in place, but this account does not yet have a verified analytics data source. No sample figures or estimated revenue are being displayed.</p>
           <ul>
             <li>Existing funnel records are currently stored by the separate Node.js service.</li>
-            <li>The Supabase auth project currently contains the protected profiles table only.</li>
+            <li>Workspace roles are managed separately from profile data and are not an analytics data source.</li>
             <li>We will connect verified lead, conversion, and payment records after choosing a durable shared source.</li>
           </ul>
           <span className="analytics-status-pill">WAITING FOR DATA-SOURCE INTEGRATION</span>
@@ -46,7 +45,7 @@ export default async function FounderAnalyticsPage() {
             </article>
           ))}
         </div>
-        <p className="analytics-footnote">Founder-only access is checked on the server using verified Supabase claims. This page does not query customer billing or expose employee records.</p>
+        <p className="analytics-footnote">Founder-only access is checked on every request against the current database role and active status. JWT role claims are not used for authorization.</p>
       </section>
     </main>
   )

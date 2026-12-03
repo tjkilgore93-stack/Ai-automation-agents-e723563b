@@ -2,7 +2,7 @@
 
 ## Status
 
-**Architecture proposal only.** This document records the approved product direction and proposes a safe implementation sequence. It does not apply SQL, change Supabase settings, alter production data, or deploy an application.
+**Architecture and implementation checkpoint.** This document records the approved product direction, the first role-gated dashboard implementation, and the remaining security/data gates. Repository changes include application routes and a proposed workspace-role migration; no SQL has been applied to the production Supabase project, no production data or settings have changed, and no application has been deployed.
 
 ## Product decision
 
@@ -15,7 +15,7 @@ The founder has company-wide administrative authority. Authentication, authoriza
 - The repository contains a separate Next.js App Router application under `auth-app/`.
 - The auth app uses Supabase SSR, cookie-based sessions, and server-side `supabase.auth.getClaims()` validation.
 - The existing `profiles` table stores per-user display names and has user-scoped RLS policies.
-- The current profile model is one profile per user; it does not yet model organizations, memberships, employee roles, projects, or task assignments.
+- The current profile model is one profile per user. A separate `workspace_roles` table is now defined by a repository migration for founder/employee role and active/suspended status; organization memberships, projects, and task assignments remain unimplemented.
 - Existing Supabase Auth project: `yxrspvibmnfgnytijedd`.
 - The separate Ingestion Engine project is explicitly out of scope and must not be modified.
 - Existing sign-in, sign-up, profile, and logout behavior must be preserved.
@@ -145,7 +145,7 @@ Before introducing shared business data:
 
 ## Analytics route and conversion-metrics review (supplied proposal)
 
-**Review status: design review only; not integrated as executable code.** The supplied `analyticsRoutes.ts` is an Express/PostgreSQL implementation, but this repository currently has a Next.js App Router auth application, no Express dependency, no analytics route, and no `conversion_metrics`, `users`, or `user_scopes` schema/migration. The existing Supabase migration creates only `public.profiles`. Adding the Express route to `auth-app` would introduce a second server architecture and unverified data model, so it is intentionally not copied into the application.
+**Review status: design review only; the supplied Express route is not integrated.** The supplied `analyticsRoutes.ts` is an Express/PostgreSQL implementation, but this repository uses a Next.js App Router auth application and has no Express dependency, no equivalent Express analytics route, and no `conversion_metrics`, `users`, or `user_scopes` schema/migration. The existing Next.js founder/employee route shells are separate UI entry points and currently show no live metrics. Adding the supplied Express route to `auth-app` would introduce a second server architecture and unverified data model, so it is intentionally not copied into the application.
 
 ### Findings to resolve before implementation
 
@@ -186,7 +186,7 @@ Do not add the supplied Express route or its SQL to the current Next.js/Supabase
 
 - **Founder-only analytics view:** company-wide funnel performance, conversion totals/rates, attributed revenue, time-series trends, and (only if explicitly approved) an employee performance comparison.
 - **Employee dashboard:** only the employee's own permitted work/activity metrics. No company-wide revenue, other employees' metrics, or leaderboard.
-- **Existing overview:** keep the current workspace overview and profile experience intact; add navigation to analytics only after the server authorization and RLS controls are implemented.
+- **Existing overview:** keep the current workspace overview and profile experience intact; role-specific navigation is now rendered from current server-side database authorization. The analytics route shells remain data-disconnected until metric-source and RLS work is complete.
 
 ### Authorization contract
 
@@ -221,19 +221,24 @@ Do not add the supplied Express route or its SQL to the current Next.js/Supabase
 
 ### Scope boundary
 
-This is an architecture decision, not permission to deploy or alter the production Supabase project. No analytics route, table, SQL migration, or UI has been added yet. Implementation begins only after source-of-truth data inventory and schema verification, and any production migration remains a separate explicit approval gate.
+This is an architecture decision, not permission to deploy or alter the production Supabase project. The Next.js founder and employee route shells, role-specific navigation, and a proposed `workspace_roles` SQL migration now exist in the repository. The migration has not been applied to Supabase. No analytics metric tables, live analytics queries, or production analytics UI are connected yet. Source-of-truth data inventory and schema verification remain prerequisites, and any production migration remains a separate explicit approval gate.
 
 
 ## Initial dashboard implementation checkpoint
 
-The repository now includes role-gated dashboard entry points in the existing Next.js app:
+The repository includes role-gated dashboard entry points in the existing Next.js app:
 
-- `/dashboard/analytics` checks for `app_metadata.workspace_role = 'founder'`.
-- `/dashboard/my-performance` checks for `app_metadata.workspace_role = 'employee'`.
-- The shared dashboard shows only the navigation item appropriate to the verified role.
-- Role parsing is isolated in one helper and has tests rejecting `user_metadata`, top-level role values, and unknown roles.
-- The auth CI workflow runs the new authorization tests before type-check/build.
+- `/dashboard/analytics` requires the current database role `founder`.
+- `/dashboard/my-performance` requires the current database role `employee`.
+- The shared dashboard builds role-specific navigation from the same live database role lookup.
+- JWT `sub` is used only to establish the authenticated identity. JWT role claims are not used for authorization.
+- The new `workspace_roles` table migration defines a closed role set (`founder`, `employee`) and status (`active`, `suspended`). Authenticated users receive SELECT-only access to their own row; role writes are reserved for trusted service-role administration.
+- Role parsing and authentication-error classification have automated tests and are included in CI.
+- Auth verification failures are distinguished from rejected sessions. Invalid sessions redirect to login; upstream/network failures are logged and return a temporary 503 response rather than masquerading as a login problem.
+- Analytics pages are excluded from the shared 720px account-page width constraint.
 
-**Important limitations:** the code does not provision any roles. A trusted administrative provisioning step must assign the protected Supabase `app_metadata.workspace_role` claim. The current Supabase project schema contains only `public.profiles`; it has no analytics source tables. The funnel's lead/order/subscription data is stored separately in a local JSON store, not in a durable shared database. Therefore both analytics pages currently show an explicit unconnected-data state rather than fabricated metrics.
+**Provisioning and rollout are still gated.** The migration is committed to source control but has not been applied to the Supabase Auth project. No role rows have been provisioned. Before access can be granted, apply the migration in a reviewed environment and provision the founder role through a trusted administrative process; do not allow browser self-assignment.
 
-This checkpoint is application-level route gating only. No analytics table or RLS policy has been added, because there is no verified metrics schema to protect yet. Before exposing real figures, implement and test database-level row isolation for founder and employee queries, connect a durable source of truth, and verify the source's definitions for leads, attempts, conversions, refunds, and attributed revenue. No production Supabase roles, schema, DNS, or deployment were changed.
+**Metrics are not connected yet.** The auth Supabase project has no analytics source tables. The funnel's lead/order/subscription data is stored separately in a local JSON store, not in a durable shared database. Both analytics pages therefore continue to show an explicit unconnected-data state rather than fabricated metrics.
+
+This checkpoint improves live role revocation for subsequent authorized requests because the server reads the current database row on every request. Database RLS protects the role row from user writes. It does not yet implement analytics metric RLS or data queries. No production Supabase migration, role assignment, DNS change, or deployment was performed.

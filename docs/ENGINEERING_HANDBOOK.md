@@ -2,7 +2,7 @@
 
 ## Purpose and current state
 
-This handbook describes the intended tools, environments, and working practices for this repository. The repository currently includes a root-level Node.js AI Agent Automation Bootcamp funnel, a Hyperfy landing page represented by root-level web files, and a Next.js/Supabase application in `auth-app/`. The proposed `apps/landing` and `apps/auth` layout is a target, **not the current checked-in layout**. No application files are moved by this documentation change.
+This handbook describes the intended tools, environments, and working practices for this repository. The repository currently includes a root-level Node.js AI Agent Automation Bootcamp funnel, a Hyperfya landing page represented by root-level web files, and a Next.js/Supabase application in `auth-app/`. The proposed `apps/landing` and `apps/auth` layout is a target, **not the current checked-in layout**. No application files are moved by this documentation change.
 
 Keep the existing root Node.js application operational throughout any restructure. Treat the landing page and auth app as separate deployable applications unless the deployment design is explicitly changed and reviewed.
 
@@ -11,7 +11,7 @@ Keep the existing root Node.js application operational throughout any restructur
 ```text
 .
 ├── apps/
-│   ├── landing/       # Hyperfy marketing/landing application (after migration)
+│   ├── landing/       # Hyperfya marketing/landing application (after migration)
 │   └── auth/          # Next.js + Supabase auth application (after migration)
 ├── docs/              # engineering and migration documentation
 ├── .github/workflows/ # CI and release workflows
@@ -32,6 +32,7 @@ Do not create a shared `packages/ui` package until both apps have a real shared 
 - **Source control/review:** GitHub, pull requests, protected `main` branch, and focused feature branches.
 - **CI:** GitHub Actions. Keep existing workflows working; add or adjust path filters only after verifying their working directories and deployment expectations.
 - **Deployment:** Maintain separate deploy targets/configuration for the landing app, auth app, and root funnel unless an intentional consolidation is approved.
+- **Windows workstation:** Windows Terminal is an optional host UI; WSL2/Ubuntu is the recommended Linux development shell. Use `scripts/windows/Invoke-HyperfyaEnvironmentAudit.ps1` for a non-provisioning host audit before installing or changing workstation software. See the [Windows development environment guide](development/windows-development-environment.md).
 
 ## Environments and secrets
 
@@ -65,6 +66,8 @@ npm run dev
 ```
 
 Landing page: use the implementation-specific instructions after confirming its files, assets, and build method. Do not assume it is a Next.js app just because the auth app is.
+
+On Windows, start with the non-destructive workstation audit described in the [Windows development environment guide](development/windows-development-environment.md). The audit reports host architecture, Terminal/WSL availability, and per-application Node.js/npm checks; it does not install dependencies or modify app configuration.
 
 ## Quality gates
 
