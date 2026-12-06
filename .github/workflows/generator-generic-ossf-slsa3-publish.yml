@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Package tracked repository source
         id: package
@@ -53,7 +53,7 @@ jobs:
           echo "digests=$encoded_subjects" >> "$GITHUB_OUTPUT"
 
       - name: Retain source bundle as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: slsa-source-bundle
           path: ${{ steps.package.outputs.artifact }}
@@ -69,7 +69,7 @@ jobs:
       actions: read
     steps:
       - name: Download source bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           name: slsa-source-bundle
           path: dist

@@ -4,7 +4,7 @@ Self-hosted Node.js funnel for the AI Agent Automation Bootcamp.
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 22 or newer
 - npm
 
 ## Install
@@ -45,7 +45,8 @@ npm test
 
 ## GitHub Actions
 
-- Node.js CI installs dependencies and runs the Node test suite on supported Node versions.
+- Node.js CI installs dependencies and runs the Node test suite on supported Node versions (22, 24, and 26).
+- GitHub JavaScript actions use the Node.js 24-compatible major releases.
 - The release workflow runs verification and attempts `npm publish` only when the package is not marked `private`. Private repositories therefore verify successfully without publishing to npm.
 
 ## Browser form handling
