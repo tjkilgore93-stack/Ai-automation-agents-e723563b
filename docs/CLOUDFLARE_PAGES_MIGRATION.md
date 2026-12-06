@@ -26,6 +26,20 @@ npm run build
 
 The output is `dist/`. Pages Functions remain in the repository-level `functions/` directory.
 
+## Local Pages + D1 preview (no Cloudflare account or production database required)
+
+The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from `wrangler.jsonc`; do not deploy with the local config.
+
+```sh
+npm run build
+npm run db:migrate:local
+npm run dev:pages
+```
+
+Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
+
+The commands use `npx wrangler`; the first run may download Wrangler. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the production configuration.
+
 ## D1 setup (manual, not performed)
 
 Create a D1 database named `hyperfya-funnel` in the intended Cloudflare account. Apply:
