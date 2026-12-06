@@ -17,9 +17,8 @@ concurrency:
 
 jobs:
   build:
-    # Use the standard hosted image; pinning a specific image did not resolve
-    # the observed pre-job runner provisioning failure.
-    runs-on: ubuntu-latest
+    # Temporary PR-validation runner; default labels are supplied by actions/runner.
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 15
 
     strategy:
