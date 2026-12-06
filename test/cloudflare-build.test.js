@@ -25,4 +25,9 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   }
   assert.match(handler, /safeEqual/);
   assert.match(handler, /stripe-signature/);
+  assert.match(handler, /5 \* 60 \* 1000/, "stale lead claims must be recoverable");
+  assert.match(handler, /delivery\.sent/, "failed course email delivery must remain retryable");
+  assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events/);
+  assert.match(handler, /request\.method === "POST"\) \{\s*const form = await request\.formData\(\)/,
+    "unsubscribe must require an explicit POST confirmation");
 });
