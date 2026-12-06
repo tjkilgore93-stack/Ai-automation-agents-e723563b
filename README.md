@@ -48,6 +48,10 @@ npm test
 - Node.js CI installs dependencies and runs the Node test suite on supported Node versions.
 - The release workflow runs verification and attempts `npm publish` only when the package is not marked `private`. Private repositories therefore verify successfully without publishing to npm.
 
+## Browser form handling
+
+The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite is run with `npm test`.
+
 ## Hyperfy product architecture (planned)
 
 The repository also contains a Hyperfy landing page and a Supabase/Next.js auth app. A single repository with separate apps is the current proposed direction, but the migration is **not complete**. See [the engineering handbook](docs/ENGINEERING_HANDBOOK.md), [the multi-app migration plan](docs/MULTI_APP_MIGRATION.md), and [SKILLS.md](SKILLS.md) for current state, conventions, and staged steps. The existing root Node.js funnel remains in place during the migration; do not replace its root scripts or deployment configuration as part of the app move.
