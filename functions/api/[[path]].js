@@ -138,14 +138,17 @@ async function handleLead(request, env) {
   if (lead.delivery_status === "sent") {
     return json({ ok: true, message: "Your scorecard email was already sent. Please check your inbox." });
   }
-  if (lead.delivery_status === "pending") {
+  const attemptTime = Date.parse(lead.attempt_started_at || "");
+  const pendingIsFresh = Number.isFinite(attemptTime) && Date.now() - attemptTime < 5 * 60 * 1000;
+  if (lead.delivery_status === "pending" && pendingIsFresh) {
     return json({ ok: true, message: "Your scorecard request is already being processed. Please avoid submitting again." }, 202);
   }
 
   const idempotencyKey = `hvac-scorecard/${lead.id}`;
+  const staleCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   const claim = await env.HYPERFYA_DB.prepare(
-    "UPDATE leads SET delivery_status = 'pending', idempotency_key = ?, attempt_started_at = ? WHERE email = ? AND (delivery_status IS NULL OR delivery_status IN ('not_configured', 'failed'))"
-  ).bind(idempotencyKey, new Date().toISOString(), email).run();
+    "UPDATE leads SET delivery_status = 'pending', idempotency_key = ?, attempt_started_at = ? WHERE email = ? AND (delivery_status IS NULL OR delivery_status IN ('not_configured', 'failed') OR (delivery_status = 'pending' AND (attempt_started_at IS NULL OR attempt_started_at <= ?)))"
+  ).bind(idempotencyKey, new Date().toISOString(), email, staleCutoff).run();
   if (!claim.meta?.changes) {
     lead = await env.HYPERFYA_DB.prepare("SELECT * FROM leads WHERE email = ?").bind(email).first();
     if (lead?.delivery_status === "sent") return json({ ok: true, message: "Your scorecard email was already sent. Please check your inbox." });
@@ -213,10 +216,12 @@ async function handleWebhook(request, env) {
     throw httpError(400, "Invalid Stripe event payload.");
   }
 
-  const statements = [
-    env.HYPERFYA_DB.prepare("INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)")
-      .bind(event.id, event.type, new Date().toISOString())
-  ];
+  const priorEvent = await env.HYPERFYA_DB.prepare(
+    "SELECT event_id FROM processed_webhook_events WHERE event_id = ?"
+  ).bind(event.id).first();
+  if (priorEvent) return json({ received: true, duplicate: true });
+
+  const statements = [];
   const object = event.data.object;
   let courseEmail = null;
 
@@ -254,20 +259,28 @@ async function handleWebhook(request, env) {
     }
   }
 
-  const results = await env.HYPERFYA_DB.batch(statements);
-  if (!results[0]?.meta?.changes) return json({ received: true, duplicate: true });
+  if (statements.length) await env.HYPERFYA_DB.batch(statements);
 
   if (courseEmail) {
     const token = await tokenFor(env, courseEmail.email);
-    const origin = env.BASE_URL ? new URL(env.BASE_URL).origin : null;
-    if (origin && configured(env, "RESEND_API_KEY", "FROM_EMAIL")) {
-      await sendEmail(env, {
-        to: [courseEmail.email],
-        subject: `Your ${PRODUCT.name} access`,
-        html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(courseEmail.email)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
-      }, `course-access/${courseEmail.sessionId}`);
+    let origin;
+    try { origin = new URL(env.BASE_URL).origin; } catch {
+      throw httpError(503, "Course access email delivery is not configured.");
     }
+    if (!origin.startsWith("https://") || !configured(env, "RESEND_API_KEY", "FROM_EMAIL")) {
+      throw httpError(503, "Course access email delivery is not configured.");
+    }
+    const delivery = await sendEmail(env, {
+      to: [courseEmail.email],
+      subject: `Your ${PRODUCT.name} access`,
+      html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(courseEmail.email)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
+    }, `course-access/${courseEmail.sessionId}`);
+    if (!delivery.sent) throw httpError(503, "Course access email delivery could not be confirmed.");
   }
+
+  await env.HYPERFYA_DB.prepare(
+    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)"
+  ).bind(event.id, event.type, new Date().toISOString()).run();
   return json({ received: true });
 }
 
