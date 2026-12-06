@@ -13,6 +13,13 @@ function json(data, status = 200) {
   });
 }
 
+function html(content, status = 200) {
+  return new Response(content, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
+  });
+}
+
 function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -333,7 +340,19 @@ export async function onRequest(context) {
     }
     if (url.pathname === "/api/stripe/webhook" && request.method === "POST") return await handleWebhook(request, env);
     if (url.pathname === "/api/course-access" && request.method === "GET") return await handleCourseAccess(url, env);
-    if (url.pathname === "/api/unsubscribe" && request.method === "GET") return await handleUnsubscribe(url, env);
+    if (url.pathname === "/api/unsubscribe" && request.method === "GET") {
+      const email = url.searchParams.get("email") || "";
+      const token = url.searchParams.get("token") || "";
+      if (!await validToken(env, email, token)) throw httpError(401, "Invalid unsubscribe link.");
+      return html(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm unsubscribe</title><body><main><h1>Confirm unsubscribe</h1><p>Confirm that you want to stop receiving Hyperfya emails.</p><form method="post" action="/api/unsubscribe"><input type="hidden" name="email" value="${email.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"><input type="hidden" name="token" value="${token.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"><button type="submit">Unsubscribe</button></form></main></body></html>`);
+    }
+    if (url.pathname === "/api/unsubscribe" && request.method === "POST") {
+      const form = await request.formData();
+      const confirmationUrl = new URL(request.url);
+      confirmationUrl.searchParams.set("email", String(form.get("email") || ""));
+      confirmationUrl.searchParams.set("token", String(form.get("token") || ""));
+      return await handleUnsubscribe(confirmationUrl, env);
+    }
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return json({ error: "Not found.", code: "NOT_FOUND" }, 404);
     return json({ error: "Not found." }, 404);
   } catch (error) {
