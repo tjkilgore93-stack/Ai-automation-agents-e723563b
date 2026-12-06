@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "build": "node scripts/build-pages.mjs",
-    "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js"
+    "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js",
+    "dev:pages": "npx wrangler pages dev --config wrangler.local.jsonc",
+    "db:migrate:local": "npx wrangler d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc"
   },
   "engines": {
     "node": ">=20"
