@@ -266,7 +266,6 @@ async function withLeadDeliveryLock(key, operation) {
 }
 
 async function sendLeadEmail(email, idempotencyKey) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) {
   if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !courseAccessSecretReady()) {
     return { configured: false, sent: false };
   }
@@ -385,39 +384,7 @@ async function handleLead(request, response) {
     return json(response, 201, { ok: true, message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.' });
   });
 }
-    lead.id ||= createHash('sha256').update(email).digest('hex');
-    const idempotencyKey = `hvac-scorecard/${lead.id}`;
-    lead.emailDelivery = {
-      status: 'pending',
-      idempotencyKey,
-      attemptStartedAt: previousAttempt || new Date().toISOString()
-    };
-    await saveStore(store);
 
-    const delivery = await sendLeadEmail(email, idempotencyKey);
-    if (!delivery.configured) {
-      lead.emailDelivery.status = 'not_configured';
-      await saveStore(store);
-      return json(response, 503, {
-        error: 'Your request was saved, but scorecard email delivery is not configured. Please try again later.'
-      });
-    }
-    if (!delivery.sent) {
-      await saveStore(store);
-      return json(response, 502, {
-        error: 'Your request was saved, but email delivery could not be confirmed. Please avoid repeated submissions while delivery is checked.'
-      });
-    }
-
-    lead.emailDelivery.status = 'sent';
-    lead.emailDelivery.sentAt = new Date().toISOString();
-    await saveStore(store);
-    return json(response, 201, {
-      ok: true,
-      message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.'
-    });
-  });
-}
 async function handleCheckout(request, response) {
   const input = await body(request);
   const email = String(input.email || '').trim().toLowerCase();
