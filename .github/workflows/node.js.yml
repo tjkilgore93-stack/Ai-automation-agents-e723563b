@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # Use the standard hosted image; pinning a specific image did not resolve
+    # the observed pre-job runner provisioning failure.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     strategy:
