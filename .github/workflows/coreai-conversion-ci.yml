@@ -10,8 +10,7 @@ on:
       - '.github/workflows/coreai-conversion-ci.yml'
 jobs:
   unit-tests:
-    # Temporary PR-validation runner; default labels are supplied by actions/runner.
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: model-conversion
