@@ -3,7 +3,7 @@ const PRODUCT = {
   price: "$297"
 };
 
-const EMAIL_RE = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const encoder = new TextEncoder();
 
 function json(data, status = 200) {
