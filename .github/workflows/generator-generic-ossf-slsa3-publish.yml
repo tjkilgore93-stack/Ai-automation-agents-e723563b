@@ -7,10 +7,6 @@ on:
   workflow_dispatch:
   release:
     types: [created]
-  # Temporary branch-only trigger for validating this repair before merge.
-  push:
-    branches:
-      - fix/slsa-provenance-workflow
 
 permissions:
   contents: read
