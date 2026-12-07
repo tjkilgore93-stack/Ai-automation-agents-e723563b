@@ -303,6 +303,7 @@ begin
   if found then
     if v_existing.actor_user_id <> p_actor_user_id
        or v_existing.workspace_id <> p_workspace_id
+       or v_existing.resource_type <> 'invitation'
        or v_existing.action <> 'workspace.invitation_revoked' then
       raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
     end if;
