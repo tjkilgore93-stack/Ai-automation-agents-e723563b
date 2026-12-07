@@ -106,7 +106,7 @@ jobs:
               echo "pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..50' <<< "$test_output"; then
+            if ! grep -Fxq '1..43' <<< "$test_output"; then
               echo "pgTAP did not report the expected 50-test plan."
               exit 1
             fi
@@ -151,7 +151,7 @@ jobs:
               echo "Automation engine pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..43' <<< "$automation_test_output"; then
+            if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
               echo "Automation engine pgTAP did not report the expected 43-test plan."
               exit 1
             fi
