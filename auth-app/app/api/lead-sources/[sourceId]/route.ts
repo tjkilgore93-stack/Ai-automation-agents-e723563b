@@ -40,7 +40,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ sourc
   const userId = claims?.sub
   if (typeof userId !== 'string' || !userId) return json(401, { error: 'unauthenticated' })
 
-  let activeWorkspace
+  let activeWorkspace: { id: string; role: string } | null = null
   try {
     ({ activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId))
   } catch {
