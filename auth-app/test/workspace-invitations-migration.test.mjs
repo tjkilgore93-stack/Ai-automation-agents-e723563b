@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 
 const migrationPath = new URL('../supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql', import.meta.url)
 const sql = (await readFile(migrationPath, 'utf8')).toLowerCase().replace(/\s+/g, ' ')
+const acceptanceActionPath = new URL('../app/invite/actions.ts', import.meta.url)
+const acceptanceAction = (await readFile(acceptanceActionPath, 'utf8')).toLowerCase()
 
 test('invitation records store only token hashes and restrict roles', () => {
   assert.match(sql, /create table if not exists public\.workspace_invitations/)
