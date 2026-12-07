@@ -1,7 +1,7 @@
 -- Current workspace authorization state.
 -- Authenticated users may read only their own role. They cannot insert,
--- update, or delete role assignments; trusted administrative provisioning
--- is required for role changes.
+-- update, or delete role assignments; trusted service-role administration
+-- is required for provisioning, promotion, demotion, or suspension.
 
 create table if not exists public.workspace_roles (
   user_id uuid primary key references auth.users(id) on delete cascade,
