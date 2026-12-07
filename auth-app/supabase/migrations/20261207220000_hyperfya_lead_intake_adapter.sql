@@ -121,7 +121,7 @@ begin
   returning request_count into v_request_count;
 
   if v_request_count > v_rate_limit then
-    raise exception 'RATE_LIMITED' using errcode = 'P0001';
+    return null;
   end if;
 
   delete from public.lead_intake_rate_limits
