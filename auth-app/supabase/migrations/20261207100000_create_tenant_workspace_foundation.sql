@@ -16,7 +16,7 @@ create table if not exists public.workspace_memberships (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  role text not null check (role in ('admin', 'employee', 'customer')),
+  role text not null check (role in ('owner', 'employee', 'customer')),
   status text not null default 'active' check (status in ('active', 'suspended')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -127,7 +127,7 @@ begin
   returning id into v_workspace_id;
 
   insert into public.workspace_memberships (workspace_id, user_id, role, status)
-  values (v_workspace_id, p_founder_user_id, 'admin', 'active');
+  values (v_workspace_id, p_founder_user_id, 'owner', 'active');
 
   return query
     select w.id, w.name, w.slug
