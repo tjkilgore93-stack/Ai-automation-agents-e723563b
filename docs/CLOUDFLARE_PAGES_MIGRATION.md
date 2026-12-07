@@ -43,23 +43,23 @@ Wrangler runs Pages Functions with a local D1 database and local state. The loca
 
 ## D1 environment separation (manual setup, not performed)
 
-The root `wrangler.jsonc` deliberately has two different placeholders:
+The root `wrangler.jsonc` uses the top-level D1 binding for Production and an explicit `env.preview.d1_databases` override for Pages Preview:
 
-- `database_id`: the intended Production D1 database ID.
-- `preview_database_id`: a separate Preview D1 database ID.
+- Production database name: `hyperfya-funnel`; its ID remains a placeholder until verified.
+- Preview database name: `hyperfya-funnel-preview`; its ID remains a separate placeholder until verified.
 
-Replace each placeholder only after the corresponding database has been created and its ID verified in the intended Cloudflare account. Never copy the Production ID into the Preview field. Both environments use the `HYPERFYA_DB` binding and the tracked `./migrations` directory.
+Pages Wrangler configuration uses environment-specific overrides for Preview and Production. Do not use the Workers-only `preview_database_id` field as a substitute for the Pages `env.preview` override. Both environments expose the same `HYPERFYA_DB` binding and use the tracked `./migrations` directory.
 
-The migration file is tracked in source control, but no remote D1 database has been created or migrated by this change. Do not run a remote migration until the target account, database name, and ID have been independently confirmed.
+Replace each placeholder only after the corresponding database has been created and its ID verified in the intended Cloudflare account. The migration file is tracked in source control, but no remote D1 database has been created or migrated by this change. Do not run a remote migration until the target account, database name, and ID have been independently confirmed.
 
-For an intentional remote migration, first verify the target and then run the explicit remote command using the production configuration:
+For an intentional remote migration, first verify the target and then run the explicit command for the selected environment. The following commands are examples for Production and are documentation only; they have not been run:
 
 ```sh
 npx --yes wrangler@4.171.1 d1 migrations list hyperfya-funnel --remote --config wrangler.jsonc
 npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --remote --config wrangler.jsonc
 ```
 
-Those commands are documentation only; they have not been run.
+Preview migrations must target the separate Preview database ID. Verify the CLI environment selection and target before running any remote migration; never use the Production command for Preview.
 
 ## Required Pages secrets and variables
 
