@@ -201,7 +201,7 @@ select ok(
   'only service role can execute invitation creation'
 );
 select ok(
-  not has_function_privilege('anon', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE')
+  not has_function_privilege('anon', 'public.accept_workspace_invitation(text,uuid,text,uuid)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE')
   and has_function_privilege('service_role', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE'),
   'only service role can execute invitation acceptance'
@@ -240,9 +240,9 @@ select ok(
   'invitation creation enforces a database-side hourly rate limit'
 );
 select ok(
-  (select prosrc ilike '%email_confirmed_at%' and prosrc ilike '%invitation_email_mismatch%'
+  (select prosrc ilike '%p_user_email%' and prosrc ilike '%invitation_email_mismatch%'
    from pg_proc where oid = 'public.accept_workspace_invitation(text,uuid,uuid)'::regprocedure),
-  'invitation acceptance requires a confirmed matching email'
+  'invitation acceptance compares the Auth Admin-verified email with the stored invitation'
 );
 select ok(
   (select bool_and(prosrc ilike '%workspace.invitation_%')
