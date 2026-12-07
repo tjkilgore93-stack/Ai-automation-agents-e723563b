@@ -9,7 +9,7 @@
   },
   "vars": {
     "HYPERFYA_AUTOMATION_WORKER_URL": "https://auth.hyperfya.com/api/internal/automation/run",
-    "HYPERFYA_AUTOMATION_BATCH_SIZE": "5"
+    "HYPERFYA_AUTOMATION_BATCH_SIZE": "2"
   },
   "observability": {
     "enabled": true
