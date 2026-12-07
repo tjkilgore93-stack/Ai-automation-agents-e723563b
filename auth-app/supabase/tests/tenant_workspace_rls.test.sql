@@ -150,8 +150,9 @@ select ok(
   'authenticated role cannot execute tenant provisioning'
 );
 select ok(
-  has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE'),
-  'service role can execute tenant provisioning'
+  has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE')
+  and not (select prosecdef from pg_proc where oid = 'public.provision_tenant_workspace(text,text,uuid,uuid)'::regprocedure),
+  'service role can execute tenant provisioning through an invoker function'
 );
 
 
@@ -164,8 +165,9 @@ select ok(
   'authenticated role cannot change workspace memberships'
 );
 select ok(
-  has_function_privilege('service_role', 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)', 'EXECUTE'),
-  'service role can invoke trusted membership lifecycle function'
+  has_function_privilege('service_role', 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)', 'EXECUTE')
+  and not (select prosecdef from pg_proc where oid = 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)'::regprocedure),
+  'service role can invoke trusted membership lifecycle through an invoker function'
 );
 select ok(
   exists (
