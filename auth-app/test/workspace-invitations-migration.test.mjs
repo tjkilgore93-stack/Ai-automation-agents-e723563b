@@ -25,7 +25,7 @@ test('all invitation RPCs are service-role-only and use an empty search path', (
     assert.ok(sql.includes(`revoke all on function public.${fn}`))
     assert.ok(sql.includes(`grant execute on function public.${fn}`))
   }
-  assert.equal((sql.match(/set search_path = ''/g) || []).length, 4)
+  assert.equal((sql.match(/set search_path = ''/g) || []).length, 5)
 })
 
 test('only active workspace owners can create or revoke invitations', () => {
