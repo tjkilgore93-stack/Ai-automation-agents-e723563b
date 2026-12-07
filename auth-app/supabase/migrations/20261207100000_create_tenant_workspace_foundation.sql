@@ -222,7 +222,7 @@ begin
   if p_request_id is null or p_workspace_id is null or p_target_user_id is null or p_actor_user_id is null then
     raise exception 'INVALID_MEMBERSHIP_REQUEST' using errcode = '22023';
   end if;
-  if p_new_status not in ('active', 'suspended') then
+  if p_new_status is null or p_new_status not in ('active', 'suspended') then
     raise exception 'INVALID_MEMBERSHIP_STATUS' using errcode = '22023';
   end if;
 
