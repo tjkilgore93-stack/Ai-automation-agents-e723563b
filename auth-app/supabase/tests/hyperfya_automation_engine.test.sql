@@ -1,5 +1,5 @@
 begin;
-select plan(43);
+select plan(49);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -88,6 +88,18 @@ select is(
  'new workspace receives one default 24-hour follow-up workflow'
 );
 select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='AI lead qualification'),
+ 1,
+ 'new workspace receives one default AI qualification workflow'
+);
+select is(
+ (select enabled from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='AI lead qualification'),
+ false,
+ 'AI qualification remains disabled until explicit owner configuration'
+);
+select is(
  (select enabled from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='24-hour follow-up draft'),
  false,
@@ -124,13 +136,13 @@ select set_config('request.jwt.claim.role','authenticated',true);
 select is(
  (select count(*)::integer from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
- 2,
- 'active workspace owner can read both workflow configurations'
+ 3,
+ 'active workspace owner can read all three workflow configurations'
 );
 select lives_ok(
  $update public.automation_workflows set enabled=true
    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-     and name in ('Immediate lead response draft','24-hour follow-up draft')$,
+     and name in ('Immediate lead response draft','24-hour follow-up draft','AI lead qualification')$,
  'workspace owner can enable the lead-response workflow'
 );
 select lives_ok(
@@ -146,6 +158,12 @@ select is(
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
  1,
  'lead-created trigger atomically enqueues one response draft job'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='qualification_summary'),
+ 0,
+ 'AI qualification is not queued without explicit AI-processing consent'
 );
 select is(
  (select count(*)::integer from public.automation_jobs
@@ -208,6 +226,30 @@ values (
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
+select lives_ok(
+ format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,true,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'email', 'ai_processing', 'manual'),
+ 'workspace owner can grant explicit AI-processing consent'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='qualification_summary'),
+ 1,
+ 'AI consent trigger enqueues one qualification job'
+);
+select lives_ok(
+ format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,false,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'email', 'ai_processing', 'manual'),
+ 'workspace owner can revoke AI-processing consent'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='qualification_summary'),
+ 'cancelled',
+ 'AI-processing consent revocation cancels pending qualification jobs'
+);
 select lives_ok(
  format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'contacted'),
