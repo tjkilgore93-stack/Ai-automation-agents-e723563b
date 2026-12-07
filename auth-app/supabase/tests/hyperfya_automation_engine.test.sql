@@ -1,0 +1,215 @@
+begin;
+select plan(32);
+
+insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
+values
+ ('11111111-1111-4111-8111-111111111111','authenticated','authenticated','automation-a@example.test','',now(),now()),
+ ('22222222-2222-4222-8222-222222222222','authenticated','authenticated','automation-b@example.test','',now(),now()),
+ ('33333333-3333-4333-8333-333333333333','authenticated','authenticated','automation-customer@example.test','',now(),now())
+on conflict (id) do nothing;
+
+insert into public.workspaces (id,name,slug,status)
+values
+ ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Automation A','automation-a','active'),
+ ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Automation B','automation-b','active')
+on conflict (id) do nothing;
+
+insert into public.workspace_memberships (workspace_id,user_id,role,status)
+values
+ ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','owner','active'),
+ ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','owner','active'),
+ ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-3333-4333-8333-333333333333','customer','active')
+on conflict (workspace_id,user_id) do nothing;
+
+select has_table('public','automation_workflows','automation workflow table exists');
+select has_table('public','automation_jobs','automation job queue exists');
+select has_table('public','automation_executions','automation execution history exists');
+select has_table('public','message_templates','message templates exist');
+select has_table('public','message_deliveries','message delivery records exist');
+
+select ok(
+ (select bool_and(relrowsecurity) from pg_class where relname in
+  ('automation_workflows','automation_jobs','automation_executions','message_templates','message_deliveries')),
+ 'all automation and messaging tables have RLS enabled'
+);
+select ok(
+ not has_table_privilege('anon','public.automation_workflows','SELECT')
+ and not has_table_privilege('anon','public.automation_jobs','SELECT')
+ and not has_table_privilege('anon','public.message_deliveries','SELECT'),
+ 'anonymous role cannot read automation or message records'
+);
+select ok(
+ not has_table_privilege('authenticated','public.automation_jobs','INSERT')
+ and not has_table_privilege('authenticated','public.automation_jobs','UPDATE'),
+ 'authenticated clients cannot enqueue or mutate automation jobs directly'
+);
+select ok(
+ not has_table_privilege('authenticated','public.message_deliveries','INSERT')
+ and not has_table_privilege('authenticated','public.message_deliveries','UPDATE'),
+ 'authenticated clients cannot forge or mutate message deliveries directly'
+);
+select ok(
+ has_table_privilege('service_role','public.automation_jobs','INSERT')
+ and has_table_privilege('service_role','public.automation_jobs','UPDATE')
+ and not has_table_privilege('service_role','public.automation_jobs','DELETE'),
+ 'service role can process jobs without hard-delete privileges'
+);
+select ok(
+ not has_function_privilege('authenticated','public.claim_automation_jobs(integer)','EXECUTE')
+ and has_function_privilege('service_role','public.claim_automation_jobs(integer)','EXECUTE'),
+ 'only service role can claim automation jobs'
+);
+select ok(
+ not has_function_privilege('authenticated','public.complete_automation_job(uuid,uuid,jsonb)','EXECUTE')
+ and has_function_privilege('service_role','public.complete_automation_job(uuid,uuid,jsonb)','EXECUTE'),
+ 'only service role can complete automation jobs'
+);
+select ok(
+ not has_function_privilege('authenticated','public.fail_automation_job(uuid,uuid,text,integer)','EXECUTE')
+ and has_function_privilege('service_role','public.fail_automation_job(uuid,uuid,text,integer)','EXECUTE'),
+ 'only service role can schedule automation retries'
+);
+select ok(
+ (select prosecdef and proconfig @> array['search_path=""']
+  from pg_proc where oid='private.is_active_workspace_owner(uuid)'::regprocedure),
+ 'owner policy helper is security-definer with a pinned search path'
+);
+
+select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Immediate lead response draft'),
+ 1,
+ 'new workspace receives one default lead-response workflow'
+);
+select is(
+ (select enabled from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Immediate lead response draft'),
+ false,
+ 'default lead-response workflow is disabled until owner configuration'
+);
+select is(
+ (select status from public.message_templates
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Default lead response'),
+ 'draft',
+ 'default response template is a draft and cannot be sent'
+);
+select is(
+ (select requires_approval from public.message_templates
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Default lead response'),
+ true,
+ 'default response template requires human approval'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+ 1,
+ 'active workspace owner can read their workflow configuration'
+);
+select lives_ok(
+ $$update public.automation_workflows set enabled=true
+   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+     and name='Immediate lead response draft'$$,
+ 'workspace owner can enable the lead-response workflow'
+);
+select lives_ok(
+ $$select public.create_workspace_lead(
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
+   'Automation', 'Lead', 'automation-lead@example.test', null,
+   null, 'HVAC repair', 'No heat'
+ )$$,
+ 'new lead creation succeeds with enabled automation workflow'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
+ 1,
+ 'lead-created trigger atomically enqueues one response draft job'
+);
+select is(
+ (select payload->>'requires_approval' from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
+ 'true',
+ 'queued response job requires approval'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and idempotency_key like 'lead.created:%'),
+ 1,
+ 'lead-created job has a stable workspace-scoped idempotency key'
+);
+select id as automation_lead_id from public.leads
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and email='automation-lead@example.test' limit 1
+\gset
+reset role;
+
+insert into public.automation_jobs (
+  workspace_id, lead_id, workflow_id, job_type, status, idempotency_key, payload
+)
+select 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid, workflow.id,
+  'followup_draft', 'pending', 'followup:' || :'automation_lead_id',
+  jsonb_build_object('channel','email','purpose','service_response')
+from public.automation_workflows as workflow
+where workflow.workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  and workflow.name='Immediate lead response draft';
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select lives_ok(
+ $$select public.update_workspace_lead_status(
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid, 'booked'
+ )$$,
+ 'workspace owner can book the lead'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+ 'cancelled',
+ 'booking a lead cancels pending follow-up jobs'
+);
+select lives_ok(
+ $$insert into public.lead_consents (
+   workspace_id, lead_id, channel, purpose, granted, captured_from
+ ) values (
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid,
+   'email', 'service_response', false, 'manual'
+ )$$,
+ 'workspace owner can record an email service-response consent revocation'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
+ 'cancelled',
+ 'revoking matching consent cancels pending response jobs'
+);
+select is(
+ (select count(*)::integer from public.lead_consents
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'automation_lead_id'::uuid and granted=false),
+ 1,
+ 'consent revocation remains in the append-only consent ledger'
+);
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','33333333-3333-4333-8333-333333333333',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select is((select count(*)::integer from public.automation_workflows),0,'customer membership cannot read automation workflows');
+select is((select count(*)::integer from public.automation_jobs),0,'customer membership cannot read automation jobs');
+select is((select count(*)::integer from public.message_templates),0,'customer membership cannot read message templates');
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select is((select count(*)::integer from public.automation_jobs),0,'tenant B cannot read tenant A automation jobs');
+reset role;
+
+select * from finish();
+rollback;
