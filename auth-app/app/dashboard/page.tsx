@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { logout } from '@/app/auth/actions'
-import { updateProfile } from './actions'
+import { createWorkspace, updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
 import { requireVerifiedUser } from '@/lib/supabase/require-user'
 import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
@@ -53,6 +53,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             {workspaces.length > 1 && <form method="get" action="/dashboard" className="tenant-select-form"><label htmlFor="workspace">Switch workspace</label><select id="workspace" name="workspace" defaultValue={activeWorkspace?.id || ''}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><button type="submit">Switch</button></form>}
           </section>
 
+          {workspaceRole === 'founder' && (
+            <section className="profile-card" aria-labelledby="create-workspace-heading">
+              <div className="section-heading compact"><div><span className="eyebrow">FOUNDER CONTROLS</span><h2 id="create-workspace-heading">Create a business workspace</h2></div></div>
+              <p className="profile-email">Provision a separate tenant and assign your founder account its first administrator membership.</p>
+              <form action={createWorkspace} className="profile-form">
+                <label htmlFor="workspace_name">Business or workspace name</label>
+                <input id="workspace_name" name="workspace_name" required minLength={2} maxLength={120} placeholder="e.g. Hyperfya" />
+                <button type="submit">Create workspace <span>→</span></button>
+              </form>
+            </section>
+          )}
+
           <div className="welcome-row">
             <div><div className="eyebrow">YOUR BUSINESS. YOUR INTELLIGENCE.</div><h1>Welcome back, {displayName}.</h1><p className="welcome-subtitle">Your AI-powered workspace is taking shape. Here’s your command center.</p></div>
             <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
@@ -60,6 +72,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
           {!workspaceRole && <p className="workspace-notice" role="status">Your legacy founder/employee role has not been assigned. Tenant access is independently controlled by active workspace membership.</p>}
           {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
+          {params.message === 'workspace-created' && <p className="workspace-notice" role="status">Workspace created and your administrator membership assigned.</p>}
+          {params.error?.startsWith('workspace-') && <p className="workspace-notice error" role="alert">Workspace provisioning could not be completed. Check the name, founder permissions, and server configuration.</p>}
           {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}
 
           <div className="section-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Workspace overview</h2></div><span className="demo-label">FOUNDATION PHASE</span></div>
