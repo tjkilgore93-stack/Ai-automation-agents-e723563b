@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(23);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values ('11111111-1111-4111-8111-111111111111','authenticated','authenticated','intake-owner@example.test','',now(),now())
