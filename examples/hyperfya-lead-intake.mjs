@@ -32,8 +32,18 @@ export async function forwardLeadToHyperfya(lead, {
     || typeof sourceToken !== 'string' || sourceToken.length < 32 || sourceToken.length > 128) {
     throw new Error('HYPERFYA_CRM_NOT_CONFIGURED')
   }
+  let endpointUrl
+  try {
+    endpointUrl = new URL(endpoint)
+  } catch {
+    throw new Error('HYPERFYA_CRM_NOT_CONFIGURED')
+  }
+  if (!['https:', ...(env.NODE_ENV === 'production' ? [] : ['http:'])].includes(endpointUrl.protocol)
+    || endpointUrl.username || endpointUrl.password) {
+    throw new Error('HYPERFYA_CRM_NOT_CONFIGURED')
+  }
 
-  const response = await fetchImpl(endpoint, {
+  const response = await fetchImpl(endpointUrl.toString(), {
     method: 'POST',
     signal: AbortSignal.timeout(5000),
     headers: {
