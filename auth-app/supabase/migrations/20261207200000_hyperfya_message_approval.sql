@@ -130,7 +130,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_delivery_id uuid;
 begin
@@ -149,7 +149,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function private.mark_message_delivery_failed_from_job() from public, anon, authenticated;
 
 create trigger automation_jobs_mark_message_delivery_failed
