@@ -395,8 +395,8 @@ export async function POST(request: Request) {
   }
   const limit = body && typeof body === 'object' && !Array.isArray(body) && 'limit' in body
     ? Number((body as { limit: unknown }).limit)
-    : 10
-  if (!Number.isInteger(limit) || limit < 1 || limit > 10) return json(400, { error: 'invalid_limit' })
+    : 2
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2) return json(400, { error: 'invalid_limit' })
 
   let admin: ReturnType<typeof createAdminClient>
   try {
