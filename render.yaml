@@ -5,7 +5,7 @@ services:
     buildCommand: npm ci && npm run build && npm test
     startCommand: npm start
     healthCheckPath: /api/health
-    autoDeploy: true
+    autoDeploy: false
     disk:
       name: funnel-data
       mountPath: /opt/render/project/src/data
@@ -29,3 +29,11 @@ services:
         sync: false
       - key: COURSE_ACCESS_SECRET
         generateValue: true
+      - key: HYPERFYA_CRM_INTAKE_URL
+        sync: false
+      - key: HYPERFYA_CRM_SOURCE_TOKEN
+        sync: false
+      - key: HYPERFYA_LEAD_INGEST_SECRET
+        sync: false
+      - key: HYPERFYA_CRM_SOURCE_ORIGIN
+        sync: false
