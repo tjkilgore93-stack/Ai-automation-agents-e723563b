@@ -1,6 +1,6 @@
 begin;
 
-select plan(17);
+select plan(20);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
@@ -101,6 +101,20 @@ select ok(
   'membership predicate pins an empty search_path'
 );
 
+
+
+select ok(
+  not has_function_privilege('anon', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  'anonymous role cannot execute tenant provisioning'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  'authenticated role cannot execute tenant provisioning'
+);
+select ok(
+  has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  'service role can execute tenant provisioning'
+);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
