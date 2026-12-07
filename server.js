@@ -320,7 +320,7 @@ async function sendLeadEmail(email, idempotencyKey) {
 }
 
 async function sendCourseEmail(email, token, sessionId) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !getPublicBaseUrl()) return false
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !getPublicBaseUrl()) return { configured: false, sent: false }
   const origin = getPublicBaseUrl()
   const accessUrl = origin + '/api/course-access?email=' + encodeURIComponent(email)
     + '&token=' + encodeURIComponent(token)
@@ -340,11 +340,41 @@ async function sendCourseEmail(email, token, sessionId) {
         html: '<p>Your purchase is confirmed.</p><p><a href="' + accessUrl + '">Access your course</a></p>',
       }),
     })
-    return result.ok
+    return { configured: true, sent: result.ok }
   } catch (error) {
     console.error('Course email request failed.', { name: error?.name || 'Error' })
-    return false
+    return { configured: true, sent: false }
   }
+}
+
+async function deliverCourseAccessForSession(store, session) {
+  const email = normalizeEmail(session.customer_details?.email || session.customer_email || '')
+  if (!isEmail(email) || session.payment_status !== 'paid') return
+  let order = store.orders.find((item) => item.sessionId === session.id)
+  if (!order) {
+    order = {
+      sessionId: session.id,
+      email,
+      paidAt: new Date().toISOString(),
+      product: PRODUCT.name,
+      emailDelivery: { status: 'pending' },
+    }
+    store.orders.push(order)
+    await saveStore(store)
+  }
+  if (order.emailDelivery?.status === 'sent') return
+
+  const delivery = await sendCourseEmail(email, accessToken(email), session.id)
+  if (!delivery.sent) {
+    order.emailDelivery = {
+      status: delivery.configured ? 'failed' : 'not_configured',
+      lastAttemptAt: new Date().toISOString(),
+    }
+    await saveStore(store)
+    throw new HttpError(502, 'Course access email delivery could not be confirmed.')
+  }
+  order.emailDelivery = { status: 'sent', sentAt: new Date().toISOString() }
+  await saveStore(store)
 }
 
 async function handleLead(request, response) {
@@ -479,11 +509,11 @@ async function handleWebhook(request, response) {
       const index = store.subscriptions.findIndex((item) => item.subscriptionId === object.subscription)
       if (index >= 0) store.subscriptions[index] = record
       else store.subscriptions.push(record)
-    } else if (isEmail(email) && !store.orders.some((order) => order.sessionId === object.id)) {
-      store.orders.push({ sessionId: object.id, email, paidAt: new Date().toISOString(), product: PRODUCT.name })
-      await saveStore(store)
-      await sendCourseEmail(email, accessToken(email), object.id)
+    } else if (object.mode === 'payment' && object.payment_status === 'paid' && isEmail(email)) {
+      await deliverCourseAccessForSession(store, object)
     }
+  } else if (event.type === 'checkout.session.async_payment_succeeded' && object.mode === 'payment') {
+    await deliverCourseAccessForSession(store, object)
   } else if (
     event.type === 'customer.subscription.created'
     || event.type === 'customer.subscription.updated'
