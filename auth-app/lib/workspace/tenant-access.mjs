@@ -12,7 +12,7 @@ export function resolveTenantWorkspaces(rows, requestedWorkspaceId) {
       typeof workspace.id !== 'string' ||
       typeof workspace.name !== 'string' ||
       typeof workspace.slug !== 'string' ||
-      !['admin', 'employee', 'customer'].includes(membership.role)
+      !['owner', 'employee', 'customer'].includes(membership.role)
     ) return []
 
     return [{
