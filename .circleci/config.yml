@@ -1,42 +1,47 @@
 version: 2.1
 
 jobs:
-  node-validation:
-    parameters:
-      node-version:
-        type: string
+  verify-hyperfya-auth:
     docker:
-      - image: cimg/node:<< parameters.node-version >>
+      - image: cimg/node:22.16.0
     working_directory: ~/project
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
     steps:
       - checkout
       - run:
-          name: Install locked dependencies
-          command: npm ci
-      - run:
-          name: Build application
-          command: npm run build
-      - run:
-          name: Run application tests
-          command: npm test
-
-  python-conversion-validation:
-    docker:
-      - image: cimg/python:3.11
-    working_directory: ~/project
-    steps:
-      - checkout
-      - run:
-          name: Run dependency-free Core AI conversion tests
+          name: Verify Node and npm versions
           command: |
-            cd model-conversion
-            PYTHONPATH=src python -m unittest discover -s tests -v
+            node --version
+            npm --version
+      - run:
+          name: Generate a lockfile from pinned application dependencies
+          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - store_artifacts:
+          path: auth-app/package-lock.json
+          destination: hyperfya-auth-package-lock.json
+      - run:
+          name: Install from generated lockfile
+          command: cd auth-app && npm ci --no-audit --no-fund
+      - run:
+          name: Runtime contract tests
+          command: cd auth-app && npm run test:runtime
+      - run:
+          name: Workspace authorization tests
+          command: cd auth-app && npm run test:workspace
+      - run:
+          name: Auth failure classification tests
+          command: cd auth-app && npm run test:auth
+      - run:
+          name: TypeScript validation
+          command: cd auth-app && npm run typecheck
+      - run:
+          name: Production build
+          command: cd auth-app && npm run build
 
 workflows:
-  hyperfya-validation:
+  hyperfya-auth-validation:
     jobs:
-      - node-validation:
-          matrix:
-            parameters:
-              node-version: ["22", "24", "26"]
-      - python-conversion-validation
+      - verify-hyperfya-auth
