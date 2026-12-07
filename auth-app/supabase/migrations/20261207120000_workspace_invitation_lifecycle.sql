@@ -28,6 +28,7 @@ create index if not exists workspace_invitations_workspace_status_idx
 
 alter table public.workspace_invitations enable row level security;
 revoke all on table public.workspace_invitations from public, anon, authenticated, service_role;
+grant select, insert, update on table public.workspace_invitations to service_role;
 
 alter table public.workspace_audit_events
   drop constraint if exists workspace_audit_events_action_check;
@@ -61,7 +62,7 @@ create or replace function public.create_workspace_invitation(
 )
 returns table (invitation_id uuid, invitation_email text, invitation_role text, invitation_expires_at timestamptz, already_created boolean)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -180,7 +181,7 @@ create or replace function public.accept_workspace_invitation(
 )
 returns table (membership_id uuid, workspace_id uuid, membership_role text, already_accepted boolean)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -276,7 +277,7 @@ create or replace function public.revoke_workspace_invitation(
 )
 returns table (invitation_id uuid, invitation_status text, already_revoked boolean)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -400,7 +401,7 @@ returns table (
   invitation_created_at timestamptz
 )
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 begin
