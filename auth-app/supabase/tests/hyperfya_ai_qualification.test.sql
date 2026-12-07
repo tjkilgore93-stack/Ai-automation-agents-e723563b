@@ -1,5 +1,5 @@
 begin;
-select plan(23);
+select plan(31);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -29,6 +29,32 @@ values
 select has_table('public','lead_ai_assessments','AI assessment table exists');
 select has_column('public','lead_ai_assessments','input_hash','AI assessment stores a stable input hash');
 select has_column('public','lead_ai_assessments','response_draft','AI assessment stores a reviewable response suggestion');
+
+select has_table('public','lead_ai_usage_daily','AI usage counter table exists');
+select ok(
+ (select relrowsecurity from pg_class where oid='public.lead_ai_usage_daily'::regclass),
+ 'AI usage counters have RLS enabled'
+);
+select ok(
+ not has_table_privilege('authenticated','public.lead_ai_usage_daily','SELECT')
+ and not has_table_privilege('authenticated','public.lead_ai_usage_daily','INSERT')
+ and has_table_privilege('service_role','public.lead_ai_usage_daily','SELECT')
+ and has_table_privilege('service_role','public.lead_ai_usage_daily','INSERT')
+ and has_table_privilege('service_role','public.lead_ai_usage_daily','UPDATE'),
+ 'only the server role can access daily AI usage counters'
+);
+select ok(
+ not has_function_privilege('anon','public.claim_lead_ai_usage_slot(uuid,integer)','EXECUTE')
+ and not has_function_privilege('authenticated','public.claim_lead_ai_usage_slot(uuid,integer)','EXECUTE')
+ and has_function_privilege('service_role','public.claim_lead_ai_usage_slot(uuid,integer)','EXECUTE'),
+ 'only the server role can reserve an AI usage slot'
+);
+select ok(
+ (select prosecdef and proconfig @> array['search_path=""']
+  from pg_proc where oid='public.claim_lead_ai_usage_slot(uuid,integer)'::regprocedure),
+ 'AI usage reservation is atomic and security-definer with pinned search path'
+);
+
 select ok(
  exists(select 1 from pg_constraint
   where conrelid='public.lead_consents'::regclass
@@ -107,6 +133,21 @@ select ok(
 );
 
 set local role service_role;
+select is(
+ public.claim_lead_ai_usage_slot('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',1),
+ true,
+ 'first AI assessment slot is available within the workspace daily cap'
+);
+select is(
+ public.claim_lead_ai_usage_slot('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',1),
+ false,
+ 'workspace daily cap blocks a second AI assessment slot'
+);
+select is(
+ public.claim_lead_ai_usage_slot('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',1),
+ true,
+ 'AI usage cap is isolated per workspace'
+);
 select public.save_lead_ai_assessment(
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
  'email','gpt-6-luna','hvac-v1',repeat('a',64),
