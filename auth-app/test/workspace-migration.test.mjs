@@ -43,7 +43,7 @@ test('membership reads are restricted to the signed-in user', () => {
 
 test('workspace provisioning is atomic and callable only by service role', () => {
   assert.match(sql, /create or replace function public\.provision_tenant_workspace\(/)
-  assert.match(sql, /security definer/)
+  assert.match(sql, /security invoker/)
   assert.match(sql, /insert into public\.workspaces/)
   assert.match(sql, /insert into public\.workspace_memberships/)
   assert.match(sql, /'owner', 'active'/)
