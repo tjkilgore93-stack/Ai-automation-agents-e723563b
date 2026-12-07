@@ -319,7 +319,7 @@ async function sendLeadEmail(email, idempotencyKey) {
   }
 }
 
-async function sendCourseEmail(email, token) {
+async function sendCourseEmail(email, token, sessionId) {
   if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !getPublicBaseUrl()) return false
   const origin = getPublicBaseUrl()
   const accessUrl = origin + '/api/course-access?email=' + encodeURIComponent(email)
@@ -331,7 +331,7 @@ async function sendCourseEmail(email, token) {
       headers: {
         Authorization: 'Bearer ' + process.env.RESEND_API_KEY,
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'course-access/' + createHash('sha256').update(email).digest('hex'),
+        'Idempotency-Key': 'course-access/' + (sessionId || createHash('sha256').update(email).digest('hex')),
       },
       body: JSON.stringify({
         from: process.env.FROM_EMAIL,
@@ -482,7 +482,7 @@ async function handleWebhook(request, response) {
     } else if (isEmail(email) && !store.orders.some((order) => order.sessionId === object.id)) {
       store.orders.push({ sessionId: object.id, email, paidAt: new Date().toISOString(), product: PRODUCT.name })
       await saveStore(store)
-      await sendCourseEmail(email, accessToken(email))
+      await sendCourseEmail(email, accessToken(email), object.id)
     }
   } else if (
     event.type === 'customer.subscription.created'
