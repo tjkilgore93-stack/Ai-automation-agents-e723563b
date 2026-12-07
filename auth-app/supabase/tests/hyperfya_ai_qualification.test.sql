@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(23);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -91,20 +91,74 @@ select is(
  'AI qualification workflow is disabled by default'
 );
 
+insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','email','ai_processing',true,'manual');
+
+select ok(
+ not has_function_privilege('anon','public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean)','EXECUTE')
+ and not has_function_privilege('authenticated','public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean)','EXECUTE')
+ and has_function_privilege('service_role','public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean)','EXECUTE'),
+ 'only the server role can save AI assessments'
+);
+select ok(
+ (select prosecdef and proconfig @> array['search_path=""']
+  from pg_proc where oid='public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean)'::regprocedure),
+ 'assessment persistence rechecks consent in a pinned security-definer function'
+);
+
 set local role service_role;
-insert into public.lead_ai_assessments (
- workspace_id,lead_id,model,prompt_version,input_hash,summary,service_category,urgency,
- confidence,qualification_questions,recommended_next_action,response_draft,safety_escalation
-)
-values (
+select public.save_lead_ai_assessment(
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
- 'gpt-6-luna','hvac-v1',repeat('a',64),
+ 'email','gpt-6-luna','hvac-v1',repeat('a',64),
  'Customer reports no heat and requests HVAC repair.',
  'Heating repair','urgent',0.92,
  '["Is anyone in the home medically vulnerable?","Is the system making unusual noises?"]'::jsonb,
  'Have a qualified technician contact the customer promptly.',
  'Thanks for contacting us. We received your heating repair request and will follow up shortly.',
  false
+) as assessment_id
+\gset
+select is(
+ (select count(*)::integer from public.lead_events
+  where lead_id='12121212-1212-4121-8121-121212121212' and event_type='lead.ai_assessed'),
+ 1,
+ 'saving an AI assessment writes one timeline event'
+);
+select is(
+ public.save_lead_ai_assessment(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
+  'email','gpt-6-luna','hvac-v1',repeat('a',64),
+  'Customer reports no heat and requests HVAC repair.',
+  'Heating repair','urgent',0.92,
+  '["Is anyone in the home medically vulnerable?","Is the system making unusual noises?"]'::jsonb,
+  'Have a qualified technician contact the customer promptly.',
+  'Thanks for contacting us. We received your heating repair request and will follow up shortly.',
+  false
+ ),
+ :'assessment_id'::uuid,
+ 'repeated assessment input returns the same assessment record'
+);
+select is(
+ (select count(*)::integer from public.lead_events
+  where lead_id='12121212-1212-4121-8121-121212121212' and event_type='lead.ai_assessed'),
+ 1,
+ 'idempotent assessment replay does not duplicate the timeline event'
+);
+reset role;
+
+insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','email','ai_processing',false,'manual');
+set local role service_role;
+select throws_ok(
+ $select public.save_lead_ai_assessment(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
+  'email','gpt-6-luna','hvac-v1',repeat('b',64),
+  'Customer reports no heat.','Heating repair','urgent',0.92,
+  '[]'::jsonb,'Have a technician call.','Thanks for contacting us.',false
+ )$,
+ '42501',
+ 'AI_PROCESSING_CONSENT_REQUIRED',
+ 'assessment persistence rejects a revoked AI-processing consent'
 );
 reset role;
 
