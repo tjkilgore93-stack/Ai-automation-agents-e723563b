@@ -378,6 +378,84 @@ async function deliverCourseAccessForSession(store, session) {
   await saveStore(store)
 }
 
+function crmIntakeConfiguration() {
+  const intakeUrl = process.env.HYPERFYA_CRM_INTAKE_URL;
+  const sourceToken = process.env.HYPERFYA_CRM_SOURCE_TOKEN;
+  const ingestSecret = process.env.HYPERFYA_LEAD_INGEST_SECRET;
+  const sourceOrigin = process.env.HYPERFYA_CRM_SOURCE_ORIGIN;
+  const configuredValues = [intakeUrl, sourceToken, ingestSecret, sourceOrigin];
+  if (configuredValues.every((value) => !value)) return null;
+  if (configuredValues.some((value) => typeof value !== 'string' || !value.trim())) {
+    return { invalid: true };
+  }
+
+  try {
+    const intake = new URL(intakeUrl);
+    const origin = new URL(sourceOrigin);
+    if (intake.protocol !== 'https:' || origin.protocol !== 'https:' ||
+        origin.origin !== sourceOrigin || sourceToken.length < 32 ||
+        sourceToken.length > 128 || Buffer.byteLength(ingestSecret, 'utf8') < 32) {
+      return { invalid: true };
+    }
+    return { url: intake.toString(), sourceToken, ingestSecret, origin: origin.origin };
+  } catch {
+    return { invalid: true };
+  }
+}
+
+function optionalLeadText(value, maxLength) {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) || null : null;
+}
+
+async function syncLeadToCrm(lead, input) {
+  if (lead.crmSync?.status === 'synced') return null;
+  const config = crmIntakeConfiguration();
+  if (!config) return null;
+  if (config.invalid) return { synced: false, errorCode: 'CONFIGURATION_INVALID' };
+
+  const payload = {
+    sourceToken: config.sourceToken,
+    firstName: lead.firstName || optionalLeadText(input.firstName, 80),
+    lastName: lead.lastName || optionalLeadText(input.lastName, 80),
+    email: lead.email,
+    phone: lead.phone || optionalLeadText(input.phone, 40),
+    company: lead.company || optionalLeadText(input.company, 160),
+    serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160) || 'HVAC call-handling scorecard',
+    message: lead.message || optionalLeadText(input.message, 5000) || 'Requested the Hyperfya HVAC call-handling scorecard.',
+    consent: true,
+    marketingConsent: input.marketingConsent === true
+  };
+
+  let response;
+  try {
+    response = await fetch(config.url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(5_000),
+      headers: {
+        Authorization: `Bearer ${config.ingestSecret}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': lead.id,
+        Origin: config.origin
+      },
+      body: JSON.stringify(payload)
+    });
+  } catch (error) {
+    console.error('CRM lead forwarding failed or timed out.', {
+      name: error?.name || 'Error'
+    });
+    return { synced: false, errorCode: 'NETWORK_ERROR' };
+  }
+
+  const result = await response.json().catch(() => null);
+  if (response.ok && typeof result?.leadId === 'string') {
+    return { synced: true, leadId: result.leadId };
+  }
+  return {
+    synced: false,
+    errorCode: response.status === 429 ? 'RATE_LIMITED' : `HTTP_${response.status}`
+  };
+}
+
 async function handleLead(request, response) {
   const input = await body(request)
   const email = normalizeEmail(input.email)
@@ -399,6 +477,29 @@ async function handleLead(request, response) {
       }
       store.leads.push(lead)
     }
+    lead.id ||= randomUUID()
+    lead.firstName ||= optionalLeadText(input.firstName, 80)
+    lead.lastName ||= optionalLeadText(input.lastName, 80)
+    lead.phone ||= optionalLeadText(input.phone, 40)
+    lead.company ||= optionalLeadText(input.company, 160)
+    lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
+    lead.message ||= optionalLeadText(input.message, 5000)
+
+    await saveStore(store)
+    const crmSync = await syncLeadToCrm(lead, input)
+    if (crmSync) {
+      const attempts = Number(lead.crmSync?.attempts || 0) + 1
+      lead.crmSync = {
+        status: crmSync.synced ? 'synced' : 'pending',
+        attempts,
+        lastAttemptAt: new Date().toISOString(),
+        ...(crmSync.synced
+          ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null }
+          : { errorCode: crmSync.errorCode })
+      }
+      await saveStore(store)
+    }
+
     if (lead.emailDelivery?.status === 'sent') {
       return json(response, 200, { ok: true, message: 'Your scorecard email was already sent. Please check your inbox.' })
     }
