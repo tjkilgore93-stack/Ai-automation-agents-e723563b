@@ -1,4 +1,3 @@
-import { createHash, createHmac } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { hashPublicClientIp, hashPublicSourceKey, normalizePublicLeadInput } from '@/lib/crm/public-intake-validation.mjs'
 
