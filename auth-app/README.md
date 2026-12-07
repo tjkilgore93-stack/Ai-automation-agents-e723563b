@@ -168,6 +168,6 @@ Required server-only configuration for sending invitations:
 - `RESEND_FROM_EMAIL`: sender identity from a domain verified with Resend.
 - `NEXT_PUBLIC_SITE_URL`: public base URL used to construct invitation links.
 
-The database enforces a maximum of 20 invitation creations per owner per workspace per rolling hour. Email delivery failure triggers a best-effort transactional revocation of the pending invitation; verify the resulting status before retrying. Idempotent retries intentionally do not send a newly generated token for an existing invitation, because the original raw token is not stored and cannot be reconstructed.
+Privileged service-role RPCs run as invoker with explicit server-only table grants; the two RLS predicate helpers that require SECURITY DEFINER bind access to auth.uid(). The database enforces a maximum of 20 invitation creations per owner per workspace per rolling hour. Email delivery failure triggers a best-effort transactional revocation of the pending invitation; verify the resulting status before retrying. Idempotent retries intentionally do not send a newly generated token for an existing invitation, because the original raw token is not stored and cannot be reconstructed.
 
 The invitation migration, RPCs, and UI are still draft code until the migration is executed on disposable PostgreSQL and the full auth, email, concurrency, RLS, rate-limit, and cross-tenant acceptance suites pass. Do not configure production email credentials or apply the migration to production as part of preview validation.
