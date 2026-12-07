@@ -171,3 +171,34 @@ Required server-only configuration for sending invitations:
 Privileged service-role RPCs run as invoker with explicit server-only table grants; the two RLS predicate helpers that require SECURITY DEFINER bind access to auth.uid(). The database enforces a maximum of 20 invitation creations per owner per workspace per rolling hour. Email delivery failure triggers a best-effort transactional revocation of the pending invitation; verify the resulting status before retrying. Idempotent retries intentionally do not send a newly generated token for an existing invitation, because the original raw token is not stored and cannot be reconstructed.
 
 The invitation migration, RPCs, and UI are still draft code until the migration is executed on disposable PostgreSQL and the full auth, email, concurrency, RLS, rate-limit, and cross-tenant acceptance suites pass. Do not configure production email credentials or apply the migration to production as part of preview validation.
+
+
+## CRM lead sources and server-to-server intake
+
+Workspace owners can open **Dashboard → Lead sources** to create an intake source. The source key is generated from 256 bits of randomness; the application stores only its SHA-256 hash and shows the raw key once. Disable a source immediately if its credential is exposed. Create a replacement source rather than re-enabling a compromised credential.
+
+The public intake endpoint is `POST /api/public/leads`. It is intended for a trusted server-side integration, not browser JavaScript. Never embed the source key or Supabase service-role key in a website bundle, HTML form, mobile app, or `NEXT_PUBLIC_*` variable.
+
+Example request:
+
+```json
+{
+  "sourceKey": "<server-only source key>",
+  "requestId": "11111111-1111-4111-8111-111111111111",
+  "firstName": "Jordan",
+  "email": "jordan@example.com",
+  "serviceRequested": "HVAC repair",
+  "message": "Air conditioner is not cooling",
+  "emailServiceResponseConsent": true,
+  "emailMarketingConsent": false
+}
+```
+
+- The server maps the source credential to its workspace. A client-supplied workspace ID is ignored.
+- `requestId` must be a stable UUID for the source submission; retries return the original lead instead of duplicating it.
+- Service-response consent and marketing consent are stored separately. A request to receive a scorecard or service response is not marketing consent.
+- Intake is limited to 30 requests per source and hashed client-IP bucket per minute.
+- The route uses the server-only `SUPABASE_SERVICE_ROLE_KEY` to call a service-role-only database function. The key must never enter a browser bundle.
+- The founder analytics page reads actual workspace CRM counts, median time to first contact, and win conversion. Attributed revenue remains unavailable until payment records are mapped and reconciled; the dashboard does not substitute estimates.
+
+This intake route does not silently modify or replace the repository-root Node.js funnel, its JSON persistence, Resend scorecard delivery, or Stripe billing/webhooks. A separate, opt-in server-side adapter is required to forward existing funnel records.
