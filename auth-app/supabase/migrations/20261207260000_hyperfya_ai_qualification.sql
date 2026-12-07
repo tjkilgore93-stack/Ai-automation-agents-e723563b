@@ -65,17 +65,27 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_consent boolean;
   v_assessment_id uuid;
   v_created boolean := false;
 begin
+  if not exists (
+    select 1
+      from public.leads as lead
+     where lead.workspace_id = p_workspace_id
+       and lead.id = p_lead_id
+       and lead.status not in ('booked', 'won', 'lost', 'disqualified')
+  ) then
+    raise exception 'LEAD_NOT_OPEN' using errcode = '42501';
+  end if;
+
+  -- AI-processing consent is purpose-wide: a revocation on any channel wins.
   select consent.granted into v_consent
     from public.lead_consents as consent
    where consent.workspace_id = p_workspace_id
      and consent.lead_id = p_lead_id
-     and consent.channel = p_channel
      and consent.purpose = 'ai_processing'
    order by consent.captured_at desc, consent.id desc
    limit 1;
@@ -122,7 +132,7 @@ begin
 
   return v_assessment_id;
 end;
-$;
+$$;
 revoke all on function public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean) from public, anon, authenticated;
 grant execute on function public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean) to service_role;
 
@@ -162,7 +172,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 revoke all on function private.seed_workspace_automation_defaults() from public, anon, authenticated;
 
 insert into public.automation_workflows (workspace_id, name, trigger_event, job_type, enabled, config)
