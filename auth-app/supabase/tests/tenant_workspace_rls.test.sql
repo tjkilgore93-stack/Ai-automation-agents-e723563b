@@ -1,6 +1,30 @@
 begin;
 
-select plan(13);
+select plan(17);\n
+-- Disposable fixtures: the surrounding transaction rolls these back.
+insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
+values
+  ('11111111-1111-4111-8111-111111111111', 'authenticated', 'authenticated', 'tenant-a@example.test', '', now(), now()),
+  ('22222222-2222-4222-8222-222222222222', 'authenticated', 'authenticated', 'tenant-b@example.test', '', now(), now())
+on conflict (id) do nothing;
+
+insert into public.workspaces (id, name, slug, status)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A', 'tenant-a-rls-test', 'active'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Tenant B', 'tenant-b-rls-test', 'active'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Suspended Membership', 'tenant-c-rls-test', 'active'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Suspended Workspace', 'tenant-d-rls-test', 'suspended')
+on conflict (id) do nothing;
+
+insert into public.workspace_memberships (workspace_id, user_id, role, status)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'admin', 'active'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222', 'admin', 'active'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '11111111-1111-4111-8111-111111111111', 'employee', 'suspended'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '11111111-1111-4111-8111-111111111111', 'customer', 'active')
+on conflict (workspace_id, user_id) do nothing;
+
+
 
 select has_table('public', 'workspaces', 'workspaces table exists');
 select has_table('public', 'workspace_memberships', 'workspace memberships table exists');
@@ -75,6 +99,37 @@ select ok(
    where oid = 'public.is_active_workspace_member(uuid)'::regprocedure),
   'membership predicate pins an empty search_path'
 );
+
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+select is(
+  (select count(*)::integer from public.workspaces),
+  1,
+  'tenant A sees only its own active workspace'
+);
+select is(
+  (select count(*)::integer from public.workspace_memberships),
+  3,
+  'tenant A sees only its own membership rows'
+);
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+select is(
+  (select count(*)::integer from public.workspaces),
+  1,
+  'tenant B sees only its own active workspace'
+);
+select is(
+  (select count(*)::integer from public.workspace_memberships),
+  1,
+  'tenant B cannot read tenant A membership rows'
+);
+reset role;
 
 select * from finish();
 rollback;
