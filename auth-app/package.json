@@ -15,7 +15,8 @@
     "test:auth": "node --test ./test/auth-errors.test.mjs",
     "test:migrations": "node --test ./test/workspace-migration.test.mjs",
     "test:tenant": "node --test ./test/tenant-access.test.mjs",
-    "test:all": "npm run test:runtime && npm run test:workspace && npm run test:auth && npm run test:migrations && npm run test:tenant"
+    "test:all": "npm run test:runtime && npm run test:workspace && npm run test:auth && npm run test:migrations && npm run test:tenant && npm run test:slug",
+    "test:slug": "node --test ./test/workspace-slug.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
