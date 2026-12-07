@@ -138,25 +138,6 @@ begin
   if p_request_id is null then
     raise exception 'INVALID_REQUEST_ID' using errcode = '22023';
   end if;
-
-  select * into v_existing
-  from public.workspace_audit_events
-  where request_id = p_request_id;
-
-  if found then
-    return query
-      select w.id, w.name, w.slug
-      from public.workspaces as w
-      where w.id = v_existing.workspace_id;
-    return;
-  end if;
-
-  if p_name is null or char_length(btrim(p_name)) not between 1 and 120 then
-    raise exception 'INVALID_WORKSPACE_NAME' using errcode = '22023';
-  end if;
-  if p_slug is null or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' then
-    raise exception 'INVALID_WORKSPACE_SLUG' using errcode = '22023';
-  end if;
   if p_founder_user_id is null then
     raise exception 'INVALID_FOUNDER' using errcode = '22023';
   end if;
@@ -170,6 +151,27 @@ begin
     raise exception 'FOUNDER_NOT_AUTHORIZED' using errcode = '42501';
   end if;
 
+  select * into v_existing
+  from public.workspace_audit_events
+  where request_id = p_request_id;
+
+  if found then
+    if v_existing.actor_user_id <> p_founder_user_id then
+      raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
+    end if;
+    return query
+      select w.id, w.name, w.slug
+      from public.workspaces as w
+      where w.id = v_existing.workspace_id;
+    return;
+  end if;
+
+  if p_name is null or char_length(btrim(p_name)) not between 1 and 120 then
+    raise exception 'INVALID_WORKSPACE_NAME' using errcode = '22023';
+  end if;
+  if p_slug is null or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' then
+    raise exception 'INVALID_WORKSPACE_SLUG' using errcode = '22023';
+  end if;
   insert into public.workspaces (name, slug, created_by)
   values (btrim(p_name), p_slug, p_founder_user_id)
   returning id into v_workspace_id;
@@ -193,4 +195,4 @@ end;
 $$;
 
 revoke all on function public.provision_tenant_workspace(text, text, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.provision_tenant_workspace(text, text, uuid) to service_role;
+grant execute on function public.provision_tenant_workspace(text, text, uuid, uuid) to service_role;
