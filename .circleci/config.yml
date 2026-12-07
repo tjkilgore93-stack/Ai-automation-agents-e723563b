@@ -91,6 +91,7 @@ jobs:
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207180000_hyperfya_automation_engine.sql
       - run:
           name: Execute tenant RLS and privilege pgTAP suite
           command: |
@@ -134,6 +135,21 @@ jobs:
             fi
             if ! grep -Fxq '1..17' <<< "$lifecycle_test_output"; then
               echo "Lead lifecycle pgTAP did not report the expected 17-test plan."
+              exit 1
+            fi
+      - run:
+          name: Execute automation engine pgTAP suite
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            automation_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_automation_engine.test.sql)"
+            printf '%s\\n' "$automation_test_output"
+            if grep -Eq '^not ok ' <<< "$automation_test_output"; then
+              echo "Automation engine pgTAP reported one or more failed assertions."
+              exit 1
+            fi
+            if ! grep -Fxq '1..33' <<< "$automation_test_output"; then
+              echo "Automation engine pgTAP did not report the expected 33-test plan."
               exit 1
             fi
       - run:
