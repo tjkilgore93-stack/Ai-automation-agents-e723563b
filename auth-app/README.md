@@ -118,6 +118,10 @@ The repository editing connection cannot itself configure DNS, create a Vercel p
 
 ## Tenant workspace foundation (draft implementation)
 
+### First-founder bootstrap
+
+The first founder role is not self-assigned during signup. After the founder has completed email-confirmed signup, a trusted project operator must review and manually run `supabase/operations/bootstrap-founder.sql` in the intended Hyperfya Auth project after replacing its email placeholder. The script refuses to run if an active founder already exists or the matching auth user is missing. It is an operational seed, not a migration, and has not been executed. Do not put the founder's email into source control.
+
 The tenant workspace foundation is being developed in draft PR #53 and is not applied to any Supabase project.
 
 - A workspace has a unique normalized slug and active/suspended status.
