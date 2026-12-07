@@ -14,6 +14,8 @@ The source token is stored in the CRM database only as a SHA-256 hash. The raw t
 
 ## Request contract
 
+A tested server-side forwarding example is provided at `examples/hyperfya-lead-intake.mjs`. It reads the source token and shared secret from server environment variables, requires a stable idempotency key and explicit service-response consent, enforces HTTPS in production, and never accepts a workspace ID from the caller. Its tests run as part of the root `npm test` suite.
+
 The website server sends:
 
 - `Authorization: Bearer <shared-ingest-secret>`
