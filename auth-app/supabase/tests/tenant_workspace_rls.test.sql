@@ -1,6 +1,6 @@
 begin;
 
-select plan(30);
+select plan(41);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
@@ -121,7 +121,7 @@ select ok(
     select 1 from pg_policies
     where schemaname = 'public'
       and tablename = 'workspace_memberships'
-      and policyname = 'workspace_memberships_select_own'
+      and policyname = 'workspace_memberships_select_own_or_owner_roster'
       and cmd = 'SELECT'
       and roles @> array['authenticated']::name[]
   ),
@@ -175,6 +175,74 @@ select ok(
       and prosrc ilike '%last_active_owner%'
   ),
   'membership lifecycle serializes owner changes and protects the last owner'
+);
+
+select has_table('public', 'workspace_invitations', 'workspace invitations table exists');
+select ok(
+  (select c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname = 'workspace_invitations'),
+  'workspace invitations has row-level security enabled'
+);
+select ok(
+  not has_table_privilege('anon', 'public.workspace_invitations', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.workspace_invitations', 'SELECT')
+  and not has_table_privilege('service_role', 'public.workspace_invitations', 'SELECT')
+  and not has_table_privilege('service_role', 'public.workspace_invitations', 'INSERT')
+  and not has_table_privilege('service_role', 'public.workspace_invitations', 'UPDATE')
+  and not has_table_privilege('service_role', 'public.workspace_invitations', 'DELETE'),
+  'invitation rows are available only through trusted security-definer RPCs'
+);
+select ok(
+  not has_function_privilege('anon', 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)', 'EXECUTE'),
+  'only service role can execute invitation creation'
+);
+select ok(
+  not has_function_privilege('anon', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE'),
+  'only service role can execute invitation acceptance'
+);
+select ok(
+  not has_function_privilege('anon', 'public.revoke_workspace_invitation(uuid,uuid,uuid,uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.revoke_workspace_invitation(uuid,uuid,uuid,uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.revoke_workspace_invitation(uuid,uuid,uuid,uuid)', 'EXECUTE'),
+  'only service role can execute invitation revocation'
+);
+select ok(
+  not has_function_privilege('anon', 'public.list_workspace_invitations(uuid,uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.list_workspace_invitations(uuid,uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.list_workspace_invitations(uuid,uuid)', 'EXECUTE'),
+  'only service role can execute invitation listing'
+);
+select ok(
+  (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
+   where oid = 'public.is_active_workspace_owner(uuid)'::regprocedure),
+  'owner roster policy helper is security-definer with empty search_path'
+);
+select ok(
+  (select prosrc ilike '%invitation_rate_limited%' and prosrc ilike '%interval ''1 hour''%'
+   from pg_proc where oid = 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)'::regprocedure),
+  'invitation creation enforces a database-side hourly rate limit'
+);
+select ok(
+  (select prosrc ilike '%email_confirmed_at%' and prosrc ilike '%invitation_email_mismatch%'
+   from pg_proc where oid = 'public.accept_workspace_invitation(text,uuid,uuid)'::regprocedure),
+  'invitation acceptance requires a confirmed matching email'
+);
+select ok(
+  (select prosrc ilike '%workspace.invitation_created%' and prosrc ilike '%workspace.invitation_revoked%'
+      and prosrc ilike '%workspace.invitation_accepted%'
+   from pg_proc where proname = 'create_workspace_invitation'),
+  'invitation lifecycle records transactional audit events'
+);
+select ok(
+  exists (select 1 from pg_policies where schemaname = 'public'
+    and tablename = 'workspace_memberships'
+    and policyname = 'workspace_memberships_select_own_or_owner_roster'
+    and cmd = 'SELECT' and roles @> array['authenticated']::name[]),
+  'owner roster policy is restricted to authenticated sessions'
 );
 
 set local role authenticated;
