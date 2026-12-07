@@ -47,6 +47,8 @@ jobs:
         run: npm run test:crm-validation
       - name: Automation template rendering tests
         run: npm run test:automation-template
+      - name: Public intake validation tests
+        run: npm run test:public-intake
       - name: Start disposable Supabase-compatible PostgreSQL
         run: |
           docker run --detach --name hyperfya-pgtap \
@@ -72,6 +74,7 @@ jobs:
           docker cp supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql hyperfya-pgtap:/tmp/004-lifecycle.sql
           docker cp supabase/migrations/20261207180000_hyperfya_automation_engine.sql hyperfya-pgtap:/tmp/005-automation.sql
           docker cp supabase/migrations/20261207200000_hyperfya_message_approval.sql hyperfya-pgtap:/tmp/006-message-approval.sql
+          docker cp supabase/migrations/20261207220000_hyperfya_public_intake_analytics.sql hyperfya-pgtap:/tmp/007-public-intake-analytics.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
@@ -142,6 +145,19 @@ jobs:
           fi
           if ! grep -Fxq '1..16' <<< "$approval_test_output"; then
             echo "Message approval pgTAP did not report the expected 16-test plan."
+            exit 1
+          fi
+      - name: Execute public intake and analytics pgTAP suite
+        run: |
+          docker cp supabase/tests/hyperfya_public_intake_analytics.test.sql hyperfy-pgtap:/tmp/hyperfya_public_intake_analytics.test.sql
+          public_intake_output="$(docker exec hyperfy-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_public_intake_analytics.test.sql)"
+          printf '%s\\n' "$public_intake_output"
+          if grep -Eq '^not ok ' <<< "$public_intake_output"; then
+            echo "Public intake and analytics pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Fxq '1..23' <<< "$public_intake_output"; then
+            echo "Public intake and analytics pgTAP did not report the expected 23-test plan."
             exit 1
           fi
       - name: Type-check
