@@ -184,11 +184,9 @@ select id as automation_lead_id from public.leads
    and email='automation-lead@example.test' limit 1
 \gset
 select lives_ok(
- $select public.create_workspace_lead(
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
-   'Followup', 'Cancel', 'followup-cancel@example.test', null,
-   null, 'HVAC repair', 'Already contacted'
- )$,
+ format('select public.create_workspace_lead(%L::uuid, null, %L, %L, %L, null, null, %L, %L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Followup', 'Cancel',
+   'followup-cancel@example.test', 'HVAC repair', 'Already contacted'),
  'a second lead can enter the follow-up lifecycle'
 );
 select id as followup_lead_id from public.leads
