@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createClient } from '@/lib/supabase/server'
-import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { isInvalidSessionError, logAuthVerificationFailure } from '@/lib/supabase/auth-errors.mjs'
 import { getTenantWorkspaces } from '@/lib/workspace/tenant'
 import { isUuid } from '@/lib/crm/validation.mjs'
 
@@ -19,23 +19,34 @@ function json(status: number, body: Record<string, unknown>) {
 }
 
 async function ownerWorkspace(workspaceId: string) {
-  if (!isUuid(workspaceId)) return null
+  if (!isUuid(workspaceId)) return { response: json(400, { error: 'invalid_workspace' }) }
   const supabase = await createClient()
-  const { userId } = await requireVerifiedUser(supabase)
-  const { activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId)
-  if (!activeWorkspace || activeWorkspace.id !== workspaceId || activeWorkspace.role !== 'owner') return null
+  const { data, error } = await supabase.auth.getClaims()
+  if (error) {
+    if (isInvalidSessionError(error)) return { response: json(401, { error: 'unauthenticated' }) }
+    logAuthVerificationFailure(error, 'lead-source-api')
+    return { response: json(503, { error: 'authentication_unavailable' }) }
+  }
+  const claims = data?.claims as Record<string, unknown> | undefined
+  const userId = claims?.sub
+  if (typeof userId !== 'string' || !userId) return { response: json(401, { error: 'unauthenticated' }) }
+
+  let activeWorkspace
+  try {
+    ({ activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId))
+  } catch {
+    return { response: json(503, { error: 'workspace_lookup_unavailable' }) }
+  }
+  if (!activeWorkspace || activeWorkspace.id !== workspaceId || activeWorkspace.role !== 'owner') {
+    return { response: json(403, { error: 'workspace_owner_required' }) }
+  }
   return { supabase, userId, workspace: activeWorkspace }
 }
 
 export async function GET(request: Request) {
   const workspaceId = new URL(request.url).searchParams.get('workspaceId') || ''
-  let context
-  try {
-    context = await ownerWorkspace(workspaceId)
-  } catch {
-    return json(503, { error: 'workspace_lookup_unavailable' })
-  }
-  if (!context) return json(403, { error: 'workspace_owner_required' })
+  const context = await ownerWorkspace(workspaceId)
+  if ('response' in context) return context.response
 
   const { data, error } = await context.supabase.from('lead_sources')
     .select('id,name,source_type,status,created_at,updated_at')
