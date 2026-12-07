@@ -1,11 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-
-export type TenantWorkspace = {
-  id: string
-  name: string
-  slug: string
-  role: 'admin' | 'employee' | 'customer'
-}
+import { resolveTenantWorkspaces, type TenantWorkspace } from './tenant-access.mjs'
 
 /**
  * Resolve only workspaces exposed by the caller's own active membership rows.
@@ -32,32 +26,5 @@ export async function getTenantWorkspaces(
     throw new Error('TENANT_WORKSPACE_LOOKUP_UNAVAILABLE')
   }
 
-  const workspaces: TenantWorkspace[] = (data ?? []).flatMap((membership: any) => {
-    const workspace = Array.isArray(membership.workspace)
-      ? membership.workspace[0]
-      : membership.workspace
-    if (
-      membership.status !== 'active' ||
-      !workspace ||
-      workspace.status !== 'active' ||
-      typeof workspace.id !== 'string' ||
-      typeof workspace.name !== 'string' ||
-      typeof workspace.slug !== 'string' ||
-      !['admin', 'employee', 'customer'].includes(membership.role)
-    ) return []
-
-    return [{
-      id: workspace.id,
-      name: workspace.name,
-      slug: workspace.slug,
-      role: membership.role,
-    }]
-  })
-
-  const activeWorkspace =
-    workspaces.find((workspace) => workspace.id === requestedWorkspaceId) ??
-    workspaces[0] ??
-    null
-
-  return { workspaces, activeWorkspace }
+  return resolveTenantWorkspaces(data ?? [], requestedWorkspaceId)
 }
