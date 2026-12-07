@@ -5,7 +5,7 @@ export type TenantWorkspace = {
   id: string
   name: string
   slug: string
-  role: 'admin' | 'employee' | 'customer'
+  role: 'owner' | 'employee' | 'customer'
 }
 
 /**
