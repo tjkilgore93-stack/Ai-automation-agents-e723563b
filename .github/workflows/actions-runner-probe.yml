@@ -1,6 +1,8 @@
 name: Actions runner allocation probe
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 # Diagnostic only: no checkout, secrets, deployments, or write permissions.
