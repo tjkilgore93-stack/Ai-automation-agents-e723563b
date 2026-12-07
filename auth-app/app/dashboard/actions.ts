@@ -125,6 +125,7 @@ export async function createWorkspaceInvitation(formData: FormData) {
   })
   if (error) {
     console.error('[workspace] Invitation creation failed', { code: error.code })
+    if (error.code === '54000') redirect('/dashboard/team?error=invite-rate-limit')
     redirect('/dashboard/team?error=invite-create')
   }
 
