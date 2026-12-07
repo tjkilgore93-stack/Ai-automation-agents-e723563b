@@ -58,7 +58,7 @@ create table if not exists public.automation_jobs (
   unique (workspace_id, id),
   unique (workspace_id, idempotency_key),
   foreign key (workspace_id, lead_id) references public.leads(workspace_id, id) on delete cascade,
-  foreign key (workspace_id, workflow_id) references public.automation_workflows(workspace_id, id) on delete set null
+  foreign key (workspace_id, workflow_id) references public.automation_workflows(workspace_id, id) on delete set null (workflow_id)
 );
 
 create table if not exists public.automation_executions (
@@ -118,7 +118,7 @@ create table if not exists public.message_deliveries (
   unique (workspace_id, id),
   unique (workspace_id, idempotency_key),
   foreign key (workspace_id, lead_id) references public.leads(workspace_id, id) on delete cascade,
-  foreign key (workspace_id, job_id) references public.automation_jobs(workspace_id, id) on delete set null
+  foreign key (workspace_id, job_id) references public.automation_jobs(workspace_id, id) on delete set null (job_id)
 );
 
 create index if not exists automation_workflows_workspace_enabled_idx
@@ -183,12 +183,13 @@ create or replace function public.set_automation_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $$
+as $
 begin
   new.updated_at = clock_timestamp();
   return new;
 end;
-$$;
+$;
+revoke all on function public.set_automation_updated_at() from public, anon, authenticated;
 
 create trigger automation_workflows_set_updated_at before update on public.automation_workflows
 for each row execute function public.set_automation_updated_at();
@@ -341,6 +342,13 @@ begin
     raise exception 'INVALID_CLAIM_LIMIT' using errcode = '22023';
   end if;
 
+  update public.automation_jobs
+     set status = 'failed', lease_expires_at = null,
+         last_error = 'MAX_ATTEMPTS_EXCEEDED', completed_at = now()
+   where status = 'running'
+     and lease_expires_at < now()
+     and attempts >= max_attempts;
+
   return query
   with candidates as (
     select job.id
@@ -353,15 +361,25 @@ begin
      order by job.scheduled_at, job.created_at
      for update skip locked
      limit p_limit
+  ),
+  claimed as (
+    update public.automation_jobs as job
+       set status = 'running',
+           attempts = job.attempts + 1,
+           lease_expires_at = now() + interval '2 minutes',
+           last_error = null
+      from candidates
+     where job.id = candidates.id
+    returning job.*
+  ),
+  execution_rows as (
+    insert into public.automation_executions (workspace_id, job_id, attempt_number, status)
+    select workspace_id, id, attempts, 'started'
+      from claimed
+    on conflict (workspace_id, job_id, attempt_number) do nothing
+    returning id
   )
-  update public.automation_jobs as job
-     set status = 'running',
-         attempts = job.attempts + 1,
-         lease_expires_at = now() + interval '2 minutes',
-         last_error = null
-    from candidates
-   where job.id = candidates.id
-  returning job.*;
+  select claimed.* from claimed;
 end;
 $$;
 revoke all on function public.claim_automation_jobs(integer) from public, anon, authenticated;
@@ -411,7 +429,6 @@ set search_path = ''
 as $$
 declare
   v_attempt integer;
-  v_max_attempts integer;
 begin
   if p_retry_delay_seconds is null or p_retry_delay_seconds < 1 or p_retry_delay_seconds > 3600 then
     raise exception 'INVALID_RETRY_DELAY' using errcode = '22023';
@@ -423,7 +440,7 @@ begin
          lease_expires_at = null,
          last_error = left(coalesce(p_error_code, 'UNKNOWN_ERROR'), 120)
    where workspace_id = p_workspace_id and id = p_job_id and status = 'running'
-   returning attempts, max_attempts into v_attempt, v_max_attempts;
+   returning attempts into v_attempt;
 
   if not found then return false; end if;
 
