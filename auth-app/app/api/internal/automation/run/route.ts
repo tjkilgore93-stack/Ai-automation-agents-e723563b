@@ -38,7 +38,7 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
 
 async function processQualificationSummary(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
   const { data: lead, error: leadError } = await admin.from('leads')
-    .select('status,service_requested,message')
+    .select('status,first_name,last_name,service_requested,message')
     .eq('workspace_id', job.workspace_id)
     .eq('id', job.lead_id)
     .maybeSingle()
