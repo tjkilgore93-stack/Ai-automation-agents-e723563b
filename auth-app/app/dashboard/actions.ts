@@ -145,7 +145,7 @@ export async function createWorkspaceInvitation(formData: FormData) {
         from: fromEmail,
         to: [email],
         subject: 'You are invited to a Hyperfya workspace',
-        text: \`You have been invited to join a Hyperfya workspace as a \${role}. Accept your invitation within 7 days: \${acceptUrl.toString()}\n\nIf you were not expecting this invitation, you can ignore this email.\`,
+        text: `You have been invited to join a Hyperfya workspace as a ${role}. Accept your invitation within 7 days: ${acceptUrl.toString()}\n\nIf you were not expecting this invitation, you can ignore this email.`,
         html: `<p>You have been invited to join a Hyperfya workspace as a <strong>${role}</strong>.</p><p><a href="${acceptUrl.toString()}">Accept your invitation</a></p><p>This invitation expires in 7 days. If you were not expecting it, you can ignore this email.</p>`,
       }),
     })
