@@ -31,6 +31,8 @@ function callbackResponse(path: string) {
 }
 
 export async function GET(request: NextRequest) {
+  const rawNext = request.nextUrl.searchParams.get('next') || '/dashboard'
+  const nextPath = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\\\') ? rawNext : '/dashboard'
   const tokenHash = request.nextUrl.searchParams.get('token_hash')
   const rawType = request.nextUrl.searchParams.get('type')
   if (!tokenHash || !rawType || !allowedTypes.has(rawType as EmailOtpType)) {
@@ -40,5 +42,5 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient()
   const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: rawType as EmailOtpType })
   if (error) return callbackResponse('/login?error=confirmation')
-  return callbackResponse('/dashboard')
+  return callbackResponse(nextPath)
 }
