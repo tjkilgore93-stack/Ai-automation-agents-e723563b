@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(34);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -158,6 +158,16 @@ from public.automation_workflows as workflow
 where workflow.workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   and workflow.name='Immediate lead response draft';
 
+insert into public.message_deliveries (
+  workspace_id, lead_id, channel, purpose, recipient, subject, body, status, idempotency_key
+)
+values (
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid,
+  'email', 'service_response', 'automation-lead@example.test',
+  'Approved draft', 'A test draft awaiting approval.', 'pending_approval',
+  'delivery:' || :'automation_lead_id'
+);
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
@@ -189,6 +199,13 @@ select is(
     and lead_id=:'automation_lead_id'::uuid and granted=false),
  1,
  'consent revocation remains in the append-only consent ledger'
+);
+select is(
+ (select status from public.message_deliveries
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and idempotency_key='delivery:' || :'automation_lead_id'),
+ 'cancelled',
+ 'consent revocation cancels an already queued message draft'
 );
 reset role;
 
