@@ -43,6 +43,8 @@ alter table public.lead_intake_rate_limits enable row level security;
 revoke all on table public.lead_intake_rate_limits from public, anon, authenticated, service_role;
 grant select, insert, update on table public.lead_intake_rate_limits to service_role;
 
+drop function if exists public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean);
+
 create or replace function public.create_integrated_workspace_lead(
   p_source_key_hash text,
   p_idempotency_key text,
@@ -55,7 +57,8 @@ create or replace function public.create_integrated_workspace_lead(
   p_service_requested text,
   p_message text,
   p_service_consent boolean,
-  p_marketing_consent boolean default false
+  p_marketing_consent boolean default false,
+  p_ai_processing_consent boolean default false
 )
 returns uuid
 language plpgsql
@@ -176,9 +179,14 @@ begin
   )
   values (v_workspace_id, v_lead_id, v_channel, 'marketing', coalesce(p_marketing_consent, false), 'website');
 
+  insert into public.lead_consents (
+    workspace_id, lead_id, channel, purpose, granted, captured_from
+  )
+  values (v_workspace_id, v_lead_id, v_channel, 'ai_processing', coalesce(p_ai_processing_consent, false), 'website');
+
   return v_lead_id;
 end;
 $$;
 
-revoke all on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean) from public, anon, authenticated;
-grant execute on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean) to service_role;
+revoke all on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) from public, anon, authenticated;
+grant execute on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) to service_role;
