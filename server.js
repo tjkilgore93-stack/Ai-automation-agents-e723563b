@@ -42,7 +42,7 @@ function normalizeEmail(email) {
 }
 
 function isEmail(email) {
-  return typeof email === 'string' && email.length <= 254 && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)
+  return typeof email === 'string' && email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
 }
 
 function getPublicBaseUrl() {
