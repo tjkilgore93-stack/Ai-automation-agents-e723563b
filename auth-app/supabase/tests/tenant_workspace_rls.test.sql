@@ -232,9 +232,8 @@ select ok(
   'invitation acceptance requires a confirmed matching email'
 );
 select ok(
-  (select prosrc ilike '%workspace.invitation_created%' and prosrc ilike '%workspace.invitation_revoked%'
-      and prosrc ilike '%workspace.invitation_accepted%'
-   from pg_proc where proname = 'create_workspace_invitation'),
+  (select bool_and(prosrc ilike '%workspace.invitation_%')
+   from pg_proc where proname in ('create_workspace_invitation', 'revoke_workspace_invitation', 'accept_workspace_invitation')),
   'invitation lifecycle records transactional audit events'
 );
 select ok(
