@@ -8,7 +8,7 @@ const sql = (await readFile(migrationPath, 'utf8')).toLowerCase().replace(/\s+/g
 test('invitation records store only token hashes and restrict roles', () => {
   assert.match(sql, /create table if not exists public\.workspace_invitations/)
   assert.match(sql, /token_hash text not null unique/)
-  assert.match(sql, /token_hash ~ '\\^\[a-f0-9\]\{64\}\$'/)
+  assert.match(sql, /token_hash ~ '\^\[a-f0-9\]\{64\}\$'/)
   assert.match(sql, /role in \('employee', 'customer'\)/)
   assert.match(sql, /status in \('pending', 'accepted', 'revoked', 'expired'\)/)
   assert.match(sql, /where status = 'pending'/)
