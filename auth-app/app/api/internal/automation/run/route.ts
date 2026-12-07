@@ -76,6 +76,20 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) throw new Error('AI_PROVIDER_NOT_CONFIGURED')
   const model = process.env.HYPERFYA_AI_MODEL || 'gpt-6-luna'
+  const dailyLimit = Number(process.env.HYPERFYA_AI_DAILY_LIMIT || '50')
+  if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 1000) {
+    throw new Error('AI_DAILY_LIMIT_CONFIGURATION_INVALID')
+  }
+  const { data: usageSlot, error: usageError } = await admin.rpc('claim_lead_ai_usage_slot', {
+    p_workspace_id: job.workspace_id,
+    p_daily_limit: dailyLimit,
+  })
+  if (usageError) throw new Error('AI_DAILY_LIMIT_CHECK_FAILED')
+  if (usageSlot !== true) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_DAILY_LIMIT_REACHED', daily_limit: dailyLimit })
+    return 'skipped'
+  }
+
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
@@ -395,7 +409,7 @@ export async function POST(request: Request) {
   }
   const limit = body && typeof body === 'object' && !Array.isArray(body) && 'limit' in body
     ? Number((body as { limit: unknown }).limit)
-    : 2
+    : 10
   if (!Number.isInteger(limit) || limit < 1 || limit > 2) return json(400, { error: 'invalid_limit' })
 
   let admin: ReturnType<typeof createAdminClient>
