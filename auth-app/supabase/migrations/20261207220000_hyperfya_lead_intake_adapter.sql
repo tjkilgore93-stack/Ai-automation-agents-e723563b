@@ -14,6 +14,13 @@ alter table public.leads
   add constraint leads_workspace_intake_idempotency_key_unique
   unique (workspace_id, intake_idempotency_key);
 
+-- Keep the source-token hash server-only while allowing owner dashboard reads.
+revoke select on table public.lead_sources from authenticated;
+grant select (
+  id, workspace_id, name, source_type, status, created_by, created_at, updated_at,
+  public_intake_enabled, allowed_origins, rate_limit_per_minute
+) on table public.lead_sources to authenticated;
+
 create unique index if not exists lead_sources_source_key_hash_global_idx
   on public.lead_sources (source_key_hash)
   where source_key_hash is not null;
