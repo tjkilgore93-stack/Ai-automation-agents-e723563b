@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { renderMessageTemplate } from '@/lib/automation/message-template.mjs'
+import { constantTimeSecretMatch } from '@/lib/intake/security.mjs'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,12 +16,6 @@ function json(status: number, body: Record<string, unknown>) {
   })
 }
 
-function constantTimeSecretMatch(expected: string, supplied: string) {
-  const expectedBytes = Buffer.from(expected)
-  const suppliedBytes = Buffer.from(supplied)
-  if (expectedBytes.length === 0 || expectedBytes.length !== suppliedBytes.length) return false
-  return timingSafeEqual(expectedBytes, suppliedBytes)
-}
 
 function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
