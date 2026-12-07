@@ -145,7 +145,7 @@ jobs:
             cd auth-app
             export PGPASSWORD=postgres
             automation_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_automation_engine.test.sql)"
-            printf '%s\\n' "$automation_test_output"
+            printf '%s\n' "$automation_test_output"
             if grep -Eq '^not ok ' <<< "$automation_test_output"; then
               echo "Automation engine pgTAP reported one or more failed assertions."
               exit 1
@@ -160,7 +160,7 @@ jobs:
             cd auth-app
             export PGPASSWORD=postgres
             approval_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_message_approval.test.sql)"
-            printf '%s\\n' "$approval_test_output"
+            printf '%s\n' "$approval_test_output"
             if grep -Eq '^not ok ' <<< "$approval_test_output"; then
               echo "Message approval pgTAP reported one or more failed assertions."
               exit 1
@@ -175,7 +175,7 @@ jobs:
             cd auth-app
             export PGPASSWORD=postgres
             public_intake_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_public_intake_analytics.test.sql)"
-            printf '%s\\n' "$public_intake_output"
+            printf '%s\n' "$public_intake_output"
             if grep -Eq '^not ok ' <<< "$public_intake_output"; then
               echo "Public intake and analytics pgTAP reported one or more failed assertions."
               exit 1
