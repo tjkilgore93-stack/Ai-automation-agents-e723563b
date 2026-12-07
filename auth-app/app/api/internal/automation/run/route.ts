@@ -61,6 +61,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     .eq('channel', channel)
     .eq('purpose', 'ai_processing')
     .order('captured_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(1)
     .maybeSingle()
   if (consentError) throw new Error('AI_CONSENT_LOOKUP_FAILED')
