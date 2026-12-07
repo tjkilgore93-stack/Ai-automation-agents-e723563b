@@ -77,7 +77,7 @@ begin
      and consent.lead_id = p_lead_id
      and consent.channel = p_channel
      and consent.purpose = 'ai_processing'
-   order by consent.captured_at desc
+   order by consent.captured_at desc, consent.id desc
    limit 1;
 
   if coalesce(v_consent, false) is not true then
