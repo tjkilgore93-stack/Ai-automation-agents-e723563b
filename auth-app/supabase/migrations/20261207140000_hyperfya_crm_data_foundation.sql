@@ -2,7 +2,11 @@
 -- This migration is additive. It does not alter the public lead funnel or billing tables.
 -- All CRM records are workspace-bound and inaccessible to customer-role members.
 
-create or replace function public.is_active_workspace_operator(p_workspace_id uuid)
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.is_active_workspace_operator(p_workspace_id uuid)
 returns boolean
 language sql
 stable
@@ -22,8 +26,8 @@ as $$
   );
 $$;
 
-revoke all on function public.is_active_workspace_operator(uuid) from public, anon;
-grant execute on function public.is_active_workspace_operator(uuid) to authenticated;
+revoke all on function private.is_active_workspace_operator(uuid) from public, anon;
+grant execute on function private.is_active_workspace_operator(uuid) to authenticated;
 
 create table if not exists public.lead_sources (
   id uuid primary key default gen_random_uuid(),
@@ -154,40 +158,40 @@ grant select, insert on table public.lead_consents to service_role;
 
 create policy lead_sources_operator_access on public.lead_sources
   for all to authenticated
-  using ((select public.is_active_workspace_operator(workspace_id)))
-  with check ((select public.is_active_workspace_operator(workspace_id)));
+  using ((select private.is_active_workspace_operator(workspace_id)))
+  with check ((select private.is_active_workspace_operator(workspace_id)));
 
 create policy leads_operator_access on public.leads
   for all to authenticated
-  using ((select public.is_active_workspace_operator(workspace_id)))
-  with check ((select public.is_active_workspace_operator(workspace_id)));
+  using ((select private.is_active_workspace_operator(workspace_id)))
+  with check ((select private.is_active_workspace_operator(workspace_id)));
 
 create policy lead_events_operator_read on public.lead_events
   for select to authenticated
-  using ((select public.is_active_workspace_operator(workspace_id)));
+  using ((select private.is_active_workspace_operator(workspace_id)));
 create policy lead_events_operator_append on public.lead_events
   for insert to authenticated
   with check (
-    (select public.is_active_workspace_operator(workspace_id))
+    (select private.is_active_workspace_operator(workspace_id))
     and (actor_user_id is null or actor_user_id = (select auth.uid()))
   );
 
 create policy lead_notes_operator_read on public.lead_notes
   for select to authenticated
-  using ((select public.is_active_workspace_operator(workspace_id)));
+  using ((select private.is_active_workspace_operator(workspace_id)));
 create policy lead_notes_operator_append on public.lead_notes
   for insert to authenticated
   with check (
-    (select public.is_active_workspace_operator(workspace_id))
+    (select private.is_active_workspace_operator(workspace_id))
     and author_user_id = (select auth.uid())
   );
 
 create policy lead_consents_operator_read on public.lead_consents
   for select to authenticated
-  using ((select public.is_active_workspace_operator(workspace_id)));
+  using ((select private.is_active_workspace_operator(workspace_id)));
 create policy lead_consents_operator_append on public.lead_consents
   for insert to authenticated
-  with check ((select public.is_active_workspace_operator(workspace_id)));
+  with check ((select private.is_active_workspace_operator(workspace_id)));
 
 create or replace function public.set_crm_updated_at()
 returns trigger
