@@ -19,7 +19,6 @@ on:
       - 'scripts/**'
       - 'functions/**'
       - 'wrangler.jsonc'
-      - '.github/workflows/root-server-ci.yml'
   pull_request:
     paths:
       - 'server.js'
@@ -38,7 +37,6 @@ on:
       - 'scripts/**'
       - 'functions/**'
       - 'wrangler.jsonc'
-      - '.github/workflows/root-server-ci.yml'
 
 permissions:
   contents: read
