@@ -188,3 +188,39 @@ export async function revokeWorkspaceInvitation(formData: FormData) {
   }
   redirect('/dashboard/team?message=revoked')
 }
+
+
+export async function setWorkspaceMemberStatus(formData: FormData) {
+  const workspaceId = String(formData.get('workspace_id') || '')
+  const targetUserId = String(formData.get('target_user_id') || '')
+  const newStatus = String(formData.get('new_status') || '')
+  const requestId = String(formData.get('request_id') || '')
+  if (!validUuid(workspaceId) || !validUuid(targetUserId) || !validUuid(requestId)) redirect('/dashboard/team?error=invalid')
+  if (newStatus !== 'active' && newStatus !== 'suspended') redirect('/dashboard/team?error=invalid')
+
+  const supabase = await createClient()
+  const { userId } = await requireVerifiedUser(supabase)
+  const { data: owner, error: ownerError } = await supabase
+    .from('workspace_memberships')
+    .select('id')
+    .eq('workspace_id', workspaceId)
+    .eq('user_id', userId)
+    .eq('role', 'owner')
+    .eq('status', 'active')
+    .maybeSingle()
+  if (ownerError) throw new Error('WORKSPACE_OWNER_LOOKUP_UNAVAILABLE')
+  if (!owner) redirect('/dashboard/team?error=forbidden')
+
+  const { error } = await trustedAdmin().rpc('set_workspace_membership_status', {
+    p_workspace_id: workspaceId,
+    p_target_user_id: targetUserId,
+    p_new_status: newStatus,
+    p_actor_user_id: userId,
+    p_request_id: requestId,
+  })
+  if (error) {
+    console.error('[workspace] Membership status update failed', { code: error.code })
+    redirect('/dashboard/team?error=member-update')
+  }
+  redirect('/dashboard/team?message=member-updated')
+}
