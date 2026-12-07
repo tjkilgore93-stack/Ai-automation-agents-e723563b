@@ -49,25 +49,19 @@ jobs:
             npm --version
       - run:
           name: Generate a lockfile from pinned application dependencies
-          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-fund
       - store_artifacts:
           path: auth-app/package-lock.json
           destination: hyperfya-auth-package-lock.json
       - run:
           name: Install from generated lockfile
-          command: cd auth-app && npm ci --no-audit --no-fund
+          command: cd auth-app && npm ci --no-fund
       - run:
-          name: Runtime contract tests
-          command: cd auth-app && npm run test:runtime
+          name: Dependency vulnerability audit
+          command: cd auth-app && npm audit --audit-level=high
       - run:
-          name: Workspace authorization tests
-          command: cd auth-app && npm run test:workspace
-      - run:
-          name: Auth failure classification tests
-          command: cd auth-app && npm run test:auth
-      - run:
-          name: Tenant migration security tests
-          command: cd auth-app && npm run test:migrations
+          name: Complete auth application test suite
+          command: cd auth-app && npm run test:all
       - run:
           name: TypeScript validation
           command: cd auth-app && npm run typecheck
