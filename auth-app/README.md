@@ -153,3 +153,21 @@ The server verifies the Supabase session with `auth.getClaims()` and derives ide
 **Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate source-of-truth and metric RLS design is required before adding real metrics or employee comparisons.
 
 Run `npm run test:all`, `npm run typecheck`, and `npm run build` from `auth-app/`. The tenant pgTAP suite is separate and must run against an isolated Supabase-compatible PostgreSQL environment. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
+
+
+## Workspace invitations and owner controls
+
+The draft tenant foundation includes an owner-only team page at `/dashboard/team` for an active workspace owner. It lists the workspace membership roster, supports membership suspension/reactivation through the trusted RPC, creates employee/customer invitations, and allows pending invitations to be revoked.
+
+Invitation acceptance is available at `/invite/accept?token=...`. The server generates a 256-bit random token, stores only its SHA-256 hash, and emails the raw token link through Resend. Acceptance requires an authenticated account with a confirmed email address matching the invitation. The invited role is loaded from the database record; it is never accepted from the browser. Signup and email confirmation preserve the invitation return path.
+
+Required server-only configuration for sending invitations:
+
+- `SUPABASE_SERVICE_ROLE_KEY`: service-role key, never expose to browser code.
+- `RESEND_API_KEY`: Resend API key.
+- `RESEND_FROM_EMAIL`: sender identity from a domain verified with Resend.
+- `NEXT_PUBLIC_SITE_URL`: public base URL used to construct invitation links.
+
+The database enforces a maximum of 20 invitation creations per owner per workspace per rolling hour. Email delivery failure triggers a best-effort transactional revocation of the pending invitation; verify the resulting status before retrying. Idempotent retries intentionally do not send a newly generated token for an existing invitation, because the original raw token is not stored and cannot be reconstructed.
+
+The invitation migration, RPCs, and UI are still draft code until the migration is executed on disposable PostgreSQL and the full auth, email, concurrency, RLS, rate-limit, and cross-tenant acceptance suites pass. Do not configure production email credentials or apply the migration to production as part of preview validation.
