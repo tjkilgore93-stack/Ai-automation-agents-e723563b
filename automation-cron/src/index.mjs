@@ -15,14 +15,14 @@ export async function runAutomationWorker(env, fetchImpl = globalThis.fetch) {
     throw new Error('HYPERFYA_AUTOMATION_WORKER_URL must target the HTTPS internal automation route.');
   }
 
-  const limit = Number(env.HYPERFYA_AUTOMATION_BATCH_SIZE ?? 5);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 10) {
+  const limit = Number(env.HYPERFYA_AUTOMATION_BATCH_SIZE ?? 2);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2) {
     throw new Error('HYPERFYA_AUTOMATION_BATCH_SIZE must be an integer between 1 and 10.');
   }
 
   const response = await fetchImpl(url.toString(), {
     method: 'POST',
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(90_000),
     headers: {
       Authorization: `Bearer ${secret}`,
       'Content-Type': 'application/json',
