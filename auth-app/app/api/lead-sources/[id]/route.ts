@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const workspaceId = typeof input.workspaceId === 'string' ? input.workspaceId : ''
   if (!isUuid(workspaceId)) return json(400, { error: 'invalid_workspace' })
 
-  const updates: Record<string, unknown> = {}
+  const updates: { status?: 'active' | 'disabled'; public_intake_enabled?: boolean; allowed_origins?: string[]; rate_limit_per_minute?: number } = {}
   if (input.status !== undefined) {
     if (!['active', 'disabled'].includes(String(input.status))) return json(400, { error: 'invalid_status' })
     updates.status = input.status
@@ -38,7 +38,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.public_intake_enabled = input.publicIntakeEnabled
   }
   if (input.allowedOrigins !== undefined) {
-    const origins = normalizeOrigins(input.allowedOrigins)
+    const origins = normalizeAllowedOrigins(input.allowedOrigins)
     if (!origins) return json(400, { error: 'invalid_allowed_origins' })
     updates.allowed_origins = origins
   }
