@@ -94,3 +94,47 @@ drop trigger if exists workspace_memberships_set_updated_at on public.workspace_
 create trigger workspace_memberships_set_updated_at
   before update on public.workspace_memberships
   for each row execute function public.set_workspace_foundation_updated_at();
+
+
+-- Atomic trusted provisioning: the caller must be a server-side service-role
+-- client. The application action separately verifies the signed-in founder's
+-- current workspace_roles row before invoking this RPC.
+create or replace function public.provision_tenant_workspace(
+  p_name text,
+  p_slug text,
+  p_founder_user_id uuid
+)
+returns table (workspace_id uuid, workspace_name text, workspace_slug text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_workspace_id uuid;
+begin
+  if p_name is null or char_length(btrim(p_name)) not between 1 and 120 then
+    raise exception 'INVALID_WORKSPACE_NAME' using errcode = '22023';
+  end if;
+  if p_slug is null or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' then
+    raise exception 'INVALID_WORKSPACE_SLUG' using errcode = '22023';
+  end if;
+  if p_founder_user_id is null then
+    raise exception 'INVALID_FOUNDER' using errcode = '22023';
+  end if;
+
+  insert into public.workspaces (name, slug, created_by)
+  values (btrim(p_name), p_slug, p_founder_user_id)
+  returning id into v_workspace_id;
+
+  insert into public.workspace_memberships (workspace_id, user_id, role, status)
+  values (v_workspace_id, p_founder_user_id, 'admin', 'active');
+
+  return query
+    select w.id, w.name, w.slug
+    from public.workspaces as w
+    where w.id = v_workspace_id;
+end;
+$$;
+
+revoke all on function public.provision_tenant_workspace(text, text, uuid) from public, anon, authenticated;
+grant execute on function public.provision_tenant_workspace(text, text, uuid) to service_role;
