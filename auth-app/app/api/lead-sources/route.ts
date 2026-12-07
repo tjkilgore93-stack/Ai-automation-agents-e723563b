@@ -31,7 +31,7 @@ async function ownerWorkspace(workspaceId: string) {
   const userId = claims?.sub
   if (typeof userId !== 'string' || !userId) return { response: json(401, { error: 'unauthenticated' }) }
 
-  let activeWorkspace
+  let activeWorkspace: { id: string; role: string } | null = null
   try {
     ({ activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId))
   } catch {
@@ -76,13 +76,8 @@ export async function POST(request: Request) {
     return json(400, { error: 'invalid_source' })
   }
 
-  let context
-  try {
-    context = await ownerWorkspace(workspaceId)
-  } catch {
-    return json(503, { error: 'workspace_lookup_unavailable' })
-  }
-  if (!context) return json(403, { error: 'workspace_owner_required' })
+  const context = await ownerWorkspace(workspaceId)
+  if ('response' in context) return context.response
 
   const sourceKey = randomBytes(32).toString('base64url')
   const sourceKeyHash = createHash('sha256').update(sourceKey, 'utf8').digest('hex')
