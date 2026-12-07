@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 
 type LeadSource = {
   id: string
@@ -24,7 +25,7 @@ export default function LeadSourcesManager({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  async function createSource(event: React.FormEvent<HTMLFormElement>) {
+  async function createSource(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
     setError('')
