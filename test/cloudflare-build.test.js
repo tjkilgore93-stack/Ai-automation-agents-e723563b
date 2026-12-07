@@ -21,13 +21,36 @@ test("Pages Functions route and D1 migration cover the existing API and records"
     assert.ok(handler.includes(route), `missing route: ${route}`);
   }
   for (const table of ["leads", "orders", "subscriptions", "processed_webhook_events"]) {
-    assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+    assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\\\b`));
   }
   assert.match(handler, /safeEqual/);
   assert.match(handler, /stripe-signature/);
-  assert.match(handler, /5 \* 60 \* 1000/, "stale lead claims must be recoverable");
-  assert.match(handler, /delivery\.sent/, "failed course email delivery must remain retryable");
+  assert.match(handler, /5 \\* 60 \\* 1000/, "stale lead claims must be recoverable");
+  assert.match(handler, /delivery\\.sent/, "failed course email delivery must remain retryable");
   assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events/);
-  assert.match(handler, /request\.method === "POST"\) \{\s*const form = await request\.formData\(\)/,
+  assert.match(handler, /request\\.method === "POST"\\) \\{\\s*const form = await request\\.formData\\(\\)/,
     "unsubscribe must require an explicit POST confirmation");
+});
+
+test("Cloudflare configs keep local, preview, and production D1 targets explicit", async () => {
+  const production = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
+  const local = JSON.parse(await readFile("wrangler.local.jsonc", "utf8"));
+  const productionDb = production.d1_databases?.find((entry) => entry.binding === "HYPERFYA_DB");
+  const localDb = local.d1_databases?.find((entry) => entry.binding === "HYPERFYA_DB");
+  assert.ok(productionDb, "production Pages config must bind HYPERFYA_DB");
+  assert.ok(localDb, "local Pages config must bind HYPERFYA_DB");
+  assert.equal(productionDb.migrations_dir, "./migrations");
+  assert.equal(localDb.migrations_dir, "./migrations");
+  assert.match(productionDb.database_id, /^REPLACE_WITH_CLOUDFLARE_PRODUCTION_D1_DATABASE_ID$/);
+  assert.match(productionDb.preview_database_id, /^REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID$/);
+  assert.notEqual(productionDb.database_id, productionDb.preview_database_id);
+  assert.equal(localDb.database_id, "00000000-0000-0000-0000-000000000001");
+  assert.equal(localDb.preview_database_id, localDb.database_id);
+});
+
+test("local Pages scripts use a fixed Wrangler CLI version", async () => {
+  const pkg = JSON.parse(await readFile("package.json", "utf8"));
+  assert.match(pkg.scripts["dev:pages"], /wrangler@4\\.171\\.1/);
+  assert.match(pkg.scripts["db:migrate:local"], /wrangler@4\\.171\\.1/);
+  assert.equal(pkg.engines.node, ">=22");
 });
