@@ -77,3 +77,10 @@ test('invitation listing is owner-authorized and never returns token material', 
   assert.match(sql, /limit 100/)
   assert.doesNotMatch(sql.slice(sql.indexOf('create or replace function public.list_workspace_invitations')), /token_hash/)
 })
+
+
+test('invitation creation has a database-enforced per-owner rate limit', () => {
+  assert.match(sql, /recent_invitation\.invited_by = p_actor_user_id/)
+  assert.match(sql, /recent_invitation\.created_at > now\(\) - interval '1 hour'/)
+  assert.match(sql, /\) >= 20 then raise exception 'invitation_rate_limited'/)
+})
