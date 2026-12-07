@@ -23,11 +23,12 @@ export async function signup(formData: FormData) {
   const email = String(formData.get('email') || '').trim().toLowerCase()
   const password = String(formData.get('password') || '')
   const displayName = String(formData.get('display_name') || '').trim().slice(0, 120)
-  if (!email || password.length < 12) redirect('/signup?error=invalid')
+  const next = safeNextPath(formData.get('next'))
+  if (!email || password.length < 12) redirect('/signup?error=invalid&next=' + encodeURIComponent(next))
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
   if (!siteUrl) redirect('/signup?error=configuration')
   const supabase = await createClient()
-  const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: new URL('/auth/confirm', siteUrl).toString(), data: { display_name: displayName } } })
+  const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: new URL('/auth/confirm?next=' + encodeURIComponent(next), siteUrl).toString(), data: { display_name: displayName } } })
   if (error) redirect('/signup?error=signup')
   redirect('/signup?message=check-email')
 }
