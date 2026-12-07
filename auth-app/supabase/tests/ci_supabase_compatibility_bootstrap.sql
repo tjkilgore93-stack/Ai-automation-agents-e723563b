@@ -15,7 +15,9 @@ begin
     create role service_role nologin bypassrls;
   end if;
 end
-$$;
+$;
+
+alter role service_role bypassrls;
 
 create schema if not exists auth;
 create table if not exists auth.users (
