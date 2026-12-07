@@ -39,6 +39,9 @@ export async function POST(request: Request) {
   if (input.marketingConsent !== undefined && typeof input.marketingConsent !== 'boolean') {
     return json(400, { error: 'invalid_marketing_consent' })
   }
+  if (input.aiProcessingConsent !== undefined && typeof input.aiProcessingConsent !== 'boolean') {
+    return json(400, { error: 'invalid_ai_processing_consent' })
+  }
 
   const contact = normalizeLeadContact(input)
   if (!contact.ok) return json(400, { error: contact.error })
@@ -63,6 +66,7 @@ export async function POST(request: Request) {
     p_message: contact.data.message,
     p_service_consent: true,
     p_marketing_consent: input.marketingConsent === true,
+    p_ai_processing_consent: input.aiProcessingConsent === true,
   })
   if (error) {
     console.error('[intake] Integrated lead capture failed', { code: error.code })
