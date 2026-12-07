@@ -56,3 +56,15 @@ test('workspace provisioning is atomic and callable only by service role', () =>
   assert.ok(sql.includes('request_id uuid not null unique'))
   assert.ok(sql.includes('where request_id = p_request_id'))
 })
+
+test('membership status changes require an active owner and preserve the last owner', () => {
+  assert.ok(sql.includes('create or replace function public.set_workspace_membership_status'))
+  assert.ok(sql.includes('workspace.status = \'active\''))
+  assert.ok(sql.includes('actor_membership.role = \'owner\''))
+  assert.ok(sql.includes('for update'))
+  assert.ok(sql.includes('last_active_owner'))
+  assert.ok(sql.includes('workspace.member_suspended'))
+  assert.ok(sql.includes('workspace.member_reactivated'))
+  assert.ok(sql.includes('grant execute on function public.set_workspace_membership_status(uuid, uuid, text, uuid, uuid) to service_role'))
+  assert.ok(sql.includes('revoke all on function public.set_workspace_membership_status(uuid, uuid, text, uuid, uuid) from public, anon, authenticated'))
+})
