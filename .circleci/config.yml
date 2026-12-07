@@ -144,7 +144,7 @@ jobs:
           command: cd auth-app && npm run build
 
 workflows:
-  hyperfy-validation:
+  hyperfya-validation:
     jobs:
       - node-validation:
           matrix:
