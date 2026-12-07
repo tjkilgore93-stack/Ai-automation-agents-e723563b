@@ -223,3 +223,64 @@ create trigger leads_set_updated_at
 revoke update, delete, truncate on table public.lead_events from authenticated;
 revoke update, delete, truncate on table public.lead_notes from authenticated;
 revoke update, delete, truncate on table public.lead_consents from authenticated;
+
+-- Authenticated CRM lead creation is atomic with its initial timeline event.
+-- The caller cannot supply created_by, status, or priority.
+create or replace function public.create_workspace_lead(
+  p_workspace_id uuid,
+  p_source_id uuid,
+  p_first_name text,
+  p_last_name text,
+  p_email text,
+  p_phone text,
+  p_company text,
+  p_service_requested text,
+  p_message text
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_lead_id uuid;
+  v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
+  v_phone text := nullif(btrim(coalesce(p_phone, '')), '');
+begin
+  if (select auth.uid()) is null then
+    raise exception 'AUTHENTICATION_REQUIRED' using errcode = '42501';
+  end if;
+  if v_email is null and v_phone is null then
+    raise exception 'LEAD_CONTACT_REQUIRED' using errcode = '22023';
+  end if;
+
+  insert into public.leads (
+    workspace_id, source_id, first_name, last_name, email, phone,
+    company, service_requested, message, created_by
+  )
+  values (
+    p_workspace_id, p_source_id,
+    nullif(btrim(coalesce(p_first_name, '')), ''),
+    nullif(btrim(coalesce(p_last_name, '')), ''),
+    v_email, v_phone,
+    nullif(btrim(coalesce(p_company, '')), ''),
+    nullif(btrim(coalesce(p_service_requested, '')), ''),
+    nullif(btrim(coalesce(p_message, '')), ''),
+    (select auth.uid())
+  )
+  returning id into v_lead_id;
+
+  insert into public.lead_events (
+    workspace_id, lead_id, event_type, actor_user_id, details
+  )
+  values (
+    p_workspace_id, v_lead_id, 'lead.created', (select auth.uid()),
+    jsonb_build_object('source_id', p_source_id)
+  );
+
+  return v_lead_id;
+end;
+$$;
+
+revoke all on function public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text) from public, anon;
+grant execute on function public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text) to authenticated;
