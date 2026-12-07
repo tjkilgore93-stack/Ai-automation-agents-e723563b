@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(28);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select ok(
@@ -31,6 +31,11 @@ select ok(
  and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE')
  and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE'),
  'only server service role can create integrated public leads'
+);
+select ok(
+ not has_column_privilege('authenticated','public.lead_sources','source_key_hash','SELECT')
+ and has_column_privilege('authenticated','public.lead_sources','name','SELECT'),
+ 'workspace clients can read source settings but not source token hashes'
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""']
