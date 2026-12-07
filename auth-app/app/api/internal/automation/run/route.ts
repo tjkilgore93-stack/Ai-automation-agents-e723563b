@@ -40,6 +40,157 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
   if (error || data !== true) throw new Error('AUTOMATION_JOB_COMPLETION_FAILED')
 }
 
+async function processApprovedMessage(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
+  const deliveryId = job.payload?.delivery_id
+  if (typeof deliveryId !== 'string') {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_ID_MISSING' })
+    return 'skipped'
+  }
+
+  const { data: delivery, error: deliveryError } = await admin.from('message_deliveries')
+    .select('id,workspace_id,lead_id,channel,purpose,recipient,subject,body,status')
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', deliveryId)
+    .maybeSingle()
+  if (deliveryError) throw new Error('MESSAGE_DELIVERY_LOOKUP_FAILED')
+  if (!delivery || ['sent', 'cancelled', 'failed'].includes(delivery.status)) {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_NOT_SENDABLE' })
+    return 'skipped'
+  }
+  if (!['approved', 'sending'].includes(delivery.status)) {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_NOT_APPROVED' })
+    return 'skipped'
+  }
+
+  const { data: consent, error: consentError } = await admin.from('lead_consents')
+    .select('granted')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', delivery.lead_id)
+    .eq('channel', delivery.channel)
+    .eq('purpose', delivery.purpose)
+    .order('captured_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (consentError) throw new Error('CONSENT_LOOKUP_FAILED')
+  if (!consent?.granted) {
+    const { error: cancelError } = await admin.from('message_deliveries')
+      .update({ status: 'cancelled', failure_reason: 'CONSENT_NOT_GRANTED' })
+      .eq('workspace_id', job.workspace_id)
+      .eq('id', delivery.id)
+    if (cancelError) throw new Error('MESSAGE_CANCELLATION_FAILED')
+    await complete(admin, job, { status: 'skipped', reason: 'CONSENT_NOT_GRANTED' })
+    return 'skipped'
+  }
+
+  if (delivery.channel !== 'email') {
+    const { error: channelError } = await admin.from('message_deliveries')
+      .update({ status: 'failed', failure_reason: 'UNSUPPORTED_CHANNEL' })
+      .eq('workspace_id', job.workspace_id)
+      .eq('id', delivery.id)
+    if (channelError) throw new Error('MESSAGE_FAILURE_STATE_FAILED')
+    await complete(admin, job, { status: 'failed', reason: 'UNSUPPORTED_CHANNEL' })
+    return 'failed'
+  }
+
+  const resendKey = process.env.RESEND_API_KEY
+  const fromEmail = process.env.RESEND_FROM_EMAIL
+  if (!resendKey || !fromEmail) throw new Error('RESEND_CONFIGURATION_MISSING')
+
+  const { data: sendingRow, error: sendingError } = await admin.from('message_deliveries')
+    .update({ status: 'sending', failure_reason: null })
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', delivery.id)
+    .in('status', ['approved', 'sending'])
+    .select('id')
+    .maybeSingle()
+  if (sendingError) throw new Error('MESSAGE_SENDING_STATE_FAILED')
+  if (!sendingRow) {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_STATE_CHANGED' })
+    return 'skipped'
+  }
+
+  const { data: finalConsent, error: finalConsentError } = await admin.from('lead_consents')
+    .select('granted')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', delivery.lead_id)
+    .eq('channel', delivery.channel)
+    .eq('purpose', delivery.purpose)
+    .order('captured_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (finalConsentError) throw new Error('FINAL_CONSENT_LOOKUP_FAILED')
+  if (!finalConsent?.granted) {
+    const { error: cancelError } = await admin.from('message_deliveries')
+      .update({ status: 'cancelled', failure_reason: 'CONSENT_NOT_GRANTED' })
+      .eq('workspace_id', job.workspace_id)
+      .eq('id', delivery.id)
+      .eq('status', 'sending')
+    if (cancelError) throw new Error('MESSAGE_CANCELLATION_FAILED')
+    await complete(admin, job, { status: 'skipped', reason: 'CONSENT_NOT_GRANTED' })
+    return 'skipped'
+  }
+
+  const { data: finalDeliveryState, error: finalDeliveryError } = await admin.from('message_deliveries')
+    .select('status')
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', delivery.id)
+    .maybeSingle()
+  if (finalDeliveryError) throw new Error('FINAL_DELIVERY_STATE_LOOKUP_FAILED')
+  if (finalDeliveryState?.status !== 'sending') {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_CANCELLED_BEFORE_SEND' })
+    return 'skipped'
+  }
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      Authorization: `Bearer ${resendKey}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': `hyperfya-delivery:${delivery.id}`,
+    },
+    body: JSON.stringify({
+      from: fromEmail,
+      to: [delivery.recipient],
+      subject: delivery.subject || 'We received your request',
+      text: delivery.body,
+    }),
+  })
+
+  if (!response.ok) {
+    if (response.status === 409 || response.status === 429 || response.status >= 500) {
+      throw new Error('RESEND_RETRYABLE_FAILURE')
+    }
+    const { error: rejectedError } = await admin.from('message_deliveries')
+      .update({ status: 'failed', failure_reason: 'RESEND_REJECTED_' + response.status })
+      .eq('workspace_id', job.workspace_id)
+      .eq('id', delivery.id)
+    if (rejectedError) throw new Error('MESSAGE_FAILURE_STATE_FAILED')
+    await complete(admin, job, { status: 'failed', reason: 'RESEND_REJECTED', provider_status: response.status })
+    return 'failed'
+  }
+
+  const providerResult = await response.json() as { id?: unknown }
+  if (typeof providerResult.id !== 'string' || !providerResult.id) {
+    throw new Error('RESEND_RESPONSE_INVALID')
+  }
+
+  const { error: sentError } = await admin.from('message_deliveries')
+    .update({
+      status: 'sent',
+      provider: 'resend',
+      provider_message_id: providerResult.id,
+      sent_at: new Date().toISOString(),
+      failure_reason: null,
+    })
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', delivery.id)
+  if (sentError) throw new Error('MESSAGE_SENT_STATE_FAILED')
+
+  await complete(admin, job, { status: 'sent', provider: 'resend', provider_message_id: providerResult.id })
+  return 'sent'
+}
+
 async function processResponseDraft(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
   const { data: lead, error: leadError } = await admin.from('leads')
     .select('id,workspace_id,first_name,email,service_requested')
@@ -172,17 +323,24 @@ export async function POST(request: Request) {
     return json(503, { error: 'automation_queue_unavailable' })
   }
 
-  const result = { claimed: jobs?.length || 0, drafted: 0, skipped: 0, failed: 0 }
+  const result = { claimed: jobs?.length || 0, drafted: 0, sent: 0, skipped: 0, failed: 0 }
   for (const job of jobs || []) {
     try {
-      if (job.job_type !== 'response_draft') {
-        await complete(admin, job, { status: 'skipped', reason: 'UNSUPPORTED_JOB_TYPE' })
-        result.skipped += 1
+      if (job.job_type === 'response_draft') {
+        const outcome = await processResponseDraft(admin, job)
+        if (outcome === 'pending_approval') result.drafted += 1
+        else result.skipped += 1
         continue
       }
-      const outcome = await processResponseDraft(admin, job)
-      if (outcome === 'pending_approval') result.drafted += 1
-      else result.skipped += 1
+      if (job.job_type === 'send_approved_message') {
+        const outcome = await processApprovedMessage(admin, job)
+        if (outcome === 'sent') result.sent += 1
+        else if (outcome === 'failed') result.failed += 1
+        else result.skipped += 1
+        continue
+      }
+      await complete(admin, job, { status: 'skipped', reason: 'UNSUPPORTED_JOB_TYPE' })
+      result.skipped += 1
     } catch {
       const retryDelay = Math.min(3600, 30 * (2 ** Math.max(0, Number(job.attempts || 1) - 1)))
       const { error: failError } = await admin.rpc('fail_automation_job', {

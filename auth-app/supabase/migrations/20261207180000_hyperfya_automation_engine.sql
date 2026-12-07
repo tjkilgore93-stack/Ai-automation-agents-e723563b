@@ -183,12 +183,12 @@ create or replace function public.set_automation_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   new.updated_at = clock_timestamp();
   return new;
 end;
-$;
+$$;
 revoke all on function public.set_automation_updated_at() from public, anon, authenticated;
 
 create trigger automation_workflows_set_updated_at before update on public.automation_workflows
@@ -305,6 +305,17 @@ begin
        and execution.job_id = cancelled_jobs.id
        and execution.attempt_number = cancelled_jobs.attempts
        and execution.status = 'started';
+
+    update public.message_deliveries as delivery
+       set status = 'cancelled', failure_reason = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+      from public.automation_jobs as job
+     where job.workspace_id = new.workspace_id
+       and job.lead_id = new.id
+       and job.job_type = 'send_approved_message'
+       and job.status = 'cancelled'
+       and delivery.workspace_id = job.workspace_id
+       and delivery.id = nullif(job.payload->>'delivery_id', '')::uuid
+       and delivery.status in ('approved', 'sending');
   end if;
   return new;
 end;
