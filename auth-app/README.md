@@ -151,4 +151,4 @@ The server verifies the Supabase session with `auth.getClaims()` and derives ide
 
 **Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate source-of-truth and metric RLS design is required before adding real metrics or employee comparisons.
 
-Run `npm run test:workspace`, `npm run test:auth`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI includes both authorization and auth-failure tests. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
+Run `npm run test:all`, `npm run typecheck`, and `npm run build` from `auth-app/`. The tenant pgTAP suite is separate and must run against an isolated Supabase-compatible PostgreSQL environment. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
