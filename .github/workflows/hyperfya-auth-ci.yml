@@ -37,6 +37,10 @@ jobs:
         run: npm run test:workspace
       - name: Auth failure classification tests
         run: npm run test:auth
+      - name: Migration contract tests
+        run: npm run test:migrations && npm run test:invitations
+      - name: Tenant authorization and bootstrap tests
+        run: npm run test:tenant && npm run test:slug && npm run test:bootstrap
       - name: Type-check
         run: npm run typecheck
       - name: Build
