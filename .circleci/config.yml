@@ -164,8 +164,8 @@ jobs:
               echo "Message approval pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..15' <<< "$approval_test_output"; then
-              echo "Message approval pgTAP did not report the expected 15-test plan."
+            if ! grep -Fxq '1..16' <<< "$approval_test_output"; then
+              echo "Message approval pgTAP did not report the expected 16-test plan."
               exit 1
             fi
       - run:
