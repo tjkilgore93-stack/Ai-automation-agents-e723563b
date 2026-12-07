@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(34);
 
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
 values
@@ -133,6 +133,13 @@ select ok(
  exists(select 1 from pg_constraint where conrelid='public.lead_consents'::regclass
   and contype='c' and pg_get_constraintdef(oid) ilike '%channel%email%sms%phone%'),
  'communication channels are constrained to supported values'
+);
+select ok(
+ exists(select 1 from pg_constraint where conrelid='public.leads'::regclass
+  and contype='c' and pg_get_constraintdef(oid) ilike '%char_length(btrim(email))%')
+ and exists(select 1 from pg_constraint where conrelid='public.leads'::regclass
+  and contype='c' and pg_get_constraintdef(oid) ilike '%char_length(btrim(phone))%'),
+ 'lead contact fields enforce bounded valid email or phone data'
 );
 
 set local role authenticated;
