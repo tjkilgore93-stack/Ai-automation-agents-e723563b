@@ -19,7 +19,7 @@ The website server sends:
 - `Authorization: Bearer <shared-ingest-secret>`
 - `Origin: https://the-exact-website-origin.example`
 - `Idempotency-Key: <stable-per-lead-request-key>`
-- JSON body containing `sourceToken`, `firstName`, `lastName`, `email`, `phone`, `company`, `serviceRequested`, `message`, `consent`, and optional `marketingConsent`.
+- JSON body containing `sourceToken`, `firstName`, `lastName`, `email`, `phone`, `company`, `serviceRequested`, `message`, `consent`, and optional `marketingConsent` and `aiProcessingConsent`.
 
 Example (use environment variables; never literal secrets):
 
@@ -37,11 +37,12 @@ curl --fail-with-body --request POST "$HYPERFYA_CRM_INTAKE_URL" \
     "serviceRequested": "HVAC repair",
     "message": "No heat",
     "consent": true,
-    "marketingConsent": false
+    "marketingConsent": false,
+    "aiProcessingConsent": false
   }'
 ```
 
-The source must be active, intake-enabled, and allow the exact Origin. A service-response consent value of `true` is mandatory. Marketing consent is separate and defaults to false. The database resolves the workspace from the hashed source token; the caller cannot submit a workspace ID.
+The source must be active, intake-enabled, and allow the exact Origin. A service-response consent value of `true` is mandatory. Marketing consent and AI-processing consent are separate and default to false. AI qualification is only queued when `aiProcessingConsent: true` is explicitly supplied; the lead's email and phone are not sent to the model. The database resolves the workspace from the hashed source token; the caller cannot submit a workspace ID.
 
 ## Responses
 
@@ -61,3 +62,9 @@ The source must be active, intake-enabled, and allow the exact Origin. A service
 5. Reconcile by the stable idempotency key before considering any removal of the existing JSON persistence.
 
 No public form is changed and no customer data is migrated by this adapter PR. No production secret, source token, cron job, or deployment is created here.
+
+## Optional AI qualification
+
+AI qualification is a separate purpose and is **off by default**. A website submission must explicitly send `aiProcessingConsent: true` before the qualification workflow can be queued. The lead's name, email, and phone fields are not included in the model request; email and phone patterns in the free-text message are redacted before processing. The request uses the OpenAI Responses API with `store: false`.
+
+The owner must also enable the **AI lead qualification** workflow and configure the server-side `OPENAI_API_KEY`. `HYPERFYA_AI_MODEL` is optional and defaults to `gpt-6-luna`. Assessments are stored separately from contact data and are visible only to workspace operators. AI output is a suggestion for human review; it never sends a customer message or changes a lead stage. A safety-escalation flag requires qualified human review.
