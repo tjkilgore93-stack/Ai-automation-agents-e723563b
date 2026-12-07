@@ -25,7 +25,7 @@ Open http://localhost:3000. Routes: `/login`, `/signup`, and authenticated `/das
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: project publishable key (required)
 - `NEXT_PUBLIC_SITE_URL`: exact public base URL, with no trailing slash; use `https://hyperfya.com` only after the auth app is deployed at the root domain. Keep `http://localhost:3000` for local development.
 
-Never add a Supabase service-role/secret key to this app or any `NEXT_PUBLIC_*` variable.
+Never place a Supabase service-role/secret key in browser code or any `NEXT_PUBLIC_*` variable. `SUPABASE_SERVICE_ROLE_KEY`, if configured, is server-only.
 
 ## Production deployment (Cloudflare Workers)
 
@@ -115,6 +115,21 @@ The `profiles` table and row-level-security policies have been applied to projec
 
 The repository editing connection cannot itself configure DNS, create a Vercel project, set Supabase dashboard Auth URL settings, or verify live email delivery; those external steps require access to the respective dashboards.
 
+
+## Tenant workspace foundation (draft implementation)
+
+The tenant workspace foundation is being developed in draft PR #53 and is not applied to any Supabase project.
+
+- A workspace has a unique normalized slug and active/suspended status.
+- Membership roles are `owner`, `employee`, and `customer`; only active memberships in active workspaces authorize workspace visibility.
+- Authenticated users receive read-only SELECT grants. RLS limits workspace rows to active members and membership rows to the signed-in user.
+- The dashboard resolves the current user's memberships server-side. A workspace query parameter selects from that authorized list; it does not grant access.
+- Workspace creation is exposed only to a signed-in user whose current database-backed global role is active `founder`.
+- The action calls a server-only service-role client. The database RPC independently checks the caller's supplied user ID against an active founder row in `workspace_roles`, then creates the workspace and initial `owner` membership in one transaction.
+- The RPC is executable only by `service_role`. The service-role key must be configured as a server secret and must never be exposed to the browser.
+- No employee invitation, member suspension/removal, or customer onboarding endpoint is included yet. Those require separate transactional authorization and audit design.
+
+Before enabling this feature, apply the reviewed migrations only to a disposable Supabase environment, run the pgTAP suite, and verify founder/non-founder provisioning behavior. Production migration and deployment remain separate approval gates.
 
 ## Workspace analytics access (implementation status)
 
