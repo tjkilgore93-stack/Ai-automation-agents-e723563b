@@ -43,6 +43,8 @@ jobs:
         run: npm run test:migrations && npm run test:invitations
       - name: Tenant authorization and bootstrap tests
         run: npm run test:tenant && npm run test:slug && npm run test:bootstrap
+      - name: CRM request validation tests
+        run: npm run test:crm-validation
       - name: Start disposable Supabase-compatible PostgreSQL
         run: |
           docker run --detach --name hyperfya-pgtap \
