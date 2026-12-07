@@ -143,9 +143,26 @@ begin
     (new.id, 'AI lead qualification', 'lead.created', 'qualification_summary', false,
       jsonb_build_object('model', 'gpt-6-luna', 'prompt_version', 'hvac-v1'))
   on conflict (workspace_id, name) do nothing;
+
+  insert into public.message_templates (workspace_id, name, channel, purpose, subject, body, status, requires_approval)
+  values
+    (
+      new.id, 'Default lead response', 'email', 'service_response',
+      'We received your request',
+      'Hi {{first_name}}, thank you for contacting {{business_name}}. We received your inquiry about {{service_requested}}. A member of our team will review it and follow up shortly.',
+      'draft', true
+    ),
+    (
+      new.id, 'Default follow-up', 'email', 'service_response',
+      'Following up on your request',
+      'Hi {{first_name}}, we are following up on your {{service_requested}} inquiry with {{business_name}}. Reply to this email if you would like us to arrange the next step.',
+      'draft', true
+    )
+  on conflict (workspace_id, name, channel, purpose) do nothing;
+
   return new;
 end;
-$$;
+$;
 revoke all on function private.seed_workspace_automation_defaults() from public, anon, authenticated;
 
 insert into public.automation_workflows (workspace_id, name, trigger_event, job_type, enabled, config)
