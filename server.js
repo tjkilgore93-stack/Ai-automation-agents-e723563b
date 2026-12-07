@@ -482,7 +482,8 @@ async function handleWebhook(request, response) {
     throw new HttpError(400, 'Invalid Stripe event payload.')
   }
   const object = event.data.object
-  if (event.type === 'checkout.session.completed' && object.mode === 'payment' && !courseAccessSecretReady()) {
+  if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded')
+    && object.mode === 'payment' && !courseAccessSecretReady()) {
     throw new HttpError(503, 'Course access is not configured.')
   }
 
