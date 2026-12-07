@@ -208,17 +208,27 @@ set search_path = ''
 as $$
 begin
   insert into public.automation_workflows (workspace_id, name, trigger_event, job_type, enabled, config)
-  values (new.id, 'Immediate lead response draft', 'lead.created', 'response_draft', false,
-    jsonb_build_object('requires_approval', true, 'delay_seconds', 0))
+  values
+    (new.id, 'Immediate lead response draft', 'lead.created', 'response_draft', false,
+      jsonb_build_object('requires_approval', true, 'delay_seconds', 0, 'template_name', 'Default lead response')),
+    (new.id, '24-hour follow-up draft', 'lead.created', 'followup_draft', false,
+      jsonb_build_object('requires_approval', true, 'delay_seconds', 86400, 'template_name', 'Default follow-up'))
   on conflict (workspace_id, name) do nothing;
 
   insert into public.message_templates (workspace_id, name, channel, purpose, subject, body, status, requires_approval)
-  values (
-    new.id, 'Default lead response', 'email', 'service_response',
-    'We received your request',
-    'Hi {{first_name}}, thank you for contacting {{business_name}}. We received your inquiry about {{service_requested}}. A member of our team will review it and follow up shortly.',
-    'draft', true
-  )
+  values
+    (
+      new.id, 'Default lead response', 'email', 'service_response',
+      'We received your request',
+      'Hi {{first_name}}, thank you for contacting {{business_name}}. We received your inquiry about {{service_requested}}. A member of our team will review it and follow up shortly.',
+      'draft', true
+    ),
+    (
+      new.id, 'Default follow-up', 'email', 'service_response',
+      'Following up on your request',
+      'Hi {{first_name}}, we are following up on your {{service_requested}} inquiry with {{business_name}}. Reply to this email if you would like us to arrange the next step.',
+      'draft', true
+    )
   on conflict (workspace_id, name, channel, purpose) do nothing;
   return new;
 end;
@@ -230,18 +240,22 @@ after insert on public.workspaces
 for each row execute function private.seed_workspace_automation_defaults();
 
 insert into public.automation_workflows (workspace_id, name, trigger_event, job_type, enabled, config)
-select workspace.id, 'Immediate lead response draft', 'lead.created', 'response_draft', false,
-  jsonb_build_object('requires_approval', true, 'delay_seconds', 0)
+select workspace.id, workflow.name, 'lead.created', workflow.job_type, false, workflow.config
 from public.workspaces as workspace
+cross join (values
+  ('Immediate lead response draft', 'response_draft', jsonb_build_object('requires_approval', true, 'delay_seconds', 0, 'template_name', 'Default lead response')),
+  ('24-hour follow-up draft', 'followup_draft', jsonb_build_object('requires_approval', true, 'delay_seconds', 86400, 'template_name', 'Default follow-up'))
+) as workflow(name, job_type, config)
 where workspace.status = 'active'
 on conflict (workspace_id, name) do nothing;
 
 insert into public.message_templates (workspace_id, name, channel, purpose, subject, body, status, requires_approval)
-select workspace.id, 'Default lead response', 'email', 'service_response',
-  'We received your request',
-  'Hi {{first_name}}, thank you for contacting {{business_name}}. We received your inquiry about {{service_requested}}. A member of our team will review it and follow up shortly.',
-  'draft', true
+select workspace.id, template.name, 'email', 'service_response', template.subject, template.body, 'draft', true
 from public.workspaces as workspace
+cross join (values
+  ('Default lead response', 'We received your request', 'Hi {{first_name}}, thank you for contacting {{business_name}}. We received your inquiry about {{service_requested}}. A member of our team will review it and follow up shortly.'),
+  ('Default follow-up', 'Following up on your request', 'Hi {{first_name}}, we are following up on your {{service_requested}} inquiry with {{business_name}}. Reply to this email if you would like us to arrange the next step.')
+) as template(name, subject, body)
 where workspace.status = 'active'
 on conflict (workspace_id, name, channel, purpose) do nothing;
 
@@ -253,6 +267,7 @@ set search_path = ''
 as $$
 declare
   workflow_row record;
+  v_delay_seconds integer;
 begin
   for workflow_row in
     select workflow.id, workflow.job_type, workflow.config
@@ -261,13 +276,256 @@ begin
        and workflow.enabled = true
        and workflow.trigger_event = 'lead.created'
   loop
+    v_delay_seconds := case
+      when coalesce(workflow_row.config->>'delay_seconds', '') ~ '^[0-9]{1,7}
+$$;
+revoke all on function private.enqueue_lead_automation_jobs() from public, anon, authenticated;
+
+create trigger leads_enqueue_automation_jobs
+after insert on public.leads
+for each row execute function private.enqueue_lead_automation_jobs();
+
+create or replace function private.cancel_followups_on_lead_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.status in ('booked', 'won', 'lost', 'disqualified') and new.status is distinct from old.status then
+    with cancelled_jobs as (
+      update public.automation_jobs
+         set status = 'cancelled', lease_expires_at = null, completed_at = now(),
+             last_error = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+       where workspace_id = new.workspace_id
+         and lead_id = new.id
+         and job_type in ('followup_draft', 'send_approved_message')
+         and status in ('pending', 'running')
+      returning workspace_id, id, attempts
+    )
+    update public.automation_executions as execution
+       set status = 'cancelled', finished_at = now(), error_code = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+      from cancelled_jobs
+     where execution.workspace_id = cancelled_jobs.workspace_id
+       and execution.job_id = cancelled_jobs.id
+       and execution.attempt_number = cancelled_jobs.attempts
+       and execution.status = 'started';
+
+    update public.message_deliveries as delivery
+       set status = 'cancelled', failure_reason = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+      from public.automation_jobs as job
+     where job.workspace_id = new.workspace_id
+       and job.lead_id = new.id
+       and job.job_type = 'send_approved_message'
+       and job.status = 'cancelled'
+       and delivery.workspace_id = job.workspace_id
+       and delivery.id = nullif(job.payload->>'delivery_id', '')::uuid
+       and delivery.status in ('approved', 'sending');
+  end if;
+  return new;
+end;
+$;
+revoke all on function private.cancel_followups_on_lead_status() from public, anon, authenticated;
+
+create trigger leads_cancel_followups_on_status
+after update of status on public.leads
+for each row execute function private.cancel_followups_on_lead_status();
+
+create or replace function private.cancel_jobs_on_consent_revocation()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.granted = false then
+    with cancelled_jobs as (
+      update public.automation_jobs
+         set status = 'cancelled', lease_expires_at = null, completed_at = now(),
+             last_error = 'CONSENT_REVOKED'
+       where workspace_id = new.workspace_id
+         and lead_id = new.lead_id
+         and payload->>'channel' = new.channel
+         and payload->>'purpose' = new.purpose
+         and status in ('pending', 'running')
+      returning workspace_id, id, attempts
+    )
+    update public.automation_executions as execution
+       set status = 'cancelled', finished_at = now(), error_code = 'CONSENT_REVOKED'
+      from cancelled_jobs
+     where execution.workspace_id = cancelled_jobs.workspace_id
+       and execution.job_id = cancelled_jobs.id
+       and execution.attempt_number = cancelled_jobs.attempts
+       and execution.status = 'started';
+
+    update public.message_deliveries
+       set status = 'cancelled', failure_reason = 'CONSENT_REVOKED'
+     where workspace_id = new.workspace_id
+       and lead_id = new.lead_id
+       and channel = new.channel
+       and purpose = new.purpose
+       and status in ('pending_approval', 'approved', 'sending');
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.cancel_jobs_on_consent_revocation() from public, anon, authenticated;
+
+create trigger lead_consents_cancel_jobs
+after insert on public.lead_consents
+for each row execute function private.cancel_jobs_on_consent_revocation();
+
+create or replace function public.claim_automation_jobs(p_limit integer default 10)
+returns setof public.automation_jobs
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 25 then
+    raise exception 'INVALID_CLAIM_LIMIT' using errcode = '22023';
+  end if;
+
+  with expired_jobs as (
+    update public.automation_jobs
+       set status = 'failed', lease_expires_at = null,
+           last_error = 'MAX_ATTEMPTS_EXCEEDED', completed_at = now()
+     where status = 'running'
+       and lease_expires_at < now()
+       and attempts >= max_attempts
+    returning workspace_id, id, attempts
+  )
+  update public.automation_executions as execution
+     set status = 'failed', finished_at = now(), error_code = 'MAX_ATTEMPTS_EXCEEDED'
+    from expired_jobs
+   where execution.workspace_id = expired_jobs.workspace_id
+     and execution.job_id = expired_jobs.id
+     and execution.attempt_number = expired_jobs.attempts
+     and execution.status = 'started';
+
+  return query
+  with candidates as (
+    select job.id
+      from public.automation_jobs as job
+     where (
+       (job.status = 'pending' and job.scheduled_at <= now())
+       or (job.status = 'running' and job.lease_expires_at < now())
+     )
+       and job.attempts < job.max_attempts
+     order by job.scheduled_at, job.created_at
+     for update skip locked
+     limit p_limit
+  ),
+  claimed as (
+    update public.automation_jobs as job
+       set status = 'running',
+           attempts = job.attempts + 1,
+           lease_expires_at = now() + interval '2 minutes',
+           last_error = null
+      from candidates
+     where job.id = candidates.id
+    returning job.*
+  ),
+  execution_rows as (
+    insert into public.automation_executions (workspace_id, job_id, attempt_number, status)
+    select workspace_id, id, attempts, 'started'
+      from claimed
+    on conflict (workspace_id, job_id, attempt_number) do nothing
+    returning id
+  )
+  select claimed.* from claimed;
+end;
+$$;
+revoke all on function public.claim_automation_jobs(integer) from public, anon, authenticated;
+grant execute on function public.claim_automation_jobs(integer) to service_role;
+
+create or replace function public.complete_automation_job(
+  p_workspace_id uuid,
+  p_job_id uuid,
+  p_result jsonb default '{}'::jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_attempt integer;
+begin
+  update public.automation_jobs
+     set status = 'completed', lease_expires_at = null, completed_at = now(),
+         payload = payload || jsonb_build_object('result', coalesce(p_result, '{}'::jsonb))
+   where workspace_id = p_workspace_id and id = p_job_id and status = 'running'
+   returning attempts into v_attempt;
+
+  if not found then return false; end if;
+
+  update public.automation_executions
+     set status = 'succeeded', finished_at = now(), result = coalesce(p_result, '{}'::jsonb)
+   where workspace_id = p_workspace_id and job_id = p_job_id and attempt_number = v_attempt;
+
+  return true;
+end;
+$$;
+revoke all on function public.complete_automation_job(uuid,uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.complete_automation_job(uuid,uuid,jsonb) to service_role;
+
+create or replace function public.fail_automation_job(
+  p_workspace_id uuid,
+  p_job_id uuid,
+  p_error_code text,
+  p_retry_delay_seconds integer default 60
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_attempt integer;
+begin
+  if p_retry_delay_seconds is null or p_retry_delay_seconds < 1 or p_retry_delay_seconds > 3600 then
+    raise exception 'INVALID_RETRY_DELAY' using errcode = '22023';
+  end if;
+
+  update public.automation_jobs
+     set status = case when attempts >= max_attempts then 'failed' else 'pending' end,
+         scheduled_at = now() + make_interval(secs => p_retry_delay_seconds),
+         lease_expires_at = null,
+         last_error = left(coalesce(p_error_code, 'UNKNOWN_ERROR'), 120)
+   where workspace_id = p_workspace_id and id = p_job_id and status = 'running'
+   returning attempts into v_attempt;
+
+  if not found then return false; end if;
+
+  update public.automation_executions
+     set status = 'failed', finished_at = now(),
+         error_code = left(coalesce(p_error_code, 'UNKNOWN_ERROR'), 120)
+   where workspace_id = p_workspace_id and job_id = p_job_id and attempt_number = v_attempt;
+
+  return true;
+end;
+$$;
+revoke all on function public.fail_automation_job(uuid,uuid,text,integer) from public, anon, authenticated;
+grant execute on function public.fail_automation_job(uuid,uuid,text,integer) to service_role;
+
+        then least((workflow_row.config->>'delay_seconds')::integer, 604800)
+      else 0
+    end;
+
     insert into public.automation_jobs (
       workspace_id, lead_id, workflow_id, job_type, scheduled_at, idempotency_key, payload
     )
     values (
-      new.workspace_id, new.id, workflow_row.id, workflow_row.job_type, now(),
+      new.workspace_id, new.id, workflow_row.id, workflow_row.job_type,
+      now() + make_interval(secs => v_delay_seconds),
       'lead.created:' || new.id::text || ':' || workflow_row.id::text,
-      jsonb_build_object('channel', 'email', 'purpose', 'service_response', 'requires_approval', true)
+      jsonb_build_object(
+        'channel', 'email',
+        'purpose', 'service_response',
+        'requires_approval', true,
+        'template_name', coalesce(workflow_row.config->>'template_name', 'Default lead response')
+      )
     )
     on conflict (workspace_id, idempotency_key) do nothing;
   end loop;
