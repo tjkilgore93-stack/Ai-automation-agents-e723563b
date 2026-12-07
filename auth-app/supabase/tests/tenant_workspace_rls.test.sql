@@ -1,6 +1,6 @@
 begin;
 
-select plan(20);
+select plan(26);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
@@ -28,6 +28,44 @@ on conflict (workspace_id, user_id) do nothing;
 
 
 select has_table('public', 'workspaces', 'workspaces table exists');
+
+select has_table('public', 'workspace_audit_events', 'workspace audit outbox exists');
+select ok(
+  (select c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname = 'workspace_audit_events'),
+  'workspace audit outbox has row-level security enabled'
+);
+select ok(
+  not has_table_privilege('anon', 'public.workspace_audit_events', 'SELECT')
+  and not has_table_privilege('anon', 'public.workspace_audit_events', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.workspace_audit_events', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.workspace_audit_events', 'INSERT'),
+  'anonymous and authenticated roles cannot access audit outbox'
+);
+select ok(
+  has_table_privilege('service_role', 'public.workspace_audit_events', 'SELECT')
+  and has_table_privilege('service_role', 'public.workspace_audit_events', 'INSERT')
+  and not has_table_privilege('service_role', 'public.workspace_audit_events', 'UPDATE')
+  and not has_table_privilege('service_role', 'public.workspace_audit_events', 'DELETE'),
+  'service role can append and read audit events but cannot rewrite them'
+);
+select ok(
+  exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'workspace_audit_events'
+      and column_name = 'request_id'
+  ),
+  'audit outbox records an idempotency request id'
+);
+select ok(
+  exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and tablename = 'workspace_audit_events'
+      and indexdef ilike '%request_id%' and indexdef ilike '%unique%'
+  ),
+  'audit request id is unique'
+);
+
 select has_table('public', 'workspace_memberships', 'workspace memberships table exists');
 
 select ok(
@@ -104,15 +142,15 @@ select ok(
 
 
 select ok(
-  not has_function_privilege('anon', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  not has_function_privilege('anon', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE'),
   'anonymous role cannot execute tenant provisioning'
 );
 select ok(
-  not has_function_privilege('authenticated', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  not has_function_privilege('authenticated', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE'),
   'authenticated role cannot execute tenant provisioning'
 );
 select ok(
-  has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid)', 'EXECUTE'),
+  has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE'),
   'service role can execute tenant provisioning'
 );
 
