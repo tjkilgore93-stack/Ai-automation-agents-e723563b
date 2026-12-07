@@ -29,15 +29,8 @@ export async function POST(request: Request) {
   const idempotencyKey = request.headers.get('idempotency-key') || ''
   if (!isValidIdempotencyKey(idempotencyKey)) return json(400, { error: 'idempotency_key_required' })
 
-  const contentType = request.headers.get('content-type') || ''
-  if (!contentType.toLowerCase().includes('application/json')) return json(415, { error: 'application_json_required' })
-
-  let rawBody: string
-  try { rawBody = await request.text() } catch { return json(400, { error: 'invalid_body' }) }
-  if (new TextEncoder().encode(rawBody).byteLength > 12_000) return json(413, { error: 'payload_too_large' })
-
   let body: unknown
-  try { body = JSON.parse(rawBody) } catch { return json(400, { error: 'invalid_json' }) }
+  try { body = await request.json() } catch { return json(400, { error: 'invalid_json' }) }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { error: 'invalid_body' })
   const input = body as Record<string, unknown>
   const sourceKeyHash = hashSourceToken(input.sourceToken)
@@ -45,6 +38,9 @@ export async function POST(request: Request) {
   if (input.consent !== true) return json(400, { error: 'service_response_consent_required' })
   if (input.marketingConsent !== undefined && typeof input.marketingConsent !== 'boolean') {
     return json(400, { error: 'invalid_marketing_consent' })
+  }
+  if (input.aiProcessingConsent !== undefined && typeof input.aiProcessingConsent !== 'boolean') {
+    return json(400, { error: 'invalid_ai_processing_consent' })
   }
 
   const contact = normalizeLeadContact(input)
@@ -70,6 +66,7 @@ export async function POST(request: Request) {
     p_message: contact.data.message,
     p_service_consent: true,
     p_marketing_consent: input.marketingConsent === true,
+    p_ai_processing_consent: input.aiProcessingConsent === true,
   })
   if (error) {
     console.error('[intake] Integrated lead capture failed', { code: error.code })
