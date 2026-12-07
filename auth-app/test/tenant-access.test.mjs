@@ -4,7 +4,7 @@ import { resolveTenantWorkspaces } from '../lib/workspace/tenant-access.mjs'
 
 const tenantA = {
   status: 'active',
-  role: 'admin',
+  role: 'owner',
   workspace: { id: 'workspace-a', name: 'Tenant A', slug: 'tenant-a', status: 'active' },
 }
 const tenantB = {
@@ -23,7 +23,7 @@ test('returns only active memberships in active workspaces', () => {
     id: 'workspace-a',
     name: 'Tenant A',
     slug: 'tenant-a',
-    role: 'admin',
+    role: 'owner',
   }])
   assert.equal(result.activeWorkspace.id, 'workspace-a')
 })
