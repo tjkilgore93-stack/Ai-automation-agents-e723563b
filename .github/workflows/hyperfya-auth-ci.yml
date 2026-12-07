@@ -45,6 +45,8 @@ jobs:
         run: npm run test:tenant && npm run test:slug && npm run test:bootstrap
       - name: CRM request validation tests
         run: npm run test:crm-validation
+      - name: Automation template rendering tests
+        run: npm run test:automation-template
       - name: Start disposable Supabase-compatible PostgreSQL
         run: |
           docker run --detach --name hyperfya-pgtap \
@@ -68,11 +70,13 @@ jobs:
           docker cp supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql hyperfya-pgtap:/tmp/002-invitations.sql
           docker cp supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql hyperfya-pgtap:/tmp/003-crm.sql
           docker cp supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql hyperfya-pgtap:/tmp/004-lifecycle.sql
+          docker cp supabase/migrations/20261207180000_hyperfya_automation_engine.sql hyperfya-pgtap:/tmp/005-automation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/003-crm.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/004-lifecycle.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfy_test -v ON_ERROR_STOP=1 -f /tmp/005-automation.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -110,6 +114,19 @@ jobs:
           fi
           if ! grep -Fxq '1..17' <<< "$lifecycle_test_output"; then
             echo "Lead lifecycle pgTAP did not report the expected 17-test plan."
+            exit 1
+          fi
+      - name: Execute automation engine pgTAP suite
+        run: |
+          docker cp supabase/tests/hyperfya_automation_engine.test.sql hyperfy-pgtap:/tmp/hyperfya_automation_engine.test.sql
+          automation_test_output="$(docker exec hyperfy-pgtap psql -X -U postgres -d hyperfy_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_automation_engine.test.sql)"
+          printf '%s\\n' "$automation_test_output"
+          if grep -Eq '^not ok ' <<< "$automation_test_output"; then
+            echo "Automation engine pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Fxq '1..33' <<< "$automation_test_output"; then
+            echo "Automation engine pgTAP did not report the expected 33-test plan."
             exit 1
           fi
       - name: Type-check
