@@ -23,7 +23,7 @@ export async function updateLeadStatus(formData: FormData) {
   const leadId = String(formData.get('lead_id') || '')
   const status = String(formData.get('status') || '')
   if (!isUuid(workspaceId) || !isUuid(leadId) || !statuses.has(status)) {
-    redirect('/dashboard/leads/' + encodeURIComponent(leadId) + '?error=invalid')
+    redirect('/dashboard/leads/' + encodeURIComponent(leadId) + '?workspace=' + encodeURIComponent(workspaceId) + '&error=invalid')
   }
 
   const { supabase, activeWorkspace } = await authorizedWorkspace(workspaceId, leadId)
