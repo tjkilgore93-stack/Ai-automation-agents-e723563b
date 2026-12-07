@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(16);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -50,6 +50,11 @@ select ok(
  and (select prosecdef and proconfig @> array['search_path=""']
       from pg_proc where oid='public.reject_workspace_message_delivery(uuid,uuid)'::regprocedure),
  'rejection RPC is authenticated-only, security-definer, and search-path pinned'
+);
+select ok(
+ exists(select 1 from pg_trigger
+  where tgname='automation_jobs_mark_message_delivery_failed' and not tgisinternal),
+ 'exhausted delivery jobs transition their message record to failed'
 );
 
 set local role authenticated;
