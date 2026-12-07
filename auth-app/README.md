@@ -106,14 +106,15 @@ The `profiles` table and row-level-security policies have been applied to projec
 
 ## Launch checklist
 
-1. Deploy the `auth-app/` Vercel project and confirm the selected domain is serving this app over HTTPS.
-2. Set the three Production environment variables and redeploy after changes.
-3. Configure Supabase Site URL, allowed redirect URLs, and the confirmation email template as above.
-4. Run `npm run typecheck` and `npm run build` locally or confirm the GitHub Actions workflow passes.
-5. Test a new account end-to-end: signup, receive email, click confirmation, reach dashboard, save profile, log out, and verify a logged-out browser is redirected away from `/dashboard`.
-6. Test login and logout again in production. Do not call the flow launch-ready until real email delivery and callback behavior have been confirmed.
+1. Complete the compatibility review and a preview-only Cloudflare Worker build from the `auth-app/` root directory using the distinct Worker name `hyperfya-auth`.
+2. Configure preview-only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `NEXT_PUBLIC_SITE_URL`; add `SUPABASE_SERVICE_ROLE_KEY` only as a server secret if founder provisioning is being tested.
+3. Configure the Supabase preview callback URL and confirmation email template for the exact preview origin. Do not broaden production redirect allowlists.
+4. Run `npm run test:all`, `npm run typecheck`, and `npm run build`; run the PostgreSQL/pgTAP suite in an isolated Supabase-compatible environment.
+5. Test signup, confirmation email delivery, callback, login, logout, profile update, founder bootstrap, workspace creation, tenant switching, suspended access, and cross-tenant denial with separate disposable accounts.
+6. Verify rollback and backup/restore procedures. Keep the preview on its `workers.dev` URL until the compatibility, security, email, and operational checks pass.
+7. Production environment variables, the `auth.hyperfya.com` custom domain, DNS changes, production migrations, and production deployment each require a separate explicit approval.
 
-The repository editing connection cannot itself configure DNS, create a Vercel project, set Supabase dashboard Auth URL settings, or verify live email delivery; those external steps require access to the respective dashboards.
+The repository editing connection cannot itself configure Cloudflare or Supabase dashboard settings, deliver test email, bind DNS, or verify a live preview Worker. Those steps require access to the respective services and must be verified in their dashboards.
 
 
 ## Tenant workspace foundation (draft implementation)
