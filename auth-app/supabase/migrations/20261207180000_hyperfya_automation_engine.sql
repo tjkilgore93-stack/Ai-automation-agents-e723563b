@@ -292,11 +292,11 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.status in ('booked', 'won', 'lost', 'disqualified') and new.status is distinct from old.status then
+  if new.status in ('contacted', 'qualified', 'booked', 'won', 'lost', 'disqualified') and new.status is distinct from old.status then
     with cancelled_jobs as (
       update public.automation_jobs
          set status = 'cancelled', lease_expires_at = null, completed_at = now(),
-             last_error = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+             last_error = 'LEAD_STATUS_CHANGED_FOLLOWUP_CANCELLED'
        where workspace_id = new.workspace_id
          and lead_id = new.id
          and job_type in ('followup_draft', 'send_approved_message')
