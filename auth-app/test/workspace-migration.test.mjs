@@ -9,8 +9,13 @@ test('tenant workspace tables enforce valid state and roles', () => {
   assert.match(sql, /create table if not exists public\.workspaces/)
   assert.match(sql, /create table if not exists public\.workspace_memberships/)
   assert.match(sql, /role in \('owner', 'employee', 'customer'\)/)
-  assert.match(sql, /status in \('active', 'suspended'\)/)
-  assert.match(sql, /unique \(workspace_id, user_id\)/)
+  const workspaceTable = sql.match(/create table if not exists public\\.workspaces \\((.*?)\\);/)
+  const membershipTable = sql.match(/create table if not exists public\\.workspace_memberships \\((.*?)\\);/)
+  assert.ok(workspaceTable, 'workspaces table definition exists')
+  assert.ok(membershipTable, 'workspace_memberships table definition exists')
+  assert.match(workspaceTable[1], /status text not null default 'active' check \\(status in \\('active', 'suspended'\\)\\)/)
+  assert.match(membershipTable[1], /status text not null default 'active' check \\(status in \\('active', 'suspended'\\)\\)/)
+  assert.match(sql, /unique \\(workspace_id, user_id\\)/)
 })
 
 test('both tenant tables enable row-level security', () => {
@@ -33,7 +38,7 @@ test('workspace reads require an active membership and active workspace', () => 
   assert.match(sql, /membership\.user_id = \(select auth\.uid\(\)\)/)
   assert.match(sql, /membership\.status = 'active'/)
   assert.match(sql, /workspace\.status = 'active'/)
-  assert.match(sql, /create policy workspaces_select_member/)
+  assert.match(sql, /create policy workspaces_select_member\\s+on public\\.workspaces\\s+for select\\s+to authenticated\\s+using \\(\\(select public\\.is_active_workspace_member\\(id\\)\\)\\)/)
 })
 
 test('membership reads are restricted to the signed-in user', () => {
