@@ -183,12 +183,12 @@ create or replace function public.set_automation_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   new.updated_at = clock_timestamp();
   return new;
 end;
-$;
+$$;
 revoke all on function public.set_automation_updated_at() from public, anon, authenticated;
 
 create trigger automation_workflows_set_updated_at before update on public.automation_workflows
@@ -277,7 +277,28 @@ begin
        and workflow.trigger_event = 'lead.created'
   loop
     v_delay_seconds := case
-      when coalesce(workflow_row.config->>'delay_seconds', '') ~ '^[0-9]{1,7}
+      when coalesce(workflow_row.config->>'delay_seconds', '') ~ '^[0-9]{1,7}$'
+        then least((workflow_row.config->>'delay_seconds')::integer, 604800)
+      else 0
+    end;
+    insert into public.automation_jobs (
+      workspace_id, lead_id, workflow_id, job_type, scheduled_at, idempotency_key, payload
+    )
+    values (
+      new.workspace_id, new.id, workflow_row.id, workflow_row.job_type,
+      now() + make_interval(secs => v_delay_seconds),
+      'lead.created:' || new.id::text || ':' || workflow_row.id::text,
+      jsonb_build_object(
+        'channel', 'email',
+        'purpose', 'service_response',
+        'requires_approval', true,
+        'template_name', coalesce(workflow_row.config->>'template_name', 'Default lead response')
+      )
+    )
+    on conflict (workspace_id, idempotency_key) do nothing;
+  end loop;
+  return new;
+end;
 $$;
 revoke all on function private.enqueue_lead_automation_jobs() from public, anon, authenticated;
 
@@ -324,7 +345,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function private.cancel_followups_on_lead_status() from public, anon, authenticated;
 
 create trigger leads_cancel_followups_on_status
@@ -508,81 +529,6 @@ end;
 $$;
 revoke all on function public.fail_automation_job(uuid,uuid,text,integer) from public, anon, authenticated;
 grant execute on function public.fail_automation_job(uuid,uuid,text,integer) to service_role;
-
-        then least((workflow_row.config->>'delay_seconds')::integer, 604800)
-      else 0
-    end;
-
-    insert into public.automation_jobs (
-      workspace_id, lead_id, workflow_id, job_type, scheduled_at, idempotency_key, payload
-    )
-    values (
-      new.workspace_id, new.id, workflow_row.id, workflow_row.job_type,
-      now() + make_interval(secs => v_delay_seconds),
-      'lead.created:' || new.id::text || ':' || workflow_row.id::text,
-      jsonb_build_object(
-        'channel', 'email',
-        'purpose', 'service_response',
-        'requires_approval', true,
-        'template_name', coalesce(workflow_row.config->>'template_name', 'Default lead response')
-      )
-    )
-    on conflict (workspace_id, idempotency_key) do nothing;
-  end loop;
-  return new;
-end;
-$$;
-revoke all on function private.enqueue_lead_automation_jobs() from public, anon, authenticated;
-
-create trigger leads_enqueue_automation_jobs
-after insert on public.leads
-for each row execute function private.enqueue_lead_automation_jobs();
-
-create or replace function private.cancel_followups_on_lead_status()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.status in ('booked', 'won', 'lost', 'disqualified') and new.status is distinct from old.status then
-    with cancelled_jobs as (
-      update public.automation_jobs
-         set status = 'cancelled', lease_expires_at = null, completed_at = now(),
-             last_error = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
-       where workspace_id = new.workspace_id
-         and lead_id = new.id
-         and job_type in ('followup_draft', 'send_approved_message')
-         and status in ('pending', 'running')
-      returning workspace_id, id, attempts
-    )
-    update public.automation_executions as execution
-       set status = 'cancelled', finished_at = now(), error_code = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
-      from cancelled_jobs
-     where execution.workspace_id = cancelled_jobs.workspace_id
-       and execution.job_id = cancelled_jobs.id
-       and execution.attempt_number = cancelled_jobs.attempts
-       and execution.status = 'started';
-
-    update public.message_deliveries as delivery
-       set status = 'cancelled', failure_reason = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
-      from public.automation_jobs as job
-     where job.workspace_id = new.workspace_id
-       and job.lead_id = new.id
-       and job.job_type = 'send_approved_message'
-       and job.status = 'cancelled'
-       and delivery.workspace_id = job.workspace_id
-       and delivery.id = nullif(job.payload->>'delivery_id', '')::uuid
-       and delivery.status in ('approved', 'sending');
-  end if;
-  return new;
-end;
-$;
-revoke all on function private.cancel_followups_on_lead_status() from public, anon, authenticated;
-
-create trigger leads_cancel_followups_on_status
-after update of status on public.leads
-for each row execute function private.cancel_followups_on_lead_status();
 
 create or replace function private.cancel_jobs_on_consent_revocation()
 returns trigger
