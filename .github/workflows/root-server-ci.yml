@@ -3,6 +3,7 @@ name: Hyperfya Root Server CI
 on:
   push:
     paths:
+      - '.github/workflows/root-server-ci.yml'
       - 'server.js'
       - 'server.test.js'
       - 'index.html'
@@ -21,6 +22,7 @@ on:
       - 'wrangler.jsonc'
   pull_request:
     paths:
+      - '.github/workflows/root-server-ci.yml'
       - 'server.js'
       - 'server.test.js'
       - 'index.html'
