@@ -96,12 +96,39 @@ async function processApprovedMessage(admin: ReturnType<typeof createAdminClient
   const fromEmail = process.env.RESEND_FROM_EMAIL
   if (!resendKey || !fromEmail) throw new Error('RESEND_CONFIGURATION_MISSING')
 
-  const { error: sendingError } = await admin.from('message_deliveries')
+  const { data: sendingRow, error: sendingError } = await admin.from('message_deliveries')
     .update({ status: 'sending', failure_reason: null })
     .eq('workspace_id', job.workspace_id)
     .eq('id', delivery.id)
     .in('status', ['approved', 'sending'])
+    .select('id')
+    .maybeSingle()
   if (sendingError) throw new Error('MESSAGE_SENDING_STATE_FAILED')
+  if (!sendingRow) {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_STATE_CHANGED' })
+    return 'skipped'
+  }
+
+  const { data: finalConsent, error: finalConsentError } = await admin.from('lead_consents')
+    .select('granted')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', delivery.lead_id)
+    .eq('channel', delivery.channel)
+    .eq('purpose', delivery.purpose)
+    .order('captured_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (finalConsentError) throw new Error('FINAL_CONSENT_LOOKUP_FAILED')
+  if (!finalConsent?.granted) {
+    const { error: cancelError } = await admin.from('message_deliveries')
+      .update({ status: 'cancelled', failure_reason: 'CONSENT_NOT_GRANTED' })
+      .eq('workspace_id', job.workspace_id)
+      .eq('id', delivery.id)
+      .eq('status', 'sending')
+    if (cancelError) throw new Error('MESSAGE_CANCELLATION_FAILED')
+    await complete(admin, job, { status: 'skipped', reason: 'CONSENT_NOT_GRANTED' })
+    return 'skipped'
+  }
 
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
