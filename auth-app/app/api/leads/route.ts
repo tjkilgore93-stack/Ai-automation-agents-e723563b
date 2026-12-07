@@ -58,7 +58,7 @@ export async function GET(request: Request) {
   const parsed = parseLeadListQuery(url.searchParams)
   if (!parsed.ok) return json(400, { error: parsed.error })
 
-  let workspace
+  let workspace: Awaited<ReturnType<typeof operatorWorkspace>>
   try {
     workspace = await operatorWorkspace(auth.supabase, auth.userId, workspaceId)
   } catch {
