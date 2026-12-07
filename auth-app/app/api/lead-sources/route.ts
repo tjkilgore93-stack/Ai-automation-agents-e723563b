@@ -76,8 +76,8 @@ export async function POST(request: Request) {
   const sourceType = input.sourceType
   const allowedOrigins = normalizeAllowedOrigins(input.allowedOrigins)
   const rateLimit = input.rateLimitPerMinute === undefined ? 20 : Number(input.rateLimitPerMinute)
-  const allowedTypes = ['website', 'referral', 'advertising', 'manual', 'integration']
-  if (name.length < 1 || name.length > 100 || !allowedTypes.includes(String(sourceType)) || !allowedOrigins
+  const allowedTypes = new Set(['website', 'referral', 'advertising', 'manual', 'integration'])
+  if (name.length < 1 || name.length > 100 || typeof sourceType !== 'string' || !allowedTypes.has(sourceType) || !allowedOrigins
     || !Number.isInteger(rateLimit) || rateLimit < 1 || rateLimit > 120) {
     return json(400, { error: 'invalid_source_configuration' })
   }
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     .insert({
       workspace_id: workspaceId,
       name,
-      source_type: sourceType,
+      source_type: sourceType as 'website' | 'referral' | 'advertising' | 'manual' | 'integration',
       source_key_hash: sourceKeyHash,
       allowed_origins: allowedOrigins,
       public_intake_enabled: false,
