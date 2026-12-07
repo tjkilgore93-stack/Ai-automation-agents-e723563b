@@ -97,7 +97,7 @@ jobs:
             exit 1
           fi
           if ! grep -Fxq '1..43' <<< "$test_output"; then
-            echo "pgTAP did not report the expected 50-test plan."
+            echo "pgTAP did not report the expected 43-test plan."
             exit 1
           fi
       - name: Execute CRM tenant isolation pgTAP suite
@@ -136,7 +136,7 @@ jobs:
             exit 1
           fi
           if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
-            echo "Automation engine pgTAP did not report the expected 43-test plan."
+            echo "Automation engine pgTAP did not report the expected 50-test plan."
             exit 1
           fi
       - name: Execute message approval pgTAP suite
