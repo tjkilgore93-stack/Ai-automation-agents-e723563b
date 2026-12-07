@@ -364,6 +364,35 @@ test('HVAC call-handling scorecard is publicly served from the explicit asset al
   assert.doesNotMatch(html, /contact Hyperfya through the scorecard form/i);
 });
 
+test('lead validation accepts normal email addresses containing s and rejects whitespace', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  try {
+    const valid = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `sales-${Date.now()}@service.example`, consent: true })
+    });
+    assert.equal(valid.response.status, 201);
+    assert.equal(valid.data.ok, true);
+
+    const invalid = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'sales team@example.com', consent: true })
+    });
+    assert.equal(invalid.response.status, 400);
+    assert.deepEqual(invalid.data, { error: 'Enter a valid email address.' });
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+  }
+});
+
 test('lead capture does not claim email was sent when Resend is not configured', async () => {
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.FROM_EMAIL;
