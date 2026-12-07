@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isUuid, normalizeLeadInput, parseLeadListQuery } from '../lib/crm/validation.mjs'
+import { isUuid, normalizeLeadContact, normalizeLeadInput, parseLeadListQuery } from '../lib/crm/validation.mjs'
 
 const workspaceId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const sourceId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -72,4 +72,23 @@ test('validates bounded lead list filters and pagination', () => {
   assert.equal(parseLeadListQuery(new URLSearchParams('status=admin')).error, 'invalid_status')
   assert.equal(parseLeadListQuery(new URLSearchParams('limit=101')).error, 'invalid_limit')
   assert.equal(parseLeadListQuery(new URLSearchParams('offset=-1')).error, 'invalid_offset')
+})
+
+test('normalizes website contact fields without trusting a client workspace id', () => {
+  const result = normalizeLeadContact({
+    firstName: ' Jamie ',
+    email: ' JAMIE@EXAMPLE.COM ',
+    consent: true,
+    workspaceId: 'forged-workspace',
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.data, {
+    firstName: 'Jamie',
+    lastName: null,
+    email: 'jamie@example.com',
+    phone: null,
+    company: null,
+    serviceRequested: null,
+    message: null,
+  })
 })

@@ -1,0 +1,63 @@
+# Hyperfya lead-intake integration
+
+This adapter is designed for the existing website Node service to forward a lead to the workspace CRM **server-to-server**. The current public form handler and its JSON persistence remain unchanged until a separate integration change is reviewed and approved.
+
+## Required server-side configuration
+
+Configure these values only in the website server and the Hyperfya Auth application environment:
+
+- `HYPERFYA_CRM_INTAKE_URL`: the deployed Auth application's `/api/integrations/lead-intake` URL.
+- `HYPERFYA_LEAD_INGEST_SECRET`: a random secret of at least 32 bytes, identical on both servers.
+- `HYPERFYA_LEAD_SOURCE_TOKEN`: the one-time token created in Dashboard → Lead sources.
+
+The source token is stored in the CRM database only as a SHA-256 hash. The raw token is shown once when created. Do not put either secret in browser HTML, client JavaScript, public repository files, query strings, or analytics events.
+
+## Request contract
+
+The website server sends:
+
+- `Authorization: Bearer <shared-ingest-secret>`
+- `Origin: https://the-exact-website-origin.example`
+- `Idempotency-Key: <stable-per-lead-request-key>`
+- JSON body containing `sourceToken`, `firstName`, `lastName`, `email`, `phone`, `company`, `serviceRequested`, `message`, `consent`, and optional `marketingConsent`.
+
+Example (use environment variables; never literal secrets):
+
+```sh
+curl --fail-with-body --request POST "$HYPERFYA_CRM_INTAKE_URL" \
+  --header "Authorization: Bearer $HYPERFYA_LEAD_INGEST_SECRET" \
+  --header "Origin: https://your-website.example" \
+  --header "Idempotency-Key: website-lead-01234567-89ab-cdef" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "sourceToken": "'"$HYPERFYA_LEAD_SOURCE_TOKEN"'",
+    "firstName": "Jamie",
+    "lastName": "Lee",
+    "email": "jamie@example.com",
+    "serviceRequested": "HVAC repair",
+    "message": "No heat",
+    "consent": true,
+    "marketingConsent": false
+  }'
+```
+
+The source must be active, intake-enabled, and allow the exact Origin. A service-response consent value of `true` is mandatory. Marketing consent is separate and defaults to false. The database resolves the workspace from the hashed source token; the caller cannot submit a workspace ID.
+
+## Responses
+
+- `201`: `{ "leadId": "<uuid>" }`; the lead is stored in the mapped workspace.
+- `400`: malformed input, invalid contact data, missing consent, or missing idempotency key.
+- `401`: shared integration secret is invalid.
+- `403`: source token is inactive, disabled, or not allowed for the supplied Origin.
+- `429`: source-level request limit reached. Retry later with the same idempotency key.
+- `500/503`: temporary service or configuration failure. Keep the website's existing lead record and retry using the same idempotency key.
+
+## Cutover and rollback
+
+1. Create a website source in the owner dashboard and configure exact website origins.
+2. Store the raw source token and shared secret in server-side environment settings.
+3. Validate this adapter against a non-production workspace and disposable database.
+4. Only in a separately approved change, forward each existing website submission to this adapter while preserving the existing local JSON record and current scorecard-email behavior.
+5. Reconcile by the stable idempotency key before considering any removal of the existing JSON persistence.
+
+No public form is changed and no customer data is migrated by this adapter PR. No production secret, source token, cron job, or deployment is created here.
