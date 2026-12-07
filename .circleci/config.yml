@@ -95,7 +95,7 @@ jobs:
             cd auth-app
             export PGPASSWORD=postgres
             test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/tenant_workspace_rls.test.sql)"
-            printf '%s\\n' "$test_output"
+            printf '%s\n' "$test_output"
             if grep -Eq '^not ok ' <<< "$test_output"; then
               echo "pgTAP reported one or more failed assertions."
               exit 1
