@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(37);
 
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
 values
@@ -141,13 +141,34 @@ select ok(
   and contype='c' and pg_get_constraintdef(oid) ilike '%char_length(btrim(phone))%'),
  'lead contact fields enforce bounded valid email or phone data'
 );
+select ok(
+ not has_function_privilege('anon','public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text)','EXECUTE')
+ and has_function_privilege('authenticated','public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text)','EXECUTE')
+ and not (select prosecdef from pg_proc where oid='public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text)'::regprocedure),
+ 'lead creation RPC is authenticated-only and uses invoker security'
+);
+select ok(
+ (select proconfig @> array['search_path=""']
+   and prosrc ilike '%lead.created%'
+   and prosrc ilike '%insert into public.lead_events%'
+  from pg_proc where oid='public.create_workspace_lead(uuid,uuid,text,text,text,text,text,text,text)'::regprocedure),
+ 'lead creation pins search_path and writes the initial event in the same transaction'
+);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
-select is((select count(*)::integer from public.leads),1,'tenant A operator sees only tenant A leads');
+select lives_ok(
+ $select public.create_workspace_lead(
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+   'API', 'Created', 'api-created@example.test', null, null, 'HVAC repair', null
+ )$,
+ 'tenant A operator can create a lead and its initial event atomically'
+);
+select is((select count(*)::integer from public.leads),2,'tenant A operator sees only tenant A leads including the new lead');
 select is((select count(*)::integer from public.lead_sources),1,'tenant A operator sees only tenant A sources');
-select is((select count(*)::integer from public.lead_events),1,'tenant A operator sees only tenant A events');
+select is((select count(*)::integer from public.lead_events),2,'tenant A operator sees only tenant A events including the creation event');
 select is((select count(*)::integer from public.lead_notes),1,'tenant A operator sees only tenant A notes');
 select is((select count(*)::integer from public.lead_consents),1,'tenant A operator sees only tenant A consent records');
 select is((select count(*)::integer from public.leads where id='34343434-3434-4343-8343-343434343434'),0,'tenant A cannot read tenant B lead by identifier');
