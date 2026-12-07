@@ -5,6 +5,7 @@ services:
     buildCommand: npm ci && npm run build && npm test
     startCommand: npm start
     healthCheckPath: /api/health
+    numInstances: 1
     autoDeploy: false
     disk:
       name: funnel-data
