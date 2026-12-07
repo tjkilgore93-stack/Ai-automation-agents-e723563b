@@ -366,8 +366,8 @@ begin
              last_error = 'CONSENT_REVOKED'
        where workspace_id = new.workspace_id
          and lead_id = new.lead_id
-         and payload->>'channel' = new.channel
          and payload->>'purpose' = new.purpose
+         and (new.purpose = 'ai_processing' or payload->>'channel' = new.channel)
          and status in ('pending', 'running')
       returning workspace_id, id, attempts
     )
