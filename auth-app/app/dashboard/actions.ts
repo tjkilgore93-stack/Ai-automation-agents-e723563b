@@ -130,6 +130,7 @@ export async function createWorkspaceInvitation(formData: FormData) {
 
   const invitation = Array.isArray(data) ? data[0] : data
   if (!invitation?.invitation_id) redirect('/dashboard/team?error=invite-create')
+  if (invitation.already_created) redirect('/dashboard/team?message=already-invited')
   const acceptUrl = new URL('/invite/accept', base.origin)
   acceptUrl.searchParams.set('token', rawToken)
 
