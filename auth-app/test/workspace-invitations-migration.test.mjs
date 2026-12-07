@@ -1,0 +1,64 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const migrationPath = new URL('../supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql', import.meta.url)
+const sql = (await readFile(migrationPath, 'utf8')).toLowerCase().replace(/\s+/g, ' ')
+
+test('invitation records store only token hashes and restrict roles', () => {
+  assert.match(sql, /create table if not exists public\.workspace_invitations/)
+  assert.match(sql, /token_hash text not null unique/)
+  assert.match(sql, /token_hash ~ '\\^\[a-f0-9\]\{64\}\$'/)
+  assert.match(sql, /role in \('employee', 'customer'\)/)
+  assert.match(sql, /status in \('pending', 'accepted', 'revoked', 'expired'\)/)
+  assert.match(sql, /where status = 'pending'/)
+})
+
+test('invitation table has no direct client or service-role table grants', () => {
+  assert.match(sql, /alter table public\.workspace_invitations enable row level security/)
+  assert.match(sql, /revoke all on table public\.workspace_invitations from public, anon, authenticated, service_role/)
+})
+
+test('all invitation RPCs are service-role-only and use an empty search path', () => {
+  for (const fn of ['create_workspace_invitation', 'accept_workspace_invitation', 'revoke_workspace_invitation']) {
+    assert.ok(sql.includes(`create or replace function public.${fn}`))
+    assert.ok(sql.includes(`revoke all on function public.${fn}`))
+    assert.ok(sql.includes(`grant execute on function public.${fn}`))
+  }
+  assert.equal((sql.match(/set search_path = ''/g) || []).length, 3)
+})
+
+test('only active workspace owners can create or revoke invitations', () => {
+  assert.match(sql, /actor_membership\.role = 'owner'/)
+  assert.match(sql, /actor_membership\.status = 'active'/)
+  assert.match(sql, /membership\.role = 'owner'/)
+  assert.match(sql, /membership\.status = 'active'/)
+  assert.match(sql, /workspace\.status = 'active'/)
+})
+
+test('acceptance binds the invitation to a confirmed matching email and stored role', () => {
+  assert.match(sql, /auth_user\.email_confirmed_at is not null/)
+  assert.match(sql, /v_invitation\.email <> v_email/)
+  assert.match(sql, /values \(v_invitation\.workspace_id, p_user_id, v_invitation\.role, 'active'\)/)
+  assert.doesNotMatch(sql, /p_role text, p_user_id uuid, p_request_id uuid\)/)
+})
+
+test('audit records cover invitation creation, revocation, and acceptance', () => {
+  for (const action of ['workspace.invitation_created', 'workspace.invitation_revoked', 'workspace.invitation_accepted']) {
+    assert.ok(sql.includes(action))
+  }
+  assert.match(sql, /resource_type in \('workspace', 'membership', 'invitation'\)/)
+  assert.match(sql, /insert into public\.workspace_audit_events/)
+})
+
+test('creation expires old pending invitations and bounds expiry', () => {
+  assert.match(sql, /set status = 'expired'/)
+  assert.match(sql, /p_expires_at > now\(\) \+ interval '30 days'/)
+  assert.match(sql, /workspace_invitations_one_pending_email_idx/)
+})
+
+test('acceptance and revocation lock invitation rows against replay races', () => {
+  assert.match(sql, /where invitation\.token_hash = p_token_hash for update/)
+  assert.match(sql, /where invitation\.id = p_invitation_id and invitation\.workspace_id = p_workspace_id for update/)
+  assert.match(sql, /v_invitation\.status <> 'pending'/)
+})
