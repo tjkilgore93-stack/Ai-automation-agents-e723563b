@@ -423,7 +423,7 @@ async function syncLeadToCrm(lead, input) {
     serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160) || 'HVAC call-handling scorecard',
     message: lead.message || optionalLeadText(input.message, 5000) || 'Requested the Hyperfya HVAC call-handling scorecard.',
     consent: true,
-    marketingConsent: input.marketingConsent === true
+    marketingConsent: lead.marketingConsent === true
   };
 
   let response;
@@ -484,6 +484,7 @@ async function handleLead(request, response) {
     lead.company ||= optionalLeadText(input.company, 160)
     lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
     lead.message ||= optionalLeadText(input.message, 5000)
+    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
 
     await saveStore(store)
     const crmSync = await syncLeadToCrm(lead, input)
