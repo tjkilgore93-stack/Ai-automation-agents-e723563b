@@ -28,6 +28,20 @@ type Lead = {
 }
 type LeadEvent = { id: string; event_type: string; details: Record<string, unknown>; occurred_at: string }
 type LeadNote = { id: string; body: string; created_at: string; author_user_id: string }
+type LeadAiAssessment = {
+  id: string
+  model: string
+  summary: string
+  service_category: string
+  urgency: string
+  confidence: number
+  qualification_questions: string[]
+  recommended_next_action: string
+  response_draft: string
+  safety_escalation: boolean
+  status: string
+  created_at: string
+}
 
 export default async function LeadDetailPage({ params, searchParams }: {
   params: Promise<{ id: string }>
@@ -41,16 +55,20 @@ export default async function LeadDetailPage({ params, searchParams }: {
   if (!['owner', 'employee'].includes(activeWorkspace.role)) redirect('/dashboard')
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) notFound()
 
-  const [leadResult, eventsResult, notesResult] = await Promise.all([
+  const [leadResult, eventsResult, notesResult, assessmentResult, aiConsentResult] = await Promise.all([
     supabase.from('leads').select('id,first_name,last_name,email,phone,company,service_requested,message,status,priority,created_at,updated_at,last_contacted_at,booked_at,closed_at').eq('workspace_id', activeWorkspace.id).eq('id', id).maybeSingle(),
     supabase.from('lead_events').select('id,event_type,details,occurred_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('occurred_at', { ascending: false }).limit(100),
     supabase.from('lead_notes').select('id,body,created_at,author_user_id').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('created_at', { ascending: false }).limit(100),
+    supabase.from('lead_ai_assessments').select('id,model,summary,service_category,urgency,confidence,qualification_questions,recommended_next_action,response_draft,safety_escalation,status,created_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('lead_consents').select('granted,channel,captured_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).eq('purpose', 'ai_processing').order('captured_at', { ascending: false }).limit(1).maybeSingle(),
   ])
-  if (leadResult.error || eventsResult.error || notesResult.error) throw new Error('CRM_LEAD_DETAIL_UNAVAILABLE')
+  if (leadResult.error || eventsResult.error || notesResult.error || assessmentResult.error || aiConsentResult.error) throw new Error('CRM_LEAD_DETAIL_UNAVAILABLE')
   if (!leadResult.data) notFound()
   const lead = leadResult.data as Lead
   const events = (eventsResult.data ?? []) as LeadEvent[]
   const notes = (notesResult.data ?? []) as LeadNote[]
+  const assessment = assessmentResult.data as LeadAiAssessment | null
+  const aiConsent = aiConsentResult.data
   const name = [lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Unnamed lead'
   const errors: Record<string, string> = {
     invalid: 'The submitted status was invalid.',
@@ -73,6 +91,26 @@ export default async function LeadDetailPage({ params, searchParams }: {
         {query.error && <p className="workspace-notice error" role="alert">{errors[query.error] || 'The requested operation could not be completed.'}</p>}
         {query.message === 'status' && <p className="workspace-notice" role="status">Pipeline stage updated and timeline recorded.</p>}
         {query.message === 'note' && <p className="workspace-notice" role="status">Internal note saved and timeline recorded.</p>}
+
+        <section className="crm-ai-card">
+          <div className="crm-section-heading"><div><span className="eyebrow">AI-ASSISTED QUALIFICATION</span><h2>Lead assessment</h2></div><span className="demo-label">HUMAN REVIEW</span></div>
+          <div className="crm-ai-consent">AI-processing consent: <strong>{aiConsent?.granted ? 'Granted' : 'Not granted'}</strong>{aiConsent?.captured_at ? <span> · {new Date(aiConsent.captured_at).toLocaleString('en-US')}</span> : null}</div>
+          {assessment ? <>
+            <div className="crm-ai-heading">
+              <span className={'crm-ai-urgency crm-ai-urgency-' + assessment.urgency}>{assessment.urgency.replaceAll('_', ' ')}</span>
+              <span>{assessment.service_category} · {Math.round(assessment.confidence * 100)}% model confidence</span>
+            </div>
+            {assessment.safety_escalation && <p className="crm-ai-safety" role="alert">Safety escalation flagged. A qualified human must review and follow the appropriate emergency procedures.</p>}
+            <p className="crm-ai-summary">{assessment.summary}</p>
+            <div className="crm-ai-columns">
+              <div><strong>Recommended next action</strong><p>{assessment.recommended_next_action}</p></div>
+              <div><strong>Qualification questions</strong>{assessment.qualification_questions.length ? <ul>{assessment.qualification_questions.map((question, index) => <li key={index}>{question}</li>)}</ul> : <p>No additional questions suggested.</p>}</div>
+            </div>
+            <div className="crm-ai-draft"><strong>Suggested response · not sent</strong><p>{assessment.response_draft}</p></div>
+            <small className="crm-ai-meta">Model: {assessment.model} · Assessment: {new Date(assessment.created_at).toLocaleString('en-US')} · Status: {assessment.status}</small>
+          </> : <p className="crm-empty-copy">{aiConsent?.granted ? 'Consent is recorded. An assessment will appear after the owner enables the workflow and the AI provider is configured.' : 'No AI assessment. This feature requires separate, explicit AI-processing consent.'}</p>}
+          <p className="crm-ai-disclaimer">AI output is a suggestion only. Verify every detail before using it; no customer message is sent by this assessment.</p>
+        </section>
 
         <div className="crm-detail-grid">
           <section className="crm-list-card">
