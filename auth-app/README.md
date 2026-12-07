@@ -132,7 +132,8 @@ The tenant workspace foundation is being developed in draft PR #53 and is not ap
 - Workspace creation is exposed only to a signed-in user whose current database-backed global role is active `founder`.
 - The action calls a server-only service-role client. The database RPC independently checks the caller's supplied user ID against an active founder row in `workspace_roles`, then creates the workspace and initial `owner` membership in one transaction.
 - The RPC is executable only by `service_role`. The service-role key must be configured as a server secret and must never be exposed to the browser.
-- No employee invitation, member suspension/removal, or customer onboarding endpoint is included yet. Those require separate transactional authorization and audit design.
+- A service-role-only membership lifecycle RPC supports owner-authorized suspension/reactivation, locks the parent workspace to serialize owner changes, protects the last active owner, and appends an audit event in the same transaction. No browser-facing membership management action or roster UI is exposed yet.
+- Employee/customer invitations and onboarding are not implemented; those require workspace-bound single-use tokens, email delivery, rate limiting, enumeration resistance, and acceptance tests.
 
 Before enabling this feature, apply the reviewed migrations only to a disposable Supabase environment, run the pgTAP suite, and verify founder/non-founder provisioning behavior. Production migration and deployment remain separate approval gates.
 
