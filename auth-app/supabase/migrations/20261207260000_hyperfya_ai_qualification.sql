@@ -309,3 +309,54 @@ begin
 end;
 $$;
 revoke all on function private.enqueue_lead_automation_jobs() from public, anon, authenticated;
+
+
+-- Reserve a bounded number of model calls per workspace and UTC day.
+create table public.lead_ai_usage_daily (
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  usage_date date not null,
+  usage_count integer not null default 0 check (usage_count >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, usage_date)
+);
+
+alter table public.lead_ai_usage_daily enable row level security;
+revoke all on table public.lead_ai_usage_daily from public, anon, authenticated;
+grant select, insert, update on table public.lead_ai_usage_daily to service_role;
+
+create or replace function public.claim_lead_ai_usage_slot(
+  p_workspace_id uuid,
+  p_daily_limit integer
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_claimed boolean := false;
+begin
+  if p_daily_limit is null or p_daily_limit < 1 or p_daily_limit > 1000 then
+    raise exception 'AI_DAILY_LIMIT_INVALID' using errcode = '22023';
+  end if;
+
+  insert into public.lead_ai_usage_daily as usage (
+    workspace_id, usage_date, usage_count
+  )
+  values (
+    p_workspace_id, (now() at time zone 'UTC')::date, 1
+  )
+  on conflict (workspace_id, usage_date)
+  do update set
+    usage_count = usage.usage_count + 1,
+    updated_at = now()
+  where usage.usage_count < p_daily_limit
+  returning true into v_claimed;
+
+  return coalesce(v_claimed, false);
+end;
+$$;
+
+revoke all on function public.claim_lead_ai_usage_slot(uuid,integer) from public, anon, authenticated;
+grant execute on function public.claim_lead_ai_usage_slot(uuid,integer) to service_role;
+
