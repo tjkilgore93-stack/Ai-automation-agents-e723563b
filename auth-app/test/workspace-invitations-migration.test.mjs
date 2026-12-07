@@ -14,9 +14,11 @@ test('invitation records store only token hashes and restrict roles', () => {
   assert.match(sql, /where status = 'pending'/)
 })
 
-test('invitation table has no direct client or service-role table grants', () => {
+test('invitation table denies client access and grants least privilege to service role', () => {
   assert.match(sql, /alter table public\.workspace_invitations enable row level security/)
   assert.match(sql, /revoke all on table public\.workspace_invitations from public, anon, authenticated, service_role/)
+  assert.match(sql, /grant select, insert, update on table public\.workspace_invitations to service_role/)
+  assert.doesNotMatch(sql, /grant [^;]*delete[^;]*workspace_invitations/)
 })
 
 test('all invitation RPCs are service-role-only and use an empty search path', () => {
