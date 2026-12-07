@@ -18,13 +18,13 @@ export async function createLead(formData: FormData) {
     serviceRequested: String(formData.get('service_requested') || ''),
     message: String(formData.get('message') || ''),
   })
-  if (!parsed.ok) redirect('/dashboard/leads?error=invalid')
+  if (!parsed.ok) redirect('/dashboard/leads?workspace=' + encodeURIComponent(workspaceId) + '&error=invalid')
 
   const supabase = await createClient()
   const { userId } = await requireVerifiedUser(supabase)
   const { activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId)
   if (!activeWorkspace || activeWorkspace.id !== workspaceId || !['owner', 'employee'].includes(activeWorkspace.role)) {
-    redirect('/dashboard/leads?error=forbidden')
+    redirect('/dashboard/leads?workspace=' + encodeURIComponent(workspaceId) + '&error=forbidden')
   }
 
   const { error } = await supabase.rpc('create_workspace_lead', {
@@ -40,7 +40,7 @@ export async function createLead(formData: FormData) {
   })
   if (error) {
     console.error('[crm] Manual lead creation failed', { code: error.code })
-    redirect('/dashboard/leads?error=create')
+    redirect('/dashboard/leads?workspace=' + encodeURIComponent(workspaceId) + '&error=create')
   }
 
   redirect('/dashboard/leads?message=created&workspace=' + encodeURIComponent(activeWorkspace.id))
