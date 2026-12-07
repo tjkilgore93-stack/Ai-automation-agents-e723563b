@@ -24,8 +24,8 @@ If the key is absent, the dashboard blocks enabling the AI workflow. If consent 
 
 ## Data handling and limits
 
-- The model request includes only service-request text and the lead's free-text message. The CRM email and phone columns are not selected by the worker.
-- Email and phone patterns in free-text are redacted before the request.
+- The model request includes only service-request text and the lead's free-text message. First and last names are fetched only for local redaction; CRM email and phone columns are not selected by the worker.
+- Names, email addresses, phone numbers, US Social Security number patterns, and common street-address patterns in free text are redacted before the request.
 - Responses API requests set `store: false`.
 - The model is instructed to treat lead text as untrusted input, avoid invented facts and technical repair instructions, and flag gas, carbon-monoxide, fire, smoke, electrical-burning, or immediate-danger language for qualified human escalation.
 - Results are stored in `lead_ai_assessments`, without dedicated contact-identifier columns.
