@@ -1,5 +1,5 @@
 export const AI_QUALIFICATION_PROMPT_VERSION: 'hvac-v1'
-export function buildQualificationInput(lead: { service_requested?: string | null; message?: string | null } | null): {
+export function buildQualificationInput(lead: { first_name?: string | null; last_name?: string | null; service_requested?: string | null; message?: string | null } | null): {
   service_requested: string
   message: string
   input_hash: string
