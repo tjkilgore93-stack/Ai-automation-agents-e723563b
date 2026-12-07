@@ -159,7 +159,7 @@ Run `npm run test:all`, `npm run typecheck`, and `npm run build` from `auth-app/
 
 The draft tenant foundation includes an owner-only team page at `/dashboard/team` for an active workspace owner. It lists the workspace membership roster, supports membership suspension/reactivation through the trusted RPC, creates employee/customer invitations, and allows pending invitations to be revoked.
 
-Invitation acceptance is available at `/invite/accept?token=...`. The server generates a 256-bit random token, stores only its SHA-256 hash, and emails the raw token link through Resend. Acceptance requires an authenticated account with a confirmed email address matching the invitation. The invited role is loaded from the database record; it is never accepted from the browser. Signup and email confirmation preserve the invitation return path.
+Invitation acceptance is available at `/invite/accept?token=...`. The server generates a 256-bit random token, stores only its SHA-256 hash, and emails the raw token link through Resend. Acceptance requires an authenticated account. The server uses the Supabase Auth Admin get-user-by-ID endpoint to verify the signed-in user's email and email-confirmed timestamp, then passes that verified email to the service-role RPC for matching. The RPC does not query the protected `auth.users` schema. The invited role is loaded from the database record; it is never accepted from the browser. Signup and email confirmation preserve the invitation return path.
 
 Required server-only configuration for sending invitations:
 
