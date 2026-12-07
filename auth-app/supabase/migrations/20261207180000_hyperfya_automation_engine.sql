@@ -183,7 +183,7 @@ create or replace function public.set_automation_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   new.updated_at = clock_timestamp();
   return new;
