@@ -21,6 +21,7 @@ on:
       - 'test/automation-cron.test.mjs'
       - 'scripts/**'
       - 'functions/**'
+      - 'migrations/**'
       - 'wrangler.jsonc'
   pull_request:
     paths:
@@ -42,6 +43,7 @@ on:
       - 'test/automation-cron.test.mjs'
       - 'scripts/**'
       - 'functions/**'
+      - 'migrations/**'
       - 'wrangler.jsonc'
 
 permissions:
