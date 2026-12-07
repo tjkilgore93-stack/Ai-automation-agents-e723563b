@@ -139,12 +139,13 @@ export async function createWorkspaceInvitation(formData: FormData) {
   try {
     mailResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from: fromEmail,
         to: [email],
         subject: 'You are invited to a Hyperfya workspace',
-        text: `You have been invited to join a Hyperfya workspace as a ${role}. Accept your invitation within 7 days: ${acceptUrl.toString()}\\n\\nIf you were not expecting this invitation, you can ignore this email.`,
+        text: \`You have been invited to join a Hyperfya workspace as a \${role}. Accept your invitation within 7 days: \${acceptUrl.toString()}\n\nIf you were not expecting this invitation, you can ignore this email.\`,
         html: `<p>You have been invited to join a Hyperfya workspace as a <strong>${role}</strong>.</p><p><a href="${acceptUrl.toString()}">Accept your invitation</a></p><p>This invitation expires in 7 days. If you were not expecting it, you can ignore this email.</p>`,
       }),
     })
