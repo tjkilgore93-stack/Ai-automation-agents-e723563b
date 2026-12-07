@@ -27,15 +27,22 @@ test('scheduler refuses to run without the internal worker secret', async () => 
   )
 })
 
-test('scheduler refuses non-HTTPS or non-internal endpoints', async () => {
-  await assert.rejects(
-    runAutomationWorker(env({ HYPERFYA_AUTOMATION_WORKER_URL: 'http://auth.hyperfya.com/api/internal/automation/run' })),
-    /HTTPS internal automation route/
-  )
-  await assert.rejects(
-    runAutomationWorker(env({ HYPERFYA_AUTOMATION_WORKER_URL: 'https://auth.hyperfya.com/api/leads' })),
-    /HTTPS internal automation route/
-  )
+test('scheduler refuses endpoints outside the exact approved auth origin and route', async () => {
+  for (const HYPERFYA_AUTOMATION_WORKER_URL of [
+    'http://auth.hyperfya.com/api/internal/automation/run',
+    'https://attacker.example/api/internal/automation/run',
+    'https://auth.hyperfya.com:8443/api/internal/automation/run',
+    'https://user:pass@auth.hyperfya.com/api/internal/automation/run',
+    'https://auth.hyperfya.com/api/leads',
+    'https://auth.hyperfya.com/api/internal/automation/run?debug=1'
+  ]) {
+    await assert.rejects(
+      runAutomationWorker(env({ HYPERFYA_AUTOMATION_WORKER_URL }), async () => {
+        throw new Error('network must not be called')
+      }),
+      /approved HTTPS auth origin/
+    )
+  }
 })
 
 test('scheduler calls the authenticated internal worker using the real route response contract', async () => {
@@ -44,6 +51,7 @@ test('scheduler calls the authenticated internal worker using the real route res
     calls += 1
     assert.equal(url, endpoint)
     assert.equal(options.method, 'POST')
+    assert.equal(options.redirect, 'error')
     assert.equal(options.headers.Authorization, `Bearer ${secret}`)
     assert.equal(options.headers['Cache-Control'], 'no-store')
     assert.deepEqual(JSON.parse(options.body), { limit: 2 })
@@ -63,6 +71,17 @@ test('scheduler rejects malformed successful responses instead of reporting a fa
     }), { status: 200 })),
     /invalid response/
   )
+})
+
+test('scheduler rejects batch sizes outside the enforced 1–2 range', async () => {
+  for (const HYPERFYA_AUTOMATION_BATCH_SIZE of ['0', '3', '1.5', 'not-a-number']) {
+    await assert.rejects(
+      runAutomationWorker(env({ HYPERFYA_AUTOMATION_BATCH_SIZE }), async () => {
+        throw new Error('network must not be called')
+      }),
+      /between 1 and 2/
+    )
+  }
 })
 
 test('scheduler fails closed when the internal worker rejects the batch', async () => {
