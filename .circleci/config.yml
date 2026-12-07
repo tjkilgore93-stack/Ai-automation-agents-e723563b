@@ -92,6 +92,7 @@ jobs:
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207180000_hyperfya_automation_engine.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_hyperfya_message_approval.sql
       - run:
           name: Execute tenant RLS and privilege pgTAP suite
           command: |
@@ -150,6 +151,21 @@ jobs:
             fi
             if ! grep -Fxq '1..34' <<< "$automation_test_output"; then
               echo "Automation engine pgTAP did not report the expected 34-test plan."
+              exit 1
+            fi
+      - run:
+          name: Execute message approval pgTAP suite
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            approval_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_message_approval.test.sql)"
+            printf '%s\\n' "$approval_test_output"
+            if grep -Eq '^not ok ' <<< "$approval_test_output"; then
+              echo "Message approval pgTAP reported one or more failed assertions."
+              exit 1
+            fi
+            if ! grep -Fxq '1..15' <<< "$approval_test_output"; then
+              echo "Message approval pgTAP did not report the expected 15-test plan."
               exit 1
             fi
       - run:
