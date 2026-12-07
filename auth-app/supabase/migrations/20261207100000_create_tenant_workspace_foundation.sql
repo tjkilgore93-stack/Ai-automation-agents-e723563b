@@ -121,6 +121,15 @@ begin
   if p_founder_user_id is null then
     raise exception 'INVALID_FOUNDER' using errcode = '22023';
   end if;
+  if not exists (
+    select 1
+    from public.workspace_roles as founder_role
+    where founder_role.user_id = p_founder_user_id
+      and founder_role.role = 'founder'
+      and founder_role.status = 'active'
+  ) then
+    raise exception 'FOUNDER_NOT_AUTHORIZED' using errcode = '42501';
+  end if;
 
   insert into public.workspaces (name, slug, created_by)
   values (btrim(p_name), p_slug, p_founder_user_id)
