@@ -78,6 +78,27 @@ select is(
  'lead is attributed to its configured source'
 );
 select is(
+ (select status from public.leads where id=:'intake_lead_id'::uuid),
+ 'new',
+ 'website intake starts in the new pipeline stage'
+);
+select is(
+ (select priority from public.leads where id=:'intake_lead_id'::uuid),
+ 'normal',
+ 'website intake cannot choose an elevated priority'
+);
+select is(
+ (select email from public.leads where id=:'intake_lead_id'::uuid),
+ 'jamie@example.com',
+ 'website intake normalizes email casing and whitespace'
+);
+select is(
+ (select captured_from from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='service_response'),
+ 'website',
+ 'website consent records preserve their capture source'
+);
+select is(
  (select count(*)::integer from public.lead_events
   where lead_id=:'intake_lead_id'::uuid and event_type='lead.created'),
  1,
