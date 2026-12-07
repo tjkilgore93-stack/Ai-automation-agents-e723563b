@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(43);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -82,6 +82,24 @@ select is(
  'new workspace receives one default lead-response workflow'
 );
 select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='24-hour follow-up draft'),
+ 1,
+ 'new workspace receives one default 24-hour follow-up workflow'
+);
+select is(
+ (select enabled from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='24-hour follow-up draft'),
+ false,
+ 'default follow-up workflow is disabled until owner configuration'
+);
+select is(
+ (select status from public.message_templates
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Default follow-up'),
+ 'draft',
+ 'default follow-up template is a draft and cannot be sent'
+);
+select is(
  (select enabled from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Immediate lead response draft'),
  false,
@@ -106,13 +124,13 @@ select set_config('request.jwt.claim.role','authenticated',true);
 select is(
  (select count(*)::integer from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
- 1,
- 'active workspace owner can read their workflow configuration'
+ 2,
+ 'active workspace owner can read both workflow configurations'
 );
 select lives_ok(
- $$update public.automation_workflows set enabled=true
+ $update public.automation_workflows set enabled=true
    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-     and name='Immediate lead response draft'$$,
+     and name in ('Immediate lead response draft','24-hour follow-up draft')$,
  'workspace owner can enable the lead-response workflow'
 );
 select lives_ok(
@@ -130,6 +148,25 @@ select is(
  'lead-created trigger atomically enqueues one response draft job'
 );
 select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+ 1,
+ 'lead-created trigger atomically enqueues one delayed follow-up draft job'
+);
+select ok(
+ (select scheduled_at between now() + interval '23 hours' and now() + interval '25 hours'
+  from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and job_type='followup_draft' limit 1),
+ 'follow-up job is scheduled approximately 24 hours after lead creation'
+);
+select is(
+ (select payload->>'template_name' from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+ 'Default follow-up',
+ 'follow-up job selects its dedicated draft template'
+);
+select is(
  (select payload->>'requires_approval' from public.automation_jobs
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
  'true',
@@ -139,12 +176,24 @@ select is(
  (select count(*)::integer from public.automation_jobs
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     and idempotency_key like 'lead.created:%'),
- 1,
- 'lead-created job has a stable workspace-scoped idempotency key'
+ 2,
+ 'both lead-created jobs have stable workspace-scoped idempotency keys'
 );
 select id as automation_lead_id from public.leads
  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
    and email='automation-lead@example.test' limit 1
+\gset
+select lives_ok(
+ $select public.create_workspace_lead(
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
+   'Followup', 'Cancel', 'followup-cancel@example.test', null,
+   null, 'HVAC repair', 'Already contacted'
+ )$,
+ 'a second lead can enter the follow-up lifecycle'
+);
+select id as followup_lead_id from public.leads
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and email='followup-cancel@example.test' limit 1
 \gset
 reset role;
 
@@ -173,12 +222,25 @@ select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111'
 select set_config('request.jwt.claim.role','authenticated',true);
 select lives_ok(
  format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'contacted'),
+ 'first contact can be recorded for a follow-up lead'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='followup_draft'),
+ 'cancelled',
+ 'first contact cancels the scheduled follow-up job'
+);
+select lives_ok(
+ format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id', 'booked'),
  'workspace owner can book the lead'
 );
 select is(
  (select status from public.automation_jobs
-  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'automation_lead_id'::uuid and job_type='followup_draft'),
  'cancelled',
  'booking a lead cancels pending follow-up jobs'
 );
@@ -189,7 +251,8 @@ select lives_ok(
 );
 select is(
  (select status from public.automation_jobs
-  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'automation_lead_id'::uuid and job_type='response_draft'),
  'cancelled',
  'revoking matching consent cancels pending response jobs'
 );
