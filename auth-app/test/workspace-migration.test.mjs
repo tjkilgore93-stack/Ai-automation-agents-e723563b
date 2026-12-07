@@ -19,8 +19,8 @@ test('tenant workspace tables enforce valid state and roles independently', () =
 })
 
 test('workspace names reject whitespace-only values and enforce the full stored length', () => {
-  assert.match(sql, /name text not null check \(name ~ '\[\^[:space:]\]' and char_length\(name\) between 1 and 120\)/)
-  assert.match(sql, /p_name !~ '\[\^[:space:]\]' or char_length\(p_name\) not between 1 and 120/)
+  assert.ok(sql.includes("name text not null check (name ~ '[^[:space:]]' and char_length(name) between 1 and 120)"))
+  assert.ok(sql.includes("p_name !~ '[^[:space:]]' or char_length(p_name) not between 1 and 120"))
 })
 
 test('both tenant tables enable row-level security', () => {
