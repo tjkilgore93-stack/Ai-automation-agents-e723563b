@@ -19,7 +19,7 @@ The website server sends:
 - `Authorization: Bearer <shared-ingest-secret>`
 - `Origin: https://the-exact-website-origin.example`
 - `Idempotency-Key: <stable-per-lead-request-key>`
-- JSON body containing `sourceToken`, `firstName`, `lastName`, `email`, `phone`, `company`, `serviceRequested`, `message`, `consent`, and optional `marketingConsent`.
+- JSON body containing `sourceToken`, `firstName`, `lastName`, `email`, `phone`, `company`, `serviceRequested`, `message`, `consent`, and optional `marketingConsent` and `aiProcessingConsent`.
 
 Example (use environment variables; never literal secrets):
 
@@ -41,7 +41,7 @@ curl --fail-with-body --request POST "$HYPERFYA_CRM_INTAKE_URL" \
   }'
 ```
 
-The source must be active, intake-enabled, and allow the exact Origin. A service-response consent value of `true` is mandatory. Marketing consent is separate and defaults to false. The database resolves the workspace from the hashed source token; the caller cannot submit a workspace ID.
+The source must be active, intake-enabled, and allow the exact Origin. A service-response consent value of `true` is mandatory. Marketing consent and AI-processing consent are separate and default to false. AI qualification is only queued when `aiProcessingConsent: true` is explicitly supplied; the lead's email and phone are not sent to the model. The database resolves the workspace from the hashed source token; the caller cannot submit a workspace ID.
 
 ## Responses
 
