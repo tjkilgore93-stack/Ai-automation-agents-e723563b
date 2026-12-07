@@ -334,18 +334,18 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.match(html, /Discuss managed service/);
   assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
   assert.equal(html.split('</html>').length - 1, 1);
-  assert.equal((html.match(/id="lead-form"/g) || []).length, 1);
+  assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.ok(appScript.includes("document.querySelector('#lead-form')"));
+  assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
-  assert.match(appScript, /if \(status\) status\.textContent = 'Preparing secure checkout\.\.\.'/);
-  assert.doesNotMatch(appScript, /managed-growth-form/);
-  assert.ok(!appScript.includes('/api/subscription/checkout'));
+  assert.match(appScript, /if \(status\) status\.textContent = message/);
+  assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
+  assert.ok(appScript.includes('/api/subscription/checkout'));
 });
 test('HVAC call-handling scorecard is publicly served from the explicit asset allowlist', async () => {
   const response = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));

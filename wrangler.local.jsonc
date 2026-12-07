@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hyperfya-funnel-local",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-06",
+  "d1_databases": [
+    {
+      "binding": "HYPERFYA_DB",
+      "database_name": "hyperfya-funnel",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "preview_database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "./migrations"
+    }
+  ]
+}
