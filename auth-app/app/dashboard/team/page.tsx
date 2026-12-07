@@ -49,6 +49,8 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
     'site-config': 'The public site URL is invalid.',
     'invite-create': 'The invitation could not be created.',
     'invite-email': 'The invitation record was created, but email delivery failed. Revoke it before issuing a replacement.',
+    'invite-email-revoked': 'Email delivery failed. The pending invitation was automatically revoked; you can safely try again.',
+    'invite-rate-limit': 'This workspace has reached the invitation limit of 20 invitations per owner per hour. Try again later.',
     'invite-revoke': 'The invitation could not be revoked.',
     'member-update': 'The membership status could not be changed. Check whether this is the last active owner.',
   }
