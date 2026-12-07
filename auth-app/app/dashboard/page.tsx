@@ -56,7 +56,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {workspaceRole === 'founder' && (
             <section className="profile-card" aria-labelledby="create-workspace-heading">
               <div className="section-heading compact"><div><span className="eyebrow">FOUNDER CONTROLS</span><h2 id="create-workspace-heading">Create a business workspace</h2></div></div>
-              <p className="profile-email">Provision a separate tenant and assign your founder account its first administrator membership.</p>
+              <p className="profile-email">Provision a separate tenant and assign your founder account its owner membership.</p>
               <form action={createWorkspace} className="profile-form">
                 <label htmlFor="workspace_name">Business or workspace name</label>
                 <input id="workspace_name" name="workspace_name" required minLength={2} maxLength={120} placeholder="e.g. Hyperfya" />
@@ -72,7 +72,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
           {!workspaceRole && <p className="workspace-notice" role="status">Your legacy founder/employee role has not been assigned. Tenant access is independently controlled by active workspace membership.</p>}
           {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
-          {params.message === 'workspace-created' && <p className="workspace-notice" role="status">Workspace created and your administrator membership assigned.</p>}
+          {params.message === 'workspace-created' && <p className="workspace-notice" role="status">Workspace created and your owner membership assigned.</p>}
           {params.error?.startsWith('workspace-') && <p className="workspace-notice error" role="alert">Workspace provisioning could not be completed. Check the name, founder permissions, and server configuration.</p>}
           {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}
 
