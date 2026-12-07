@@ -38,7 +38,7 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
 
 async function processQualificationSummary(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
   const { data: lead, error: leadError } = await admin.from('leads')
-    .select('email,phone,service_requested,message')
+    .select('service_requested,message')
     .eq('workspace_id', job.workspace_id)
     .eq('id', job.lead_id)
     .maybeSingle()
@@ -48,24 +48,17 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     return 'skipped'
   }
 
-  const channel = lead.email ? 'email' : lead.phone ? 'phone' : null
-  if (!channel) {
-    await complete(admin, job, { status: 'skipped', reason: 'NO_CONTACT_CHANNEL' })
-    return 'skipped'
-  }
-
   const { data: consent, error: consentError } = await admin.from('lead_consents')
-    .select('granted')
+    .select('granted,channel')
     .eq('workspace_id', job.workspace_id)
     .eq('lead_id', job.lead_id)
-    .eq('channel', channel)
     .eq('purpose', 'ai_processing')
     .order('captured_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(1)
     .maybeSingle()
   if (consentError) throw new Error('AI_CONSENT_LOOKUP_FAILED')
-  if (!consent?.granted) {
+  if (!consent?.granted || !['email', 'phone', 'sms'].includes(consent.channel)) {
     await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
     return 'skipped'
   }
@@ -96,7 +89,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   const { data: assessmentId, error: saveError } = await admin.rpc('save_lead_ai_assessment', {
     p_workspace_id: job.workspace_id,
     p_lead_id: job.lead_id,
-    p_channel: channel,
+    p_channel: consent.channel,
     p_model: model,
     p_prompt_version: AI_QUALIFICATION_PROMPT_VERSION,
     p_input_hash: qualificationInput.input_hash,
