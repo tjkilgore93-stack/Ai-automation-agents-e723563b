@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { isInvalidSessionError, logAuthVerificationFailure } from '@/lib/supabase/auth-errors.mjs'
 import { getTenantWorkspaces } from '@/lib/workspace/tenant'
 import { isUuid } from '@/lib/crm/validation.mjs'
 
@@ -30,8 +30,22 @@ export async function PATCH(request: Request, context: { params: Promise<{ sourc
   if (typeof workspaceId !== 'string' || !isUuid(workspaceId)) return json(400, { error: 'invalid_workspace' })
 
   const supabase = await createClient()
-  const { userId } = await requireVerifiedUser(supabase)
-  const { activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId)
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims()
+  if (claimsError) {
+    if (isInvalidSessionError(claimsError)) return json(401, { error: 'unauthenticated' })
+    logAuthVerificationFailure(claimsError, 'lead-source-api')
+    return json(503, { error: 'authentication_unavailable' })
+  }
+  const claims = claimsData?.claims as Record<string, unknown> | undefined
+  const userId = claims?.sub
+  if (typeof userId !== 'string' || !userId) return json(401, { error: 'unauthenticated' })
+
+  let activeWorkspace
+  try {
+    ({ activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId))
+  } catch {
+    return json(503, { error: 'workspace_lookup_unavailable' })
+  }
   if (!activeWorkspace || activeWorkspace.id !== workspaceId || activeWorkspace.role !== 'owner') {
     return json(403, { error: 'workspace_owner_required' })
   }
