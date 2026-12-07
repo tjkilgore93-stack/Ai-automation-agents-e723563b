@@ -27,7 +27,7 @@ Example (use environment variables; never literal secrets):
 curl --fail-with-body --request POST "$HYPERFYA_CRM_INTAKE_URL" \
   --header "Authorization: Bearer $HYPERFYA_LEAD_INGEST_SECRET" \
   --header "Origin: https://your-website.example" \
-  --header "Idempotency-Key: website-lead-<stable-request-id>" \
+  --header "Idempotency-Key: website-lead-01234567-89ab-cdef" \
   --header "Content-Type: application/json" \
   --data '{
     "sourceToken": "'"$HYPERFYA_LEAD_SOURCE_TOKEN"'",
