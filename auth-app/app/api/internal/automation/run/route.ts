@@ -217,14 +217,17 @@ async function processResponseDraft(admin: ReturnType<typeof createAdminClient>,
     return 'skipped'
   }
 
+  const templateName = typeof job.payload?.template_name === 'string'
+    ? job.payload.template_name
+    : job.job_type === 'followup_draft' ? 'Default follow-up' : 'Default lead response'
   const [{ data: workspace, error: workspaceError }, { data: template, error: templateError }] = await Promise.all([
     admin.from('workspaces').select('name').eq('id', job.workspace_id).maybeSingle(),
     admin.from('message_templates').select('id,subject,body,requires_approval')
       .eq('workspace_id', job.workspace_id)
+      .eq('name', templateName)
       .eq('channel', 'email')
       .eq('purpose', 'service_response')
       .eq('status', 'active')
-      .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
   ])
@@ -321,7 +324,7 @@ export async function POST(request: Request) {
   const result = { claimed: jobs?.length || 0, drafted: 0, sent: 0, skipped: 0, failed: 0 }
   for (const job of jobs || []) {
     try {
-      if (job.job_type === 'response_draft') {
+      if (job.job_type === 'response_draft' || job.job_type === 'followup_draft') {
         const outcome = await processResponseDraft(admin, job)
         if (outcome === 'pending_approval') result.drafted += 1
         else result.skipped += 1
