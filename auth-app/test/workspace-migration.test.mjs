@@ -59,6 +59,7 @@ test('workspace provisioning is atomic and callable only by service role', () =>
 
 test('membership status changes require an active owner and preserve the last owner', () => {
   assert.ok(sql.includes('create or replace function public.set_workspace_membership_status'))
+  assert.ok(sql.includes('security invoker'))
   assert.ok(sql.includes('workspace.status = \'active\''))
   assert.ok(sql.includes('actor_membership.role = \'owner\''))
   assert.ok(sql.includes('for update'))
