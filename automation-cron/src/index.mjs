@@ -17,7 +17,7 @@ export async function runAutomationWorker(env, fetchImpl = globalThis.fetch) {
 
   const limit = Number(env.HYPERFYA_AUTOMATION_BATCH_SIZE ?? 2);
   if (!Number.isInteger(limit) || limit < 1 || limit > 2) {
-    throw new Error('HYPERFYA_AUTOMATION_BATCH_SIZE must be an integer between 1 and 10.');
+    throw new Error('HYPERFYA_AUTOMATION_BATCH_SIZE must be an integer between 1 and 2.');
   }
 
   const response = await fetchImpl(url.toString(), {
@@ -35,19 +35,16 @@ export async function runAutomationWorker(env, fetchImpl = globalThis.fetch) {
   if (!response.ok) {
     throw new Error(`Internal automation endpoint returned HTTP ${response.status}.`);
   }
-  if (!result || result.ok !== true) {
+
+  // Match the actual route response: { claimed, drafted, assessed, sent, skipped, failed }.
+  // The route does not wrap this object in an { ok: true } envelope.
+  const counters = ['claimed', 'drafted', 'assessed', 'sent', 'skipped', 'failed'];
+  if (!result || typeof result !== 'object' || Array.isArray(result)
+    || counters.some((key) => !Number.isSafeInteger(result[key]) || result[key] < 0)) {
     throw new Error('Internal automation endpoint returned an invalid response.');
   }
 
-  return {
-    ok: true,
-    claimed: Number(result.claimed || 0),
-    drafted: Number(result.drafted || 0),
-    assessed: Number(result.assessed || 0),
-    sent: Number(result.sent || 0),
-    skipped: Number(result.skipped || 0),
-    failed: Number(result.failed || 0)
-  };
+  return { ok: true, ...Object.fromEntries(counters.map((key) => [key, result[key]])) };
 }
 
 export default {
