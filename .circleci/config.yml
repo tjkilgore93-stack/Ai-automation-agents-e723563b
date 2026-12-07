@@ -1,7 +1,38 @@
 version: 2.1
 
 jobs:
-  verify-hyperfya-auth:
+  node-validation:
+    parameters:
+      node-version:
+        type: string
+    docker:
+      - image: cimg/node:<< parameters.node-version >>
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci
+      - run:
+          name: Build application
+          command: npm run build
+      - run:
+          name: Run application tests
+          command: npm test
+
+  python-conversion-validation:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Run dependency-free Core AI conversion tests
+          command: |
+            cd model-conversion
+            PYTHONPATH=src python -m unittest discover -s tests -v
+
+  hyperfya-auth-validation:
     docker:
       - image: cimg/node:22.16.0
     working_directory: ~/project
@@ -42,6 +73,11 @@ jobs:
           command: cd auth-app && npm run build
 
 workflows:
-  hyperfya-auth-validation:
+  hyperfya-validation:
     jobs:
-      - verify-hyperfya-auth
+      - node-validation:
+          matrix:
+            parameters:
+              node-version: ["22", "24", "26"]
+      - python-conversion-validation
+      - hyperfya-auth-validation
