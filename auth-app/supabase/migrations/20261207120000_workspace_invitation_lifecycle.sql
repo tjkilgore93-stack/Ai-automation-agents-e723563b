@@ -1,6 +1,6 @@
 -- Workspace invitation lifecycle primitives for Hyperfya.
--- All mutations are trusted server operations; no client table grants are issued.
--- Raw invitation tokens must be generated and hashed by server code. Only the hash is stored.
+-- Raw 256-bit invitation tokens are generated and hashed by the server; only hashes are stored.
+-- All privileged RPCs run as invoker under the server-only service_role, with least-privilege grants.
 
 create table if not exists public.workspace_invitations (
   id uuid primary key default gen_random_uuid(),
@@ -37,7 +37,6 @@ alter table public.workspace_audit_events
 alter table public.workspace_audit_events
   add constraint workspace_audit_events_resource_type_check
   check (resource_type in ('workspace', 'membership', 'invitation'));
-
 alter table public.workspace_audit_events
   add constraint workspace_audit_events_action_check
   check (action in (
@@ -49,8 +48,8 @@ alter table public.workspace_audit_events
     'workspace.invitation_accepted'
   ));
 
--- Create an invitation after verifying an active owner in the target workspace.
--- p_token_hash is SHA-256(raw_token); the raw token must never reach the database.
+-- Owner-authorized invitation creation. The parent workspace lock serializes
+-- rate-limit checks and the one-pending-invitation-per-email constraint.
 create or replace function public.create_workspace_invitation(
   p_workspace_id uuid,
   p_actor_user_id uuid,
@@ -60,7 +59,13 @@ create or replace function public.create_workspace_invitation(
   p_expires_at timestamptz,
   p_request_id uuid
 )
-returns table (invitation_id uuid, invitation_email text, invitation_role text, invitation_expires_at timestamptz, already_created boolean)
+returns table (
+  invitation_id uuid,
+  invitation_email text,
+  invitation_role text,
+  invitation_expires_at timestamptz,
+  already_created boolean
+)
 language plpgsql
 security invoker
 set search_path = ''
@@ -101,7 +106,8 @@ begin
        or v_invitation.workspace_id <> p_workspace_id then
       raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
     end if;
-    return query select v_invitation.id, v_invitation.email, v_invitation.role, v_invitation.expires_at, true;
+    return query
+      select v_invitation.id, v_invitation.email, v_invitation.role, v_invitation.expires_at, true;
     return;
   end if;
 
@@ -117,7 +123,7 @@ begin
 
   v_email := lower(btrim(coalesce(p_email, '')));
   if char_length(v_email) not between 3 and 320
-     or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
+     or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' then
     raise exception 'INVALID_INVITATION_EMAIL' using errcode = '22023';
   end if;
   if p_role is null or p_role not in ('employee', 'customer') then
@@ -155,22 +161,29 @@ begin
     jsonb_build_object('role', p_role, 'expires_at', p_expires_at)
   );
 
-  return query select v_invitation.id, v_invitation.email, v_invitation.role, v_invitation.expires_at, false;
+  return query
+    select v_invitation.id, v_invitation.email, v_invitation.role, v_invitation.expires_at, false;
 end;
 $$;
 
 revoke all on function public.create_workspace_invitation(uuid, uuid, text, text, text, timestamptz, uuid) from public, anon, authenticated;
 grant execute on function public.create_workspace_invitation(uuid, uuid, text, text, text, timestamptz, uuid) to service_role;
 
--- Accept only for the authenticated, email-confirmed account matching the invite.
--- The membership role comes from the stored invitation, never from the caller.
+-- The server verifies the authenticated user's email and email_confirmed_at
+-- through Supabase Auth Admin, then supplies that verified email. This RPC
+-- compares it with the invitation and derives the role from the stored row.
 create or replace function public.accept_workspace_invitation(
   p_token_hash text,
   p_user_id uuid,
   p_user_email text,
   p_request_id uuid
 )
-returns table (membership_id uuid, workspace_id uuid, membership_role text, already_accepted boolean)
+returns table (
+  membership_id uuid,
+  workspace_id uuid,
+  membership_role text,
+  already_accepted boolean
+)
 language plpgsql
 security invoker
 set search_path = ''
@@ -205,227 +218,6 @@ begin
   v_email := lower(btrim(coalesce(p_user_email, '')));
   if char_length(v_email) not between 3 and 320
      or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' then
-  select * into v_invitation
-    from public.workspace_invitations as invitation
-   where invitation.token_hash = p_token_hash
-   for update;
-  if not found then
-    raise exception 'INVITATION_NOT_FOUND' using errcode = 'P0002';
-  end if;
-  if v_invitation.status <> 'pending' then
-    raise exception 'INVITATION_NOT_PENDING' using errcode = '42501';
-  end if;
-  if v_invitation.expires_at <= now() then
-    raise exception 'INVITATION_EXPIRED' using errcode = '42501';
-  end if;
-  if v_invitation.email <> v_email then
-    raise exception 'INVITATION_EMAIL_MISMATCH' using errcode = '42501';
-  end if;
-  if not exists (
-    select 1 from public.workspaces as workspace
-     where workspace.id = v_invitation.workspace_id
-       and workspace.status = 'active'
-  ) then
-    raise exception 'WORKSPACE_NOT_ACTIVE' using errcode = '42501';
-  end if;
-
-  if exists (
-    select 1 from public.workspace_memberships as existing_membership
-     where existing_membership.workspace_id = v_invitation.workspace_id
-       and existing_membership.user_id = p_user_id
-  ) then
-    raise exception 'USER_ALREADY_MEMBER' using errcode = '23505';
-  end if;
-
-  insert into public.workspace_memberships (workspace_id, user_id, role, status)
-  values (v_invitation.workspace_id, p_user_id, v_invitation.role, 'active')
-  returning id into v_membership_id;
-
-  update public.workspace_invitations
-     set status = 'accepted', accepted_by = p_user_id, accepted_at = now()
-   where id = v_invitation.id;
-
-  insert into public.workspace_audit_events (
-    workspace_id, actor_user_id, action, resource_type, resource_id, request_id, details
-  )
-  values (
-    v_invitation.workspace_id, p_user_id, 'workspace.invitation_accepted',
-    'membership', v_membership_id, p_request_id,
-    jsonb_build_object('invitation_id', v_invitation.id, 'role', v_invitation.role)
-  );
-
-  return query select v_membership_id, v_invitation.workspace_id, v_invitation.role, false;
-end;
-$$;
-
-revoke all on function public.accept_workspace_invitation(text, uuid, text, uuid) from public, anon, authenticated;
-grant execute on function public.accept_workspace_invitation(text, uuid, text, uuid) to service_role;
-
--- Revoke a pending invitation without exposing direct table mutation to clients.
-create or replace function public.revoke_workspace_invitation(
-  p_workspace_id uuid,
-  p_invitation_id uuid,
-  p_actor_user_id uuid,
-  p_request_id uuid
-)
-returns table (invitation_id uuid, invitation_status text, already_revoked boolean)
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  v_invitation public.workspace_invitations%rowtype;
-  v_existing public.workspace_audit_events%rowtype;
-begin
-  if p_workspace_id is null or p_invitation_id is null
-     or p_actor_user_id is null or p_request_id is null then
-    raise exception 'INVALID_INVITATION_REVOCATION' using errcode = '22023';
-  end if;
-
-  perform 1
-    from public.workspaces as workspace
-   where workspace.id = p_workspace_id
-     and workspace.status = 'active'
-   for update;
-  if not found then
-    raise exception 'WORKSPACE_NOT_ACTIVE' using errcode = '42501';
-  end if;
-
-  if not exists (
-    select 1 from public.workspace_memberships as membership
-     where membership.workspace_id = p_workspace_id
-       and membership.user_id = p_actor_user_id
-       and membership.role = 'owner'
-       and membership.status = 'active'
-  ) then
-    raise exception 'WORKSPACE_OWNER_REQUIRED' using errcode = '42501';
-  end if;
-
-  select * into v_existing
-    from public.workspace_audit_events
-   where request_id = p_request_id;
-  if found then
-    if v_existing.actor_user_id <> p_actor_user_id
-       or v_existing.workspace_id <> p_workspace_id
-       or v_existing.resource_type <> 'invitation'
-       or v_existing.action <> 'workspace.invitation_revoked' then
-      raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
-    end if;
-    return query select v_existing.resource_id, 'revoked'::text, true;
-    return;
-  end if;
-
-  select * into v_invitation
-    from public.workspace_invitations as invitation
-   where invitation.id = p_invitation_id
-     and invitation.workspace_id = p_workspace_id
-   for update;
-  if not found then
-    raise exception 'INVITATION_NOT_FOUND' using errcode = 'P0002';
-  end if;
-  if v_invitation.status <> 'pending' then
-    raise exception 'INVITATION_NOT_PENDING' using errcode = '42501';
-  end if;
-
-  update public.workspace_invitations
-     set status = 'revoked'
-   where id = v_invitation.id;
-
-  insert into public.workspace_audit_events (
-    workspace_id, actor_user_id, action, resource_type, resource_id, request_id, details
-  )
-  values (
-    p_workspace_id, p_actor_user_id, 'workspace.invitation_revoked',
-    'invitation', v_invitation.id, p_request_id,
-    jsonb_build_object('role', v_invitation.role)
-  );
-
-  return query select v_invitation.id, 'revoked'::text, false;
-end;
-$$;
-
-revoke all on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) to service_role;
-
-
--- Active owners may inspect the member roster for their own workspace.
-create or replace function public.is_active_workspace_owner(p_workspace_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-      from public.workspace_memberships as membership
-      join public.workspaces as workspace on workspace.id = membership.workspace_id
-     where membership.workspace_id = p_workspace_id
-       and membership.user_id = (select auth.uid())
-       and membership.role = 'owner'
-       and membership.status = 'active'
-       and workspace.status = 'active'
-  );
-$$;
-revoke all on function public.is_active_workspace_owner(uuid) from public, anon;
-grant execute on function public.is_active_workspace_owner(uuid) to authenticated;
-
-drop policy if exists workspace_memberships_select_own on public.workspace_memberships;
-create policy workspace_memberships_select_own_or_owner_roster
-  on public.workspace_memberships
-  for select
-  to authenticated
-  using (
-    (select auth.uid()) = user_id
-    or (select public.is_active_workspace_owner(workspace_id))
-  );
-
--- Owner-scoped invitation listing. No raw token or token hash is returned.
-create or replace function public.list_workspace_invitations(
-  p_workspace_id uuid,
-  p_actor_user_id uuid
-)
-returns table (
-  invitation_id uuid,
-  invitation_email text,
-  invitation_role text,
-  invitation_status text,
-  invitation_expires_at timestamptz,
-  invitation_created_at timestamptz
-)
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-begin
-  if p_workspace_id is null or p_actor_user_id is null then
-    raise exception 'INVALID_INVITATION_LIST_REQUEST' using errcode = '22023';
-  end if;
-  if not exists (
-    select 1 from public.workspaces as workspace
-     where workspace.id = p_workspace_id and workspace.status = 'active'
-  ) or not exists (
-    select 1 from public.workspace_memberships as membership
-     where membership.workspace_id = p_workspace_id
-       and membership.user_id = p_actor_user_id
-       and membership.role = 'owner'
-       and membership.status = 'active'
-  ) then
-    raise exception 'WORKSPACE_OWNER_REQUIRED' using errcode = '42501';
-  end if;
-
-  return query
-    select invitation.id, invitation.email, invitation.role, invitation.status,
-           invitation.expires_at, invitation.created_at
-      from public.workspace_invitations as invitation
-     where invitation.workspace_id = p_workspace_id
-     order by invitation.created_at desc
-     limit 100;
-end;
-$$;
-revoke all on function public.list_workspace_invitations(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.list_workspace_invitations(uuid, uuid) to service_role;
- then
     raise exception 'CONFIRMED_ACCOUNT_REQUIRED' using errcode = '42501';
   end if;
 
@@ -452,6 +244,13 @@ grant execute on function public.list_workspace_invitations(uuid, uuid) to servi
   ) then
     raise exception 'WORKSPACE_NOT_ACTIVE' using errcode = '42501';
   end if;
+  if exists (
+    select 1 from public.workspace_memberships as existing_membership
+     where existing_membership.workspace_id = v_invitation.workspace_id
+       and existing_membership.user_id = p_user_id
+  ) then
+    raise exception 'USER_ALREADY_MEMBER' using errcode = '23505';
+  end if;
 
   insert into public.workspace_memberships (workspace_id, user_id, role, status)
   values (v_invitation.workspace_id, p_user_id, v_invitation.role, 'active')
@@ -470,14 +269,15 @@ grant execute on function public.list_workspace_invitations(uuid, uuid) to servi
     jsonb_build_object('invitation_id', v_invitation.id, 'role', v_invitation.role)
   );
 
-  return query select v_membership_id, v_invitation.workspace_id, v_invitation.role, false;
+  return query
+    select v_membership_id, v_invitation.workspace_id, v_invitation.role, false;
 end;
 $$;
 
-revoke all on function public.accept_workspace_invitation(text, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.accept_workspace_invitation(text, uuid, uuid) to service_role;
+revoke all on function public.accept_workspace_invitation(text, uuid, text, uuid) from public, anon, authenticated;
+grant execute on function public.accept_workspace_invitation(text, uuid, text, uuid) to service_role;
 
--- Revoke a pending invitation without exposing direct table mutation to clients.
+-- Revoke a pending invitation without exposing direct client table mutation.
 create or replace function public.revoke_workspace_invitation(
   p_workspace_id uuid,
   p_invitation_id uuid,
@@ -563,8 +363,8 @@ $$;
 revoke all on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) to service_role;
 
-
--- Active owners may inspect the member roster for their own workspace.
+-- RLS owner predicate: SECURITY DEFINER is limited to authenticated sessions
+-- and binds its decision to auth.uid(), never to a caller-supplied user ID.
 create or replace function public.is_active_workspace_owner(p_workspace_id uuid)
 returns boolean
 language sql
@@ -587,6 +387,7 @@ revoke all on function public.is_active_workspace_owner(uuid) from public, anon;
 grant execute on function public.is_active_workspace_owner(uuid) to authenticated;
 
 drop policy if exists workspace_memberships_select_own on public.workspace_memberships;
+drop policy if exists workspace_memberships_select_own_or_owner_roster on public.workspace_memberships;
 create policy workspace_memberships_select_own_or_owner_roster
   on public.workspace_memberships
   for select
@@ -631,7 +432,11 @@ begin
   end if;
 
   return query
-    select invitation.id, invitation.email, invitation.role, invitation.status,
+    select invitation.id, invitation.email, invitation.role,
+           case
+             when invitation.status = 'pending' and invitation.expires_at <= now() then 'expired'
+             else invitation.status
+           end,
            invitation.expires_at, invitation.created_at
       from public.workspace_invitations as invitation
      where invitation.workspace_id = p_workspace_id
