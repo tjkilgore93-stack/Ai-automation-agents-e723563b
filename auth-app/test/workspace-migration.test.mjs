@@ -1,0 +1,39 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const migrationPath = new URL('../supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql', import.meta.url)
+const sql = (await readFile(migrationPath, 'utf8')).toLowerCase().replace(/\s+/g, ' ')
+
+test('tenant workspace tables enforce valid state and roles', () => {
+  assert.match(sql, /create table if not exists public\.workspaces/)
+  assert.match(sql, /create table if not exists public\.workspace_memberships/)
+  assert.match(sql, /role in \('admin', 'employee', 'customer'\)/)
+  assert.match(sql, /status in \('active', 'suspended'\)/)
+  assert.match(sql, /unique \(workspace_id, user_id\)/)
+})
+
+test('both tenant tables enable row-level security', () => {
+  assert.match(sql, /alter table public\.workspaces enable row level security/)
+  assert.match(sql, /alter table public\.workspace_memberships enable row level security/)
+})
+
+test('authenticated clients receive read-only table grants', () => {
+  assert.match(sql, /grant select on table public\.workspaces to authenticated/)
+  assert.match(sql, /grant select on table public\.workspace_memberships to authenticated/)
+  assert.match(sql, /revoke all on table public\.workspaces from public, anon, authenticated/)
+  assert.match(sql, /revoke all on table public\.workspace_memberships from public, anon, authenticated/)
+  assert.doesNotMatch(sql, /grant (insert|update|delete|all).* to authenticated/)
+})
+
+test('workspace reads require an active membership and active workspace', () => {
+  assert.match(sql, /membership\.user_id = \(select auth\.uid\(\)\)/)
+  assert.match(sql, /membership\.status = 'active'/)
+  assert.match(sql, /workspace\.status = 'active'/)
+  assert.match(sql, /create policy workspaces_select_member/)
+})
+
+test('membership reads are restricted to the signed-in user', () => {
+  assert.match(sql, /create policy workspace_memberships_select_own/)
+  assert.match(sql, /using \(\(select auth\.uid\(\)\) = user_id\)/)
+})
