@@ -82,6 +82,7 @@ jobs:
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/004-lifecycle.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/005-automation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/006-message-approval.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/007-public-intake-analytics.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -149,8 +150,8 @@ jobs:
           fi
       - name: Execute public intake and analytics pgTAP suite
         run: |
-          docker cp supabase/tests/hyperfya_public_intake_analytics.test.sql hyperfy-pgtap:/tmp/hyperfya_public_intake_analytics.test.sql
-          public_intake_output="$(docker exec hyperfy-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_public_intake_analytics.test.sql)"
+          docker cp supabase/tests/hyperfya_public_intake_analytics.test.sql hyperfya-pgtap:/tmp/hyperfya_public_intake_analytics.test.sql
+          public_intake_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_public_intake_analytics.test.sql)"
           printf '%s\\n' "$public_intake_output"
           if grep -Eq '^not ok ' <<< "$public_intake_output"; then
             echo "Public intake and analytics pgTAP reported one or more failed assertions."
