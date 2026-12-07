@@ -68,8 +68,14 @@ select ok(
  has_table_privilege('service_role','public.leads','SELECT')
  and has_table_privilege('service_role','public.leads','INSERT')
  and has_table_privilege('service_role','public.leads','UPDATE')
- and has_table_privilege('service_role','public.lead_events','INSERT'),
- 'server service role can operate CRM intake and event records'
+ and has_table_privilege('service_role','public.lead_events','INSERT')
+ and not has_table_privilege('service_role','public.lead_events','UPDATE')
+ and not has_table_privilege('service_role','public.lead_events','DELETE')
+ and not has_table_privilege('service_role','public.lead_notes','UPDATE')
+ and not has_table_privilege('service_role','public.lead_notes','DELETE')
+ and not has_table_privilege('service_role','public.lead_consents','UPDATE')
+ and not has_table_privilege('service_role','public.lead_consents','DELETE'),
+ 'server service role can append but cannot rewrite CRM history or consent'
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
