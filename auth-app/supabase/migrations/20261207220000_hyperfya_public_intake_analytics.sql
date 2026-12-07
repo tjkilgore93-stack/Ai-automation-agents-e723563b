@@ -96,14 +96,19 @@ begin
     raise exception 'INVALID_LEAD_FIELDS' using errcode = '22023';
   end if;
 
-  select source.*, workspace.status
-    into v_source, v_workspace_status
+  select source.* into v_source
     from public.lead_sources as source
-    join public.workspaces as workspace on workspace.id = source.workspace_id
    where source.source_key_hash = p_source_key_hash
      and source.status = 'active'
-   for update of source;
-  if not found or v_workspace_status <> 'active' then
+   for update;
+  if not found then
+    raise exception 'LEAD_SOURCE_UNAVAILABLE' using errcode = '42501';
+  end if;
+
+  select workspace.status into v_workspace_status
+    from public.workspaces as workspace
+   where workspace.id = v_source.workspace_id;
+  if v_workspace_status <> 'active' then
     raise exception 'LEAD_SOURCE_UNAVAILABLE' using errcode = '42501';
   end if;
 
@@ -124,7 +129,7 @@ begin
     set request_count = case
           when public.lead_intake_rate_limits.window_started_at < clock_timestamp() - interval '1 minute'
             then 1
-          else public.lead_intake_rate_limits.request_count + 1
+          else least(public.lead_intake_rate_limits.request_count + 1, 31)
         end,
         window_started_at = case
           when public.lead_intake_rate_limits.window_started_at < clock_timestamp() - interval '1 minute'
