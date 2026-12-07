@@ -32,6 +32,12 @@ revoke all on table public.workspace_invitations from public, anon, authenticate
 alter table public.workspace_audit_events
   drop constraint if exists workspace_audit_events_action_check;
 alter table public.workspace_audit_events
+  drop constraint if exists workspace_audit_events_resource_type_check;
+alter table public.workspace_audit_events
+  add constraint workspace_audit_events_resource_type_check
+  check (resource_type in ('workspace', 'membership', 'invitation'));
+
+alter table public.workspace_audit_events
   add constraint workspace_audit_events_action_check
   check (action in (
     'workspace.created',
@@ -114,13 +120,19 @@ begin
     raise exception 'INVALID_INVITATION_EXPIRY' using errcode = '22023';
   end if;
 
+  update public.workspace_invitations
+     set status = 'expired'
+   where workspace_id = p_workspace_id
+     and email = v_email
+     and status = 'pending'
+     and expires_at <= now();
+
   if exists (
     select 1
       from public.workspace_memberships as membership
       join auth.users as auth_user on auth_user.id = membership.user_id
      where membership.workspace_id = p_workspace_id
        and lower(auth_user.email) = v_email
-       and membership.status = 'active'
   ) then
     raise exception 'USER_ALREADY_ACTIVE_MEMBER' using errcode = '23505';
   end if;
@@ -139,7 +151,7 @@ begin
   values (
     p_workspace_id, p_actor_user_id, 'workspace.invitation_created',
     'invitation', v_invitation.id, p_request_id,
-    jsonb_build_object('email', v_email, 'role', p_role, 'expires_at', p_expires_at)
+    jsonb_build_object('role', p_role, 'expires_at', p_expires_at)
   );
 
   return query select v_invitation.id, v_invitation.email, v_invitation.role, v_invitation.expires_at, false;
@@ -208,7 +220,6 @@ begin
     raise exception 'INVITATION_NOT_PENDING' using errcode = '42501';
   end if;
   if v_invitation.expires_at <= now() then
-    update public.workspace_invitations set status = 'expired' where id = v_invitation.id;
     raise exception 'INVITATION_EXPIRED' using errcode = '42501';
   end if;
   if v_invitation.email <> v_email then
@@ -321,7 +332,7 @@ begin
   values (
     p_workspace_id, p_actor_user_id, 'workspace.invitation_revoked',
     'invitation', v_invitation.id, p_request_id,
-    jsonb_build_object('email', v_invitation.email, 'role', v_invitation.role)
+    jsonb_build_object('role', v_invitation.role)
   );
 
   return query select v_invitation.id, 'revoked'::text, false;
