@@ -27,6 +27,15 @@ values
  ('34343434-3434-4343-8343-343434343434','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','other-ai-lead@example.test','new','HVAC repair','No cooling.');
 
 select has_table('public','lead_ai_assessments','AI assessment table exists');
+select has_column('public','lead_ai_assessments','input_hash','AI assessment stores a stable input hash');
+select has_column('public','lead_ai_assessments','response_draft','AI assessment stores a reviewable response suggestion');
+select ok(
+ exists(select 1 from pg_constraint
+  where conrelid='public.lead_consents'::regclass
+    and conname='lead_consents_purpose_check'
+    and pg_get_constraintdef(oid) like '%ai_processing%'),
+ 'consent ledger recognizes a distinct AI-processing purpose'
+);
 select ok(
  (select relrowsecurity from pg_class where oid='public.lead_ai_assessments'::regclass),
  'AI assessments have RLS enabled'
