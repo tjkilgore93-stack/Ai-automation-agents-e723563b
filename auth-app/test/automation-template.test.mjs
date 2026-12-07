@@ -26,7 +26,7 @@ test('uses neutral fallbacks and removes unsupported placeholders', () => {
   })
 })
 
-test('does not interpret template values as HTML or executable content', () => {
+test('does not execute or parse template values as code', () => {
   const result = renderMessageTemplate(
     { subject: '{{first_name}}', body: '{{business_name}}' },
     { first_name: '<script>alert(1)</script>' },
