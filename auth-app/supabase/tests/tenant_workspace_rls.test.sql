@@ -1,6 +1,6 @@
 begin;
 
-select plan(12);
+select plan(13);
 
 select has_table('public', 'workspaces', 'workspaces table exists');
 select has_table('public', 'workspace_memberships', 'workspace memberships table exists');
@@ -71,7 +71,7 @@ select ok(
   'membership predicate uses a security-definer function'
 );
 select ok(
-  (select proconfig @> array['search_path='] from pg_proc
+  (select proconfig @> array['search_path=""'] from pg_proc
    where oid = 'public.is_active_workspace_member(uuid)'::regprocedure),
   'membership predicate pins an empty search_path'
 );
