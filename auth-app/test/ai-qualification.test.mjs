@@ -13,11 +13,15 @@ test('qualification input excludes direct contact fields and redacts emails and 
     email: 'jamie@example.com',
     phone: '+1 (555) 123-4567',
     service_requested: 'HVAC repair',
-    message: 'Call Jamie at jamie@example.com or +1 (555) 123-4567. No heat.',
+    message: 'Call Jamie Lee at jamie@example.com or +1 (555) 123-4567. SSN 123-45-6789. Address 123 Main St. No heat.',
   })
   assert.equal(input.service_requested, 'HVAC repair')
+  assert.equal(input.message.includes('Jamie'), false)
+  assert.equal(input.message.includes('Lee'), false)
   assert.equal(input.message.includes('jamie@example.com'), false)
   assert.equal(input.message.includes('555'), false)
+  assert.equal(input.message.includes('123-45-6789'), false)
+  assert.equal(input.message.includes('Main St'), false)
   assert.equal('first_name' in input, false)
   assert.equal('last_name' in input, false)
   assert.equal('email' in input, false)
