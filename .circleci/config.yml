@@ -1,0 +1,42 @@
+version: 2.1
+
+jobs:
+  node-validation:
+    parameters:
+      node-version:
+        type: string
+    docker:
+      - image: cimg/node:<< parameters.node-version >>
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci
+      - run:
+          name: Build application
+          command: npm run build
+      - run:
+          name: Run application tests
+          command: npm test
+
+  python-conversion-validation:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Run dependency-free Core AI conversion tests
+          command: |
+            cd model-conversion
+            PYTHONPATH=src python -m unittest discover -s tests -v
+
+workflows:
+  hyperfya-validation:
+    jobs:
+      - node-validation:
+          matrix:
+            parameters:
+              node-version: ["22", "24", "26"]
+      - python-conversion-validation
