@@ -31,6 +31,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <a className="nav-item active" href="#overview"><span className="nav-icon">◈</span>Overview</a>
           <a className="nav-item" href="#agents"><span className="nav-icon">✳</span>AI Agents<span className="nav-soon">NEXT</span></a>
           <a className="nav-item" href="#workflows"><span className="nav-icon">⌘</span>Workflows<span className="nav-soon">NEXT</span></a>
+          {activeWorkspace && ['owner', 'employee'].includes(activeWorkspace.role) ? <Link className="nav-item" href={"/dashboard/leads?workspace=" + activeWorkspace.id}><span className="nav-icon">▤</span>Lead inbox</Link> : null}
           {activeWorkspace?.role === 'owner' ? <Link className="nav-item" href="/dashboard/team"><span className="nav-icon">♙</span>Team & invitations</Link> : null}<a className="nav-item" href="#activity"><span className="nav-icon">◷</span>Activity</a>{workspaceRole === 'founder' ? <Link className="nav-item" href="/dashboard/analytics"><span className="nav-icon">▥</span>Analytics</Link> : workspaceRole === 'employee' ? <Link className="nav-item" href="/dashboard/my-performance"><span className="nav-icon">◫</span>My performance</Link> : null}<a className="nav-item" href="#profile"><span className="nav-icon">◎</span>Account</a>
         </nav>
         <div className="sidebar-bottom">
