@@ -67,10 +67,12 @@ jobs:
           docker cp supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql hyperfya-pgtap:/tmp/001-foundation.sql
           docker cp supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql hyperfya-pgtap:/tmp/002-invitations.sql
           docker cp supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql hyperfya-pgtap:/tmp/003-crm.sql
+          docker cp supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql hyperfya-pgtap:/tmp/004-lifecycle.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/003-crm.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/004-lifecycle.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -94,7 +96,20 @@ jobs:
             exit 1
           fi
           if ! grep -Fxq '1..37' <<< "$crm_test_output"; then
-            echo "CRM pgTAP did not report the expected 33-test plan."
+            echo "CRM pgTAP did not report the expected 37-test plan."
+            exit 1
+          fi
+      - name: Execute lead lifecycle pgTAP suite
+        run: |
+          docker cp supabase/tests/hyperfya_lead_lifecycle.test.sql hyperfya-pgtap:/tmp/hyperfya_lead_lifecycle.test.sql
+          lifecycle_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_lead_lifecycle.test.sql)"
+          printf '%s\\n' "$lifecycle_test_output"
+          if grep -Eq '^not ok ' <<< "$lifecycle_test_output"; then
+            echo "Lead lifecycle pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Fxq '1..17' <<< "$lifecycle_test_output"; then
+            echo "Lead lifecycle pgTAP did not report the expected 17-test plan."
             exit 1
           fi
       - name: Type-check
