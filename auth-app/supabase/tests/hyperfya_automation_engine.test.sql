@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(33);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -162,9 +162,8 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 select lives_ok(
- $$select public.update_workspace_lead_status(
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid, 'booked'
- )$$,
+ format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id', 'booked'),
  'workspace owner can book the lead'
 );
 select is(
@@ -174,12 +173,8 @@ select is(
  'booking a lead cancels pending follow-up jobs'
 );
 select lives_ok(
- $$insert into public.lead_consents (
-   workspace_id, lead_id, channel, purpose, granted, captured_from
- ) values (
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid,
-   'email', 'service_response', false, 'manual'
- )$$,
+ format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,false,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id', 'email', 'service_response', 'manual'),
  'workspace owner can record an email service-response consent revocation'
 );
 select is(
