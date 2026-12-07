@@ -74,3 +74,8 @@ The root website funnel remains the local source of truth and continues to save 
 Keep all four values in the server's secret environment only. Never place the source token or ingest secret in browser JavaScript, HTML, or a `NEXT_PUBLIC_*` variable. No credentials are committed or configured by this change.
 
 When enabled, the website forwards each consented scorecard lead with a stable idempotency key. Service-response consent is sent separately from marketing consent; marketing remains false unless the user explicitly submits `marketingConsent: true`. CRM forwarding has a five-second timeout and fails open: a CRM outage does not discard the local lead or block the existing Resend scorecard delivery. Sync status and retry count are stored alongside the existing lead record. A later repeat submission for the same email retries a pending CRM sync without sending a duplicate scorecard email. There is no background retry scheduler configured yet.
+
+
+## Scheduled CRM automation
+
+The separate Cloudflare scheduler Worker lives in `automation-cron/`. It invokes the auth app's internal job runner every minute, with a five-job batch cap. It is not deployed by Render and is not active until the scheduler is explicitly deployed and the matching `HYPERFYA_AUTOMATION_WORKER_SECRET` is configured on both sides. See [automation-cron/README.md](automation-cron/README.md) for the deployment procedure. The scheduler only runs queued jobs; outbound messages still require owner approval, and AI qualification remains disabled until separately configured and consented.
