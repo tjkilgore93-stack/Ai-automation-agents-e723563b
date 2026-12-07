@@ -74,8 +74,13 @@ create table if not exists public.leads (
     (email is not null and char_length(btrim(email)) between 3 and 320)
     or (phone is not null and char_length(btrim(phone)) between 7 and 40)
   ),
-  check (email is null or email = lower(btrim(email))),
-  check (phone is null or char_length(btrim(phone)) between 7 and 40)
+  check (email is null or (char_length(btrim(email)) between 3 and 320 and email = lower(btrim(email)))),
+  check (phone is null or char_length(btrim(phone)) between 7 and 40),
+  check (first_name is null or char_length(btrim(first_name)) <= 80),
+  check (last_name is null or char_length(btrim(last_name)) <= 80),
+  check (company is null or char_length(btrim(company)) <= 160),
+  check (service_requested is null or char_length(btrim(service_requested)) <= 160),
+  check (message is null or char_length(message) <= 5000)
 );
 
 create table if not exists public.lead_events (
