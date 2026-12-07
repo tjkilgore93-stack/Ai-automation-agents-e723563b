@@ -43,7 +43,7 @@ test('workspace provisioning is atomic and callable only by service role', () =>
   assert.match(sql, /security definer/)
   assert.match(sql, /insert into public\.workspaces/)
   assert.match(sql, /insert into public\.workspace_memberships/)
-  assert.match(sql, /'admin', 'active'/)
+  assert.match(sql, /'owner', 'active'/)
   assert.match(sql, /revoke all on function public\.provision_tenant_workspace\(text, text, uuid\) from public, anon, authenticated/)
   assert.match(sql, /grant execute on function public\.provision_tenant_workspace\(text, text, uuid\) to service_role/)
 })
