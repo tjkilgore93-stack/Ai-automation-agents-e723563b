@@ -60,7 +60,7 @@ export default async function LeadDetailPage({ params, searchParams }: {
     supabase.from('lead_events').select('id,event_type,details,occurred_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('occurred_at', { ascending: false }).limit(100),
     supabase.from('lead_notes').select('id,body,created_at,author_user_id').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('created_at', { ascending: false }).limit(100),
     supabase.from('lead_ai_assessments').select('id,model,summary,service_category,urgency,confidence,qualification_questions,recommended_next_action,response_draft,safety_escalation,status,created_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    supabase.from('lead_consents').select('granted,channel,captured_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).eq('purpose', 'ai_processing').order('captured_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('lead_consents').select('granted,channel,captured_at').eq('workspace_id', activeWorkspace.id).eq('lead_id', id).eq('purpose', 'ai_processing').order('captured_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
   ])
   if (leadResult.error || eventsResult.error || notesResult.error || assessmentResult.error || aiConsentResult.error) throw new Error('CRM_LEAD_DETAIL_UNAVAILABLE')
   if (!leadResult.data) notFound()
