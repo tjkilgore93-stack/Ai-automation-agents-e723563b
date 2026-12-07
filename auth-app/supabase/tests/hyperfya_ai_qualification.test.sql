@@ -147,15 +147,15 @@ select is(
 reset role;
 
 insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
-values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','email','ai_processing',false,'manual');
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','phone','ai_processing',false,'manual');
 set local role service_role;
 select throws_ok(
- $select public.save_lead_ai_assessment(
+ $$select public.save_lead_ai_assessment(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
   'email','gpt-6-luna','hvac-v1',repeat('b',64),
   'Customer reports no heat.','Heating repair','urgent',0.92,
   '[]'::jsonb,'Have a technician call.','Thanks for contacting us.',false
- )$,
+ )$$,
  '42501',
  'AI_PROCESSING_CONSENT_REQUIRED',
  'assessment persistence rejects a revoked AI-processing consent'
