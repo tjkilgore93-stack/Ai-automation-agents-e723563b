@@ -50,7 +50,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
   const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
   if (workspaceRole !== 'founder') redirect('/dashboard')
 
-  const { activeWorkspace } = await getTenantWorkspaces(supabase, userId, params.workspace)
+  const { workspaces, activeWorkspace } = await getTenantWorkspaces(supabase, userId, params.workspace)
   if (!activeWorkspace || (params.workspace && params.workspace !== activeWorkspace.id)) redirect('/dashboard')
   if (activeWorkspace.role !== 'owner') redirect('/dashboard')
 
@@ -71,6 +71,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
   const leads = (leadResult.data ?? []) as Lead[]
   const deliveries = (deliveryResult.data ?? []) as Delivery[]
   const totalLeads = leadResult.count ?? 0
+  const metricBase = leads.length
   const counts = Object.fromEntries(statusOrder.map((status) => [
     status,
     leads.filter((lead) => lead.status === status).length,
@@ -106,7 +107,16 @@ export default async function FounderAnalyticsPage({ searchParams }: {
     <main className="analytics-page">
       <header className="analytics-topbar">
         <Link href={'/dashboard?workspace=' + activeWorkspace.id} className="analytics-back">← Workspace overview</Link>
-        <span className="analytics-access">FOUNDER ACCESS</span>
+        <div className="analytics-topbar-actions">
+          {workspaces.filter((workspace) => workspace.role === 'owner').length > 1 && <form method="get" action="/dashboard/analytics" className="analytics-workspace-select">
+            <label htmlFor="analytics-workspace">Workspace</label>
+            <select id="analytics-workspace" name="workspace" defaultValue={activeWorkspace.id}>
+              {workspaces.filter((workspace) => workspace.role === 'owner').map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+            </select>
+            <button type="submit">Switch</button>
+          </form>}
+          <span className="analytics-access">FOUNDER ACCESS</span>
+        </div>
       </header>
       <section className="analytics-content">
         <div className="eyebrow">HYPERFYA · FOUNDER VIEW</div>
@@ -115,8 +125,8 @@ export default async function FounderAnalyticsPage({ searchParams }: {
 
         <div className="analytics-metric-grid" aria-label="CRM analytics">
           <article className="analytics-metric-card"><span>Total leads</span><strong>{totalLeads.toLocaleString('en-US')}</strong><small>All-time CRM records</small></article>
-          <article className="analytics-metric-card"><span>Booked</span><strong>{booked.toLocaleString('en-US')}</strong><small>{percent(booked, totalLeads)}% of leads</small></article>
-          <article className="analytics-metric-card"><span>Won</span><strong>{counts.won.toLocaleString('en-US')}</strong><small>{percent(counts.won, totalLeads)}% of leads</small></article>
+          <article className="analytics-metric-card"><span>Booked</span><strong>{booked.toLocaleString('en-US')}</strong><small>{percent(booked, metricBase)}% of leads</small></article>
+          <article className="analytics-metric-card"><span>Won</span><strong>{counts.won.toLocaleString('en-US')}</strong><small>{percent(counts.won, metricBase)}% of leads</small></article>
           <article className="analytics-metric-card"><span>Average first response</span><strong>{durationLabel(averageResponse)}</strong><small>{responseDurations.length.toLocaleString('en-US')} contacted leads with timestamps</small></article>
         </div>
 
@@ -124,7 +134,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
           <section className="analytics-status-card">
             <span className="analytics-status-kicker">PIPELINE DISTRIBUTION</span>
             <h2>Lead stages</h2>
-            <p>{totalLeads.toLocaleString('en-US')} leads recorded. {percent(contacted, totalLeads)}% have reached at least the contacted stage.</p>
+            <p>{totalLeads.toLocaleString('en-US')} leads recorded. {percent(contacted, metricBase)}% have reached at least the contacted stage.</p>
             <div className="analytics-bars">
               {statusOrder.map((status) => (
                 <div className="analytics-bar-row" key={status}>
@@ -140,7 +150,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
             {topSources.length === 0 ? <p>No source-attributed leads yet.</p> : <div className="analytics-source-list">
               {topSources.map(([name, count]) => (
                 <div className="analytics-source-row" key={name}>
-                  <div><strong>{name}</strong><span>{percent(count, totalLeads)}% of leads</span></div>
+                  <div><strong>{name}</strong><span>{percent(count, metricBase)}% of leads</span></div>
                   <b>{count}</b>
                 </div>
               ))}
