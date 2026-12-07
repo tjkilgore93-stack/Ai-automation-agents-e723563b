@@ -235,6 +235,7 @@ async function createCheckoutSession(email) {
   const normalizedEmail = normalizeEmail(email)
   if (!isEmail(normalizedEmail)) throw new HttpError(400, 'Enter a valid email address.')
   if (!envReady()) {
+    if (process.env.NODE_ENV === 'production') throw new HttpError(503, 'Stripe checkout is not configured yet.')
     const publicUrl = getPublicBaseUrl()
     if (!publicUrl) throw new HttpError(503, 'Public checkout URL is not configured.')
     return {
