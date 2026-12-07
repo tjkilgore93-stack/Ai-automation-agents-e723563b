@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { isInvalidSessionError, logAuthVerificationFailure } from '@/lib/supabase/auth-errors.mjs'
 import { getTenantWorkspaces } from '@/lib/workspace/tenant'
 import { isUuid } from '@/lib/crm/validation.mjs'
+import { normalizeAllowedOrigins } from '@/lib/intake/security.mjs'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,21 +13,6 @@ function json(status: number, body: Record<string, unknown>) {
   })
 }
 
-function normalizeOrigins(value: unknown) {
-  if (!Array.isArray(value) || value.length > 10) return null
-  const origins: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string' || item.length > 255) return null
-    try {
-      const url = new URL(item)
-      if (!['http:', 'https:'].includes(url.protocol) || url.origin !== item || url.username || url.password) return null
-      if (!origins.includes(url.origin)) origins.push(url.origin)
-    } catch {
-      return null
-    }
-  }
-  return origins
-}
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const origin = request.headers.get('origin')
