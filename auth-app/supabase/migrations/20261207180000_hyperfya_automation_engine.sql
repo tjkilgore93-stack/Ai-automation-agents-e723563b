@@ -183,12 +183,12 @@ create or replace function public.set_automation_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   new.updated_at = clock_timestamp();
   return new;
 end;
-$;
+$$;
 revoke all on function public.set_automation_updated_at() from public, anon, authenticated;
 
 create trigger automation_workflows_set_updated_at before update on public.automation_workflows
@@ -319,7 +319,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function private.cancel_followups_on_lead_status() from public, anon, authenticated;
 
 create trigger leads_cancel_followups_on_status
