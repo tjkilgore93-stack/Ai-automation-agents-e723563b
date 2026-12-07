@@ -128,7 +128,7 @@ create or replace function public.provision_tenant_workspace(
 )
 returns table (workspace_id uuid, workspace_name text, workspace_slug text)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -210,7 +210,7 @@ create or replace function public.set_workspace_membership_status(
 )
 returns table (membership_id uuid, membership_status text)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
