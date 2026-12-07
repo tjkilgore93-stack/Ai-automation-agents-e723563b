@@ -312,6 +312,9 @@ async function handleUnsubscribe(url, env) {
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
+  if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
+    return new Response("Misrouted auth endpoint", { status: 502 });
+  }
   try {
     if (url.pathname === "/api/v1/health" && request.method === "GET") {
       return json({ ok: true, service: "hyperfya-api", apiVersion: "v1" });

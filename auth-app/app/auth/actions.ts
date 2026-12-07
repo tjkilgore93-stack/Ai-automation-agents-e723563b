@@ -1,6 +1,8 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { getTrustedAuthOrigin } from '@/lib/auth/preview-origin.mjs'
 import { createClient } from '@/lib/supabase/server'
 
 function safeNextPath(value: FormDataEntryValue | null) {
@@ -25,10 +27,20 @@ export async function signup(formData: FormData) {
   const displayName = String(formData.get('display_name') || '').trim().slice(0, 120)
   const next = safeNextPath(formData.get('next'))
   if (!email || password.length < 12) redirect('/signup?error=invalid&next=' + encodeURIComponent(next))
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
-  if (!siteUrl) redirect('/signup?error=configuration')
+
+  const requestHeaders = await headers()
+  const authOrigin = getTrustedAuthOrigin(requestHeaders, process.env.NEXT_PUBLIC_SITE_URL)
+  if (!authOrigin) redirect('/signup?error=configuration')
+
   const supabase = await createClient()
-  const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: new URL('/auth/confirm?next=' + encodeURIComponent(next), siteUrl).toString(), data: { display_name: displayName } } })
+  const { error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: new URL('/auth/confirm?next=' + encodeURIComponent(next), authOrigin).toString(),
+      data: { display_name: displayName },
+    },
+  })
   if (error) redirect('/signup?error=signup')
   redirect('/signup?message=check-email')
 }

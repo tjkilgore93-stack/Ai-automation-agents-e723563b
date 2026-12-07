@@ -15,14 +15,16 @@
     "test:auth": "node --test ./test/auth-errors.test.mjs",
     "test:migrations": "node --test ./test/workspace-migration.test.mjs",
     "test:tenant": "node --test ./test/tenant-access.test.mjs",
-    "test:all": "npm run test:runtime && npm run test:workspace && npm run test:auth && npm run test:migrations && npm run test:tenant && npm run test:slug && npm run test:bootstrap && npm run test:invitations && npm run test:crm-validation && npm run test:automation-template && npm run test:lead-intake-security && npm run test:ai-qualification",
+    "test:all": "npm run test:runtime && npm run test:workspace && npm run test:auth && npm run test:migrations && npm run test:tenant && npm run test:slug && npm run test:bootstrap && npm run test:invitations && npm run test:crm-validation && npm run test:automation-template && npm run test:lead-intake-security && npm run test:ai-qualification && npm run test:auth-preview && npm run test:edge-proxy",
     "test:slug": "node --test ./test/workspace-slug.test.mjs",
     "test:bootstrap": "node --test ./test/founder-bootstrap.test.mjs",
     "test:invitations": "node --test ./test/workspace-invitations-migration.test.mjs",
     "test:crm-validation": "node --test ./test/crm-validation.test.mjs",
     "test:automation-template": "node --test ./test/automation-template.test.mjs",
     "test:lead-intake-security": "node --test ./test/lead-intake-security.test.mjs",
-    "test:ai-qualification": "node --test ./test/ai-qualification.test.mjs"
+    "test:ai-qualification": "node --test ./test/ai-qualification.test.mjs",
+    "test:auth-preview": "node --test ./test/auth-preview-origin.test.mjs",
+    "test:edge-proxy": "node --test ./test/cloudflare-auth-proxy.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

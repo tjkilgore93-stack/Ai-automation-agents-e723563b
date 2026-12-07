@@ -35,7 +35,7 @@ export function SourceManager({ workspaceId, initialSources }: {
     setNotice('')
     setToken('')
     try {
-      const response = await fetch('/api/lead-sources', {
+      const response = await fetch('/api/auth/lead-sources', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -67,7 +67,7 @@ export function SourceManager({ workspaceId, initialSources }: {
     setBusy(true)
     setNotice('')
     try {
-      const response = await fetch('/api/lead-sources/' + source.id, {
+      const response = await fetch('/api/auth/lead-sources/' + source.id, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ workspaceId, ...updates }),

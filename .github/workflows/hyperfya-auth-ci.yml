@@ -49,6 +49,8 @@ jobs:
         run: npm run test:lead-intake-security
       - name: AI qualification privacy and schema tests
         run: npm run test:ai-qualification
+      - name: Preview origin and Cloudflare auth proxy regression tests
+        run: npm run test:auth-preview && npm run test:edge-proxy
       - name: Automation template rendering tests
         run: npm run test:automation-template
       - name: Start disposable Supabase-compatible PostgreSQL
