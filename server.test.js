@@ -102,6 +102,48 @@ test('request bodies larger than 100 KB are rejected based on byte size', async 
   assert.deepEqual(data, { error: 'Request body is too large.' });
 });
 
+test('Stripe webhook returns retryable 503 when its signing secret is not configured', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  delete process.env.STRIPE_WEBHOOK_SECRET;
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'evt_unconfigured', type: 'checkout.session.completed', data: { object: {} } })
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(data, { error: 'Payment webhook is not configured.' });
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
+test('Stripe webhook rejects payloads without an event ID after signature verification', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  const raw = JSON.stringify({ type: 'checkout.session.completed', data: { object: {} } });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`
+      },
+      body: raw
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(data, { error: 'Invalid Stripe event payload.' });
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
 test('missing Stripe signature headers return an invalid signature response', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
