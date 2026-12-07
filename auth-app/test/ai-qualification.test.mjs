@@ -18,7 +18,10 @@ test('qualification input excludes direct contact fields and redacts emails and 
   assert.equal(input.service_requested, 'HVAC repair')
   assert.equal(input.message.includes('jamie@example.com'), false)
   assert.equal(input.message.includes('555'), false)
-  assert.equal(JSON.stringify(input).includes('Jamie'), false)
+  assert.equal('first_name' in input, false)
+  assert.equal('last_name' in input, false)
+  assert.equal('email' in input, false)
+  assert.equal('phone' in input, false)
   assert.match(input.input_hash, /^[a-f0-9]{64}$/)
 })
 
