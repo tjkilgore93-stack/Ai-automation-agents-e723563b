@@ -8,6 +8,9 @@ on:
     paths:
       - 'model-conversion/**'
       - '.github/workflows/coreai-conversion-ci.yml'
+permissions:
+  contents: read
+
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
@@ -15,8 +18,8 @@ jobs:
       run:
         working-directory: model-conversion
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
       - name: Run dependency-free unit tests
