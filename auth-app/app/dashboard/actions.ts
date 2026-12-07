@@ -148,11 +148,13 @@ export async function createWorkspaceInvitation(formData: FormData) {
     })
   } catch {
     console.error('[workspace] Invitation email delivery failed')
-    redirect('/dashboard/team?error=invite-email')
+    await admin.rpc('revoke_workspace_invitation', { p_workspace_id: workspaceId, p_invitation_id: invitation.invitation_id, p_actor_user_id: userId, p_request_id: randomUUID() })
+    redirect('/dashboard/team?error=invite-email-revoked')
   }
   if (!mailResponse.ok) {
     console.error('[workspace] Invitation email provider rejected the request', { status: mailResponse.status })
-    redirect('/dashboard/team?error=invite-email')
+    await admin.rpc('revoke_workspace_invitation', { p_workspace_id: workspaceId, p_invitation_id: invitation.invitation_id, p_actor_user_id: userId, p_request_id: randomUUID() })
+    redirect('/dashboard/team?error=invite-email-revoked')
   }
   redirect('/dashboard/team?message=invited')
 }
