@@ -1,0 +1,27 @@
+name: Actions runner allocation probe
+
+on:
+  workflow_dispatch:
+
+# Diagnostic only: no checkout, secrets, deployments, or write permissions.
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    name: Confirm hosted runner allocation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report runner allocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "GitHub-hosted runner allocated successfully."
+          echo "Runner name: ${RUNNER_NAME:-unavailable}"
+          echo "Runner OS: ${RUNNER_OS:-unavailable}"
+          echo "Runner architecture: ${RUNNER_ARCH:-unavailable}"
+          echo "GitHub run ID: ${GITHUB_RUN_ID}"
+          echo "Commit: ${GITHUB_SHA}"
+          node --version
+          npm --version
