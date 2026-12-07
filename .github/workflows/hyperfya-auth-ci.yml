@@ -76,7 +76,7 @@ jobs:
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/003-crm.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/004-lifecycle.sql
-          docker exec hyperfya-pgtap psql -U postgres -d hyperfy_test -v ON_ERROR_STOP=1 -f /tmp/005-automation.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/005-automation.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -118,8 +118,8 @@ jobs:
           fi
       - name: Execute automation engine pgTAP suite
         run: |
-          docker cp supabase/tests/hyperfya_automation_engine.test.sql hyperfy-pgtap:/tmp/hyperfya_automation_engine.test.sql
-          automation_test_output="$(docker exec hyperfy-pgtap psql -X -U postgres -d hyperfy_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_automation_engine.test.sql)"
+          docker cp supabase/tests/hyperfya_automation_engine.test.sql hyperfya-pgtap:/tmp/hyperfya_automation_engine.test.sql
+          automation_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_automation_engine.test.sql)"
           printf '%s\\n' "$automation_test_output"
           if grep -Eq '^not ok ' <<< "$automation_test_output"; then
             echo "Automation engine pgTAP reported one or more failed assertions."
