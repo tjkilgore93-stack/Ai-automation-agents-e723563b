@@ -71,12 +71,14 @@ jobs:
           docker cp supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql hyperfya-pgtap:/tmp/003-crm.sql
           docker cp supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql hyperfya-pgtap:/tmp/004-lifecycle.sql
           docker cp supabase/migrations/20261207180000_hyperfya_automation_engine.sql hyperfya-pgtap:/tmp/005-automation.sql
+          docker cp supabase/migrations/20261207200000_hyperfya_message_approval.sql hyperfya-pgtap:/tmp/006-message-approval.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/003-crm.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/004-lifecycle.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/005-automation.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/006-message-approval.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -127,6 +129,19 @@ jobs:
           fi
           if ! grep -Fxq '1..34' <<< "$automation_test_output"; then
             echo "Automation engine pgTAP did not report the expected 34-test plan."
+            exit 1
+          fi
+      - name: Execute message approval pgTAP suite
+        run: |
+          docker cp supabase/tests/hyperfya_message_approval.test.sql hyperfya-pgtap:/tmp/hyperfya_message_approval.test.sql
+          approval_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_message_approval.test.sql)"
+          printf '%s\\n' "$approval_test_output"
+          if grep -Eq '^not ok ' <<< "$approval_test_output"; then
+            echo "Message approval pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Fxq '1..15' <<< "$approval_test_output"; then
+            echo "Message approval pgTAP did not report the expected 15-test plan."
             exit 1
           fi
       - name: Type-check
