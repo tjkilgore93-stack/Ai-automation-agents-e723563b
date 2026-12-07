@@ -545,12 +545,16 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
   ];
   const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
   const originalFetch = globalThis.fetch;
-  const crmResponses = [
-    new Response(JSON.stringify({ error: 'temporary_unavailable' }), { status: 503 }),
-    new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 })
-  ];
   const crmRequests = [];
   let resendCalls = 0;
+  let firstCrmSettled = false;
+  let releaseFirstCrm;
+  const firstCrmResponse = new Promise((resolve) => {
+    releaseFirstCrm = (value) => {
+      firstCrmSettled = true;
+      resolve(value);
+    };
+  });
   const email = `crm-sync-${Date.now()}@example.com`;
 
   process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfya.example/api/integrations/lead-intake';
@@ -565,10 +569,15 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
   globalThis.fetch = async (url, options) => {
     if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
       crmRequests.push({ url: String(url), options, body: JSON.parse(options.body) });
-      return crmResponses.shift();
+      if (crmRequests.length === 1) return firstCrmResponse;
+      return new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 });
     }
     if (String(url) === 'https://api.resend.com/emails') {
       resendCalls += 1;
+      if (crmRequests.length === 1) {
+        assert.equal(firstCrmSettled, false, 'scorecard delivery starts before CRM forwarding completes');
+        releaseFirstCrm(new Response(JSON.stringify({ error: 'temporary_unavailable' }), { status: 503 }));
+      }
       return new Response(JSON.stringify({ id: 'email_crm_sync_test' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
