@@ -66,7 +66,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         <h1>Team & invitations</h1>
         <p className="analytics-intro">Manage access for <strong>{activeWorkspace.name}</strong>. Only active workspace owners can view and change this roster.</p>
         {params.error && <p className="workspace-notice error" role="alert">{errors[params.error] || 'The requested operation could not be completed.'}</p>}
-        {params.message && <p className="workspace-notice" role="status">{params.message === 'invited' ? 'Invitation created and email sent.' : params.message === 'revoked' ? 'Invitation revoked.' : 'Membership updated.'}</p>}
+        {params.message && <p className="workspace-notice" role="status">{params.message === 'invited' ? 'Invitation created and email sent.' : params.message === 'revoked' ? 'Invitation revoked.' : params.message === 'already-invited' ? 'This request was already processed. For security, a new link was not generated; revoke the pending invitation and create a new one if needed.' : 'Membership updated.'}</p>}
 
         <section className="profile-card" style={{ marginBottom: 18 }}>
           <div className="section-heading compact"><div><span className="eyebrow">NEW INVITATION</span><h2>Invite a teammate or customer</h2></div></div>
