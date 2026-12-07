@@ -31,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const updates: { status?: 'active' | 'disabled'; public_intake_enabled?: boolean; allowed_origins?: string[]; rate_limit_per_minute?: number } = {}
   if (input.status !== undefined) {
     if (!['active', 'disabled'].includes(String(input.status))) return json(400, { error: 'invalid_status' })
-    updates.status = input.status
+    updates.status = input.status as 'active' | 'disabled'
   }
   if (input.publicIntakeEnabled !== undefined) {
     if (typeof input.publicIntakeEnabled !== 'boolean') return json(400, { error: 'invalid_public_intake_setting' })
