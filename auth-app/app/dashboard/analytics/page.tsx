@@ -75,7 +75,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
     status,
     leads.filter((lead) => lead.status === status).length,
   ])) as Record<string, number>
-  const contacted = counts.contacted + counts.qualified + counts.booked + counts.won + counts.lost
+  const contacted = leads.filter((lead) => Boolean(lead.last_contacted_at)).length
   const booked = counts.booked + counts.won
   const closed = counts.won + counts.lost + counts.disqualified
   const responseDurations = leads
