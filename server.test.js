@@ -323,6 +323,8 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(captured.params.get('mode'), 'subscription');
     assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring_test');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
+    const successUrl = new URL(captured.params.get('success_url'));
+    assert.equal(successUrl.searchParams.get('type'), 'subscription');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
@@ -330,6 +332,15 @@ test('subscription checkout creates a Stripe subscription session using its own 
     if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
     else process.env.STRIPE_SUBSCRIPTION_PRICE_ID = originalPrice;
   }
+});
+
+test('subscription checkout success page does not promise course access', async () => {
+  const response = await fetch(new URL('/success.html?type=subscription', origin));
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /Your Managed Growth subscription is being confirmed/);
+  assert.match(html, /Stripe is confirming your subscription/);
+  assert.match(html, /checkoutType === 'subscription'/);
 });
 
 test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
