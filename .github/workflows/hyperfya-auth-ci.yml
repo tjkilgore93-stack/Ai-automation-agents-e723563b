@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'auth-app/**'
+      - 'functions/**'
+      - 'wrangler.jsonc'
       - '.github/workflows/hyperfya-auth-ci.yml'
   pull_request:
     paths:
       - 'auth-app/**'
+      - 'functions/**'
+      - 'wrangler.jsonc'
       - '.github/workflows/hyperfya-auth-ci.yml'
 
 # Build and test only. No deployment permissions or production credentials.
