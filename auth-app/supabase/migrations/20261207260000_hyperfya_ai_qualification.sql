@@ -45,6 +45,87 @@ create policy lead_ai_assessments_operator_read
   for select to authenticated
   using (private.is_active_workspace_operator(workspace_id));
 
+create or replace function public.save_lead_ai_assessment(
+  p_workspace_id uuid,
+  p_lead_id uuid,
+  p_channel text,
+  p_model text,
+  p_prompt_version text,
+  p_input_hash text,
+  p_summary text,
+  p_service_category text,
+  p_urgency text,
+  p_confidence numeric,
+  p_qualification_questions jsonb,
+  p_recommended_next_action text,
+  p_response_draft text,
+  p_safety_escalation boolean
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_consent boolean;
+  v_assessment_id uuid;
+  v_created boolean := false;
+begin
+  select consent.granted into v_consent
+    from public.lead_consents as consent
+   where consent.workspace_id = p_workspace_id
+     and consent.lead_id = p_lead_id
+     and consent.channel = p_channel
+     and consent.purpose = 'ai_processing'
+   order by consent.captured_at desc
+   limit 1;
+
+  if coalesce(v_consent, false) is not true then
+    raise exception 'AI_PROCESSING_CONSENT_REQUIRED' using errcode = '42501';
+  end if;
+
+  insert into public.lead_ai_assessments (
+    workspace_id, lead_id, model, prompt_version, input_hash, summary,
+    service_category, urgency, confidence, qualification_questions,
+    recommended_next_action, response_draft, safety_escalation
+  )
+  values (
+    p_workspace_id, p_lead_id, p_model, p_prompt_version, p_input_hash, p_summary,
+    p_service_category, p_urgency, p_confidence, p_qualification_questions,
+    p_recommended_next_action, p_response_draft, p_safety_escalation
+  )
+  on conflict (workspace_id, lead_id, input_hash) do nothing
+  returning id into v_assessment_id;
+
+  if v_assessment_id is not null then
+    v_created := true;
+  else
+    select assessment.id into v_assessment_id
+      from public.lead_ai_assessments as assessment
+     where assessment.workspace_id = p_workspace_id
+       and assessment.lead_id = p_lead_id
+       and assessment.input_hash = p_input_hash;
+  end if;
+
+  if v_created then
+    insert into public.lead_events (workspace_id, lead_id, event_type, actor_user_id, details)
+    values (
+      p_workspace_id, p_lead_id, 'lead.ai_assessed', null,
+      jsonb_build_object(
+        'assessment_id', v_assessment_id,
+        'urgency', p_urgency,
+        'safety_escalation', p_safety_escalation,
+        'model', p_model
+      )
+    );
+  end if;
+
+  return v_assessment_id;
+end;
+$;
+revoke all on function public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean) from public, anon, authenticated;
+grant execute on function public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean) to service_role;
+
 -- Add a disabled qualification workflow to new and existing workspaces.
 create or replace function private.seed_workspace_automation_defaults()
 returns trigger
