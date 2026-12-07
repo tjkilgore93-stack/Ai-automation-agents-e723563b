@@ -28,8 +28,8 @@ create table if not exists public.workspace_audit_events (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces(id) on delete restrict,
   actor_user_id uuid not null references auth.users(id) on delete restrict,
-  action text not null check (action in ('workspace.created')),
-  resource_type text not null check (resource_type = 'workspace'),
+  action text not null check (action in ('workspace.created', 'workspace.member_suspended', 'workspace.member_reactivated')),
+  resource_type text not null check (resource_type in ('workspace', 'membership')),
   resource_id uuid not null,
   request_id uuid not null unique,
   details jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object'),
@@ -196,3 +196,117 @@ $$;
 
 revoke all on function public.provision_tenant_workspace(text, text, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.provision_tenant_workspace(text, text, uuid, uuid) to service_role;
+
+
+-- Owner-controlled membership status changes. Locking the parent workspace
+-- serializes owner-affecting changes so concurrent requests cannot suspend
+-- the last active owner. Membership rows are never hard-deleted here.
+create or replace function public.set_workspace_membership_status(
+  p_workspace_id uuid,
+  p_target_user_id uuid,
+  p_new_status text,
+  p_actor_user_id uuid,
+  p_request_id uuid
+)
+returns table (membership_id uuid, membership_status text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_membership public.workspace_memberships%rowtype;
+  v_existing public.workspace_audit_events%rowtype;
+  v_active_owner_count integer;
+  v_action text;
+begin
+  if p_request_id is null or p_workspace_id is null or p_target_user_id is null or p_actor_user_id is null then
+    raise exception 'INVALID_MEMBERSHIP_REQUEST' using errcode = '22023';
+  end if;
+  if p_new_status not in ('active', 'suspended') then
+    raise exception 'INVALID_MEMBERSHIP_STATUS' using errcode = '22023';
+  end if;
+
+  perform 1
+    from public.workspaces as workspace
+   where workspace.id = p_workspace_id
+     and workspace.status = 'active'
+   for update;
+  if not found then
+    raise exception 'WORKSPACE_NOT_ACTIVE' using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1
+      from public.workspace_memberships as actor_membership
+     where actor_membership.workspace_id = p_workspace_id
+       and actor_membership.user_id = p_actor_user_id
+       and actor_membership.role = 'owner'
+       and actor_membership.status = 'active'
+  ) then
+    raise exception 'WORKSPACE_OWNER_REQUIRED' using errcode = '42501';
+  end if;
+
+  select * into v_existing
+    from public.workspace_audit_events
+   where request_id = p_request_id;
+  if found then
+    if v_existing.actor_user_id <> p_actor_user_id
+       or v_existing.workspace_id <> p_workspace_id
+       or v_existing.resource_type <> 'membership' then
+      raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
+    end if;
+    return query
+      select membership.id, membership.status
+        from public.workspace_memberships as membership
+       where membership.id = v_existing.resource_id;
+    return;
+  end if;
+
+  select * into v_membership
+    from public.workspace_memberships as membership
+   where membership.workspace_id = p_workspace_id
+     and membership.user_id = p_target_user_id
+   for update;
+  if not found then
+    raise exception 'MEMBERSHIP_NOT_FOUND' using errcode = 'P0002';
+  end if;
+
+  if v_membership.status = p_new_status then
+    return query select v_membership.id, v_membership.status;
+    return;
+  end if;
+
+  if v_membership.role = 'owner' and p_new_status = 'suspended' then
+    select count(*) into v_active_owner_count
+      from public.workspace_memberships as membership
+     where membership.workspace_id = p_workspace_id
+       and membership.role = 'owner'
+       and membership.status = 'active';
+    if v_active_owner_count <= 1 then
+      raise exception 'LAST_ACTIVE_OWNER' using errcode = '42501';
+    end if;
+  end if;
+
+  update public.workspace_memberships as membership
+     set status = p_new_status
+   where membership.id = v_membership.id;
+
+  v_action := case
+    when p_new_status = 'suspended' then 'workspace.member_suspended'
+    else 'workspace.member_reactivated'
+  end;
+
+  insert into public.workspace_audit_events (
+    workspace_id, actor_user_id, action, resource_type, resource_id, request_id, details
+  )
+  values (
+    p_workspace_id, p_actor_user_id, v_action, 'membership', v_membership.id,
+    p_request_id, jsonb_build_object('role', v_membership.role, 'status', p_new_status)
+  );
+
+  return query select v_membership.id, p_new_status;
+end;
+$$;
+
+revoke all on function public.set_workspace_membership_status(uuid, uuid, text, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.set_workspace_membership_status(uuid, uuid, text, uuid, uuid) to service_role;
