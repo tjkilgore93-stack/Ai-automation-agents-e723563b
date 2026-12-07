@@ -32,18 +32,21 @@ test("Pages Functions route and D1 migration cover the existing API and records"
     "unsubscribe must require an explicit POST confirmation");
 });
 
-test("Cloudflare configs keep local, preview, and production D1 targets explicit", async () => {
+test("Cloudflare Pages config separates local, preview, and production D1 targets", async () => {
   const production = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
   const local = JSON.parse(await readFile("wrangler.local.jsonc", "utf8"));
   const productionDb = production.d1_databases?.find((entry) => entry.binding === "HYPERFYA_DB");
+  const previewDb = production.env?.preview?.d1_databases?.find((entry) => entry.binding === "HYPERFYA_DB");
   const localDb = local.d1_databases?.find((entry) => entry.binding === "HYPERFYA_DB");
   assert.ok(productionDb, "production Pages config must bind HYPERFYA_DB");
+  assert.ok(previewDb, "Pages preview config must override HYPERFYA_DB");
   assert.ok(localDb, "local Pages config must bind HYPERFYA_DB");
   assert.equal(productionDb.migrations_dir, "./migrations");
+  assert.equal(previewDb.migrations_dir, "./migrations");
   assert.equal(localDb.migrations_dir, "./migrations");
   assert.equal(productionDb.database_id, "REPLACE_WITH_CLOUDFLARE_PRODUCTION_D1_DATABASE_ID");
-  assert.equal(productionDb.preview_database_id, "REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID");
-  assert.notEqual(productionDb.database_id, productionDb.preview_database_id);
+  assert.equal(previewDb.database_id, "REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID");
+  assert.notEqual(productionDb.database_id, previewDb.database_id);
   assert.equal(localDb.database_id, "00000000-0000-0000-0000-000000000001");
   assert.equal(localDb.preview_database_id, localDb.database_id);
 });
