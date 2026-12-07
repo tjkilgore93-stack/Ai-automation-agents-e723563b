@@ -82,7 +82,7 @@ export async function createWorkspaceInvitation(formData: FormData) {
   const role = String(formData.get('role') || '')
   const requestId = String(formData.get('request_id') || '')
   if (!validUuid(workspaceId) || !validUuid(requestId)) redirect('/dashboard/team?error=invalid')
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 320) redirect('/dashboard/team?error=email')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) redirect('/dashboard/team?error=email')
   if (role !== 'employee' && role !== 'customer') redirect('/dashboard/team?error=role')
 
   const supabase = await createClient()
