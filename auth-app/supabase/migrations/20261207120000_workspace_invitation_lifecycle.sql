@@ -104,6 +104,16 @@ begin
     return;
   end if;
 
+  if (
+    select count(*)
+      from public.workspace_invitations as recent_invitation
+     where recent_invitation.workspace_id = p_workspace_id
+       and recent_invitation.invited_by = p_actor_user_id
+       and recent_invitation.created_at > now() - interval '1 hour'
+  ) >= 20 then
+    raise exception 'INVITATION_RATE_LIMITED' using errcode = '54000';
+  end if;
+
   v_email := lower(btrim(coalesce(p_email, '')));
   if char_length(v_email) not between 3 and 320
      or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
