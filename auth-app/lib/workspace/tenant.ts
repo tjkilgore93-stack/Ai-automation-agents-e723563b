@@ -1,5 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { resolveTenantWorkspaces, type TenantWorkspace } from './tenant-access.mjs'
+import { resolveTenantWorkspaces } from './tenant-access.mjs'
+
+export type TenantWorkspace = {
+  id: string
+  name: string
+  slug: string
+  role: 'admin' | 'employee' | 'customer'
+}
 
 /**
  * Resolve only workspaces exposed by the caller's own active membership rows.
@@ -26,5 +33,8 @@ export async function getTenantWorkspaces(
     throw new Error('TENANT_WORKSPACE_LOOKUP_UNAVAILABLE')
   }
 
-  return resolveTenantWorkspaces(data ?? [], requestedWorkspaceId)
+  return resolveTenantWorkspaces(data ?? [], requestedWorkspaceId) as {
+    workspaces: TenantWorkspace[]
+    activeWorkspace: TenantWorkspace | null
+  }
 }
