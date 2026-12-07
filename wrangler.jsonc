@@ -8,8 +8,19 @@
       "binding": "HYPERFYA_DB",
       "database_name": "hyperfya-funnel",
       "database_id": "REPLACE_WITH_CLOUDFLARE_PRODUCTION_D1_DATABASE_ID",
-      "preview_database_id": "REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID",
       "migrations_dir": "./migrations"
     }
-  ]
+  ],
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "HYPERFYA_DB",
+          "database_name": "hyperfya-funnel-preview",
+          "database_id": "REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID",
+          "migrations_dir": "./migrations"
+        }
+      ]
+    }
+  }
 }
