@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(30);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select ok(
@@ -27,9 +27,9 @@ select ok(
  'browser roles cannot inspect rate-limit counters'
 );
 select ok(
- not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE')
- and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE')
- and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE'),
+ not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
+ and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
+ and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE'),
  'only server service role can create integrated public leads'
 );
 select ok(
@@ -39,7 +39,7 @@ select ok(
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""']
-  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)'::regprocedure),
+  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)'::regprocedure),
  'integrated lead creation is security-definer with a pinned search path'
 );
 
@@ -111,8 +111,8 @@ select is(
 );
 select is(
  (select count(*)::integer from public.lead_consents where lead_id=:'intake_lead_id'::uuid),
- 2,
- 'website intake records service-response and marketing consent choices'
+ 3,
+ 'website intake records service-response, marketing, and AI-processing consent choices'
 );
 select is(
  (select granted from public.lead_consents
@@ -125,6 +125,24 @@ select is(
   where lead_id=:'intake_lead_id'::uuid and purpose='marketing'),
  false,
  'marketing consent remains false unless explicitly opted in'
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing'),
+ false,
+ 'AI processing consent remains false unless separately opted in'
+);
+select public.create_integrated_workspace_lead(
+ repeat('a',64),'intake-key-a-ai-0001','https://example.com',
+ 'AI','Consented','ai-consent@example.com',null,'Example Co','HVAC repair','No heat',
+ true,false,true
+) as ai_consent_lead_id
+\gset
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'ai_consent_lead_id'::uuid and purpose='ai_processing'),
+ true,
+ 'separate explicit AI-processing consent is recorded when selected'
 );
 select is(
  public.create_integrated_workspace_lead(
