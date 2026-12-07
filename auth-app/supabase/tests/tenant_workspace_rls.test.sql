@@ -1,6 +1,6 @@
 begin;
 
-select plan(41);
+select plan(42);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
