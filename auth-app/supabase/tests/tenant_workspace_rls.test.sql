@@ -1,6 +1,6 @@
 begin;
 
-select plan(42);
+select plan(43);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
@@ -186,11 +186,11 @@ select ok(
 select ok(
   not has_table_privilege('anon', 'public.workspace_invitations', 'SELECT')
   and not has_table_privilege('authenticated', 'public.workspace_invitations', 'SELECT')
-  and not has_table_privilege('service_role', 'public.workspace_invitations', 'SELECT')
-  and not has_table_privilege('service_role', 'public.workspace_invitations', 'INSERT')
-  and not has_table_privilege('service_role', 'public.workspace_invitations', 'UPDATE')
+  and has_table_privilege('service_role', 'public.workspace_invitations', 'SELECT')
+  and has_table_privilege('service_role', 'public.workspace_invitations', 'INSERT')
+  and has_table_privilege('service_role', 'public.workspace_invitations', 'UPDATE')
   and not has_table_privilege('service_role', 'public.workspace_invitations', 'DELETE'),
-  'invitation rows are available only through trusted security-definer RPCs'
+  'invitation table denies clients and gives service role only select, insert, and update'
 );
 select ok(
   not has_function_privilege('anon', 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)', 'EXECUTE')
@@ -220,6 +220,17 @@ select ok(
   (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
    where oid = 'public.is_active_workspace_owner(uuid)'::regprocedure),
   'owner roster policy helper is security-definer with empty search_path'
+);
+select ok(
+  not (select prosecdef from pg_proc
+   where oid = 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)'::regprocedure)
+  and not (select prosecdef from pg_proc
+   where oid = 'public.accept_workspace_invitation(text,uuid,uuid)'::regprocedure)
+  and not (select prosecdef from pg_proc
+   where oid = 'public.revoke_workspace_invitation(uuid,uuid,uuid,uuid)'::regprocedure)
+  and not (select prosecdef from pg_proc
+   where oid = 'public.list_workspace_invitations(uuid,uuid)'::regprocedure),
+  'service-role invitation RPCs use invoker security'
 );
 select ok(
   (select prosrc ilike '%invitation_rate_limited%' and prosrc ilike '%interval ''1 hour''%'
