@@ -66,6 +66,9 @@ jobs:
           name: Auth failure classification tests
           command: cd auth-app && npm run test:auth
       - run:
+          name: Tenant migration security tests
+          command: cd auth-app && npm run test:migrations
+      - run:
           name: TypeScript validation
           command: cd auth-app && npm run typecheck
       - run:
