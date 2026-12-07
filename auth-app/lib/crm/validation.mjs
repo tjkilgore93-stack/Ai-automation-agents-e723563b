@@ -18,13 +18,9 @@ export function isUuid(value) {
  * Normalize only fields that the CRM create endpoint is allowed to accept.
  * Status, priority, creator, and assignment are deliberately server-controlled.
  */
-export function normalizeLeadInput(input) {
+export function normalizeLeadContact(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, error: 'invalid_body' }
-  }
-  if (!isUuid(input.workspaceId)) return { ok: false, error: 'invalid_workspace' }
-  if (input.sourceId !== undefined && input.sourceId !== null && !isUuid(input.sourceId)) {
-    return { ok: false, error: 'invalid_source' }
   }
 
   const firstName = optionalText(input.firstName, 80)
@@ -47,8 +43,6 @@ export function normalizeLeadInput(input) {
   return {
     ok: true,
     data: {
-      workspaceId: input.workspaceId,
-      sourceId: input.sourceId ?? null,
       firstName: firstName.value,
       lastName: lastName.value,
       email,
@@ -60,6 +54,25 @@ export function normalizeLeadInput(input) {
   }
 }
 
+export function normalizeLeadInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'invalid_body' }
+  }
+  if (!isUuid(input.workspaceId)) return { ok: false, error: 'invalid_workspace' }
+  if (input.sourceId !== undefined && input.sourceId !== null && !isUuid(input.sourceId)) {
+    return { ok: false, error: 'invalid_source' }
+  }
+  const contact = normalizeLeadContact(input)
+  if (!contact.ok) return contact
+  return {
+    ok: true,
+    data: {
+      workspaceId: input.workspaceId,
+      sourceId: input.sourceId ?? null,
+      ...contact.data,
+    },
+  }
+}
 export function parseLeadListQuery(searchParams) {
   const status = searchParams.get('status')
   const allowedStatuses = new Set(['new', 'contacted', 'qualified', 'booked', 'won', 'lost', 'disqualified'])
