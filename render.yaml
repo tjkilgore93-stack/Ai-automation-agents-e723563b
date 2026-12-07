@@ -2,7 +2,7 @@ services:
   - type: web
     name: ai-agent-automation-funnel
     runtime: node
-    buildCommand: npm install
+    buildCommand: npm ci && npm run build && npm test
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
@@ -12,7 +12,7 @@ services:
       sizeGB: 1
     envVars:
       - key: NODE_VERSION
-        value: 20
+        value: 22
       - key: BASE_URL
         sync: false
       - key: STRIPE_SECRET_KEY
