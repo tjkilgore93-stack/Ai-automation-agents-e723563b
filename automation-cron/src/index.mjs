@@ -11,8 +11,10 @@ export async function runAutomationWorker(env, fetchImpl = globalThis.fetch) {
   } catch {
     throw new Error('HYPERFYA_AUTOMATION_WORKER_URL must be a valid HTTPS URL.');
   }
-  if (url.protocol !== 'https:' || url.pathname !== '/api/internal/automation/run' || url.search || url.hash) {
-    throw new Error('HYPERFYA_AUTOMATION_WORKER_URL must target the HTTPS internal automation route.');
+  if (url.origin !== 'https://auth.hyperfya.com'
+    || url.pathname !== '/api/internal/automation/run'
+    || url.username || url.password || url.search || url.hash) {
+    throw new Error('HYPERFYA_AUTOMATION_WORKER_URL must target the approved HTTPS auth origin and internal automation route.');
   }
 
   const limit = Number(env.HYPERFYA_AUTOMATION_BATCH_SIZE ?? 2);
@@ -22,6 +24,7 @@ export async function runAutomationWorker(env, fetchImpl = globalThis.fetch) {
 
   const response = await fetchImpl(url.toString(), {
     method: 'POST',
+    redirect: 'error',
     signal: AbortSignal.timeout(90_000),
     headers: {
       Authorization: `Bearer ${secret}`,
