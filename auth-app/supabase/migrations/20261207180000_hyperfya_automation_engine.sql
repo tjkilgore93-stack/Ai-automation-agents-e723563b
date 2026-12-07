@@ -341,6 +341,14 @@ begin
        and execution.job_id = cancelled_jobs.id
        and execution.attempt_number = cancelled_jobs.attempts
        and execution.status = 'started';
+
+    update public.message_deliveries
+       set status = 'cancelled', failure_reason = 'CONSENT_REVOKED'
+     where workspace_id = new.workspace_id
+       and lead_id = new.lead_id
+       and channel = new.channel
+       and purpose = new.purpose
+       and status in ('pending_approval', 'approved', 'sending');
   end if;
   return new;
 end;
