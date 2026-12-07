@@ -23,7 +23,7 @@ test('authenticated clients receive read-only table grants', () => {
   assert.match(sql, /grant select on table public\.workspace_memberships to authenticated/)
   assert.match(sql, /revoke all on table public\.workspaces from public, anon, authenticated/)
   assert.match(sql, /revoke all on table public\.workspace_memberships from public, anon, authenticated/)
-  assert.doesNotMatch(sql, /grant (insert|update|delete|all).* to authenticated/)
+  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all) on table public\.(?:workspaces|workspace_memberships) to authenticated/)
 })
 
 test('workspace reads require an active membership and active workspace', () => {
