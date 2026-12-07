@@ -487,27 +487,34 @@ async function handleLead(request, response) {
     if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
 
     await saveStore(store)
-    const crmSync = await syncLeadToCrm(lead, input)
-    if (crmSync) {
-      const attempts = Number(lead.crmSync?.attempts || 0) + 1
-      lead.crmSync = {
-        status: crmSync.synced ? 'synced' : 'pending',
-        attempts,
-        lastAttemptAt: new Date().toISOString(),
-        ...(crmSync.synced
-          ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null }
-          : { errorCode: crmSync.errorCode })
+    // Start CRM forwarding alongside the existing scorecard delivery to avoid
+    // serially adding the CRM timeout to the lead's first response.
+    const crmSyncPromise = syncLeadToCrm(lead, input)
+    const persistCrmSync = async () => {
+      const crmSync = await crmSyncPromise
+      if (crmSync) {
+        const attempts = Number(lead.crmSync?.attempts || 0) + 1
+        lead.crmSync = {
+          status: crmSync.synced ? 'synced' : 'pending',
+          attempts,
+          lastAttemptAt: new Date().toISOString(),
+          ...(crmSync.synced
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null }
+            : { errorCode: crmSync.errorCode })
+        }
       }
       await saveStore(store)
     }
 
     if (lead.emailDelivery?.status === 'sent') {
+      await persistCrmSync()
       return json(response, 200, { ok: true, message: 'Your scorecard email was already sent. Please check your inbox.' })
     }
 
     const attemptStartedAt = lead.emailDelivery?.attemptStartedAt
     if (lead.emailDelivery?.status === 'pending' && attemptStartedAt
       && Date.now() - Date.parse(attemptStartedAt) > 23 * 60 * 60 * 1000) {
+      await persistCrmSync()
       return json(response, 202, {
         ok: true,
         message: 'Your scorecard email is still awaiting delivery confirmation. Please do not submit again while delivery is checked.',
@@ -525,14 +532,14 @@ async function handleLead(request, response) {
     const delivery = await sendLeadEmail(email, idempotencyKey)
     if (!delivery.configured) {
       lead.emailDelivery.status = 'not_configured'
-      await saveStore(store)
+      await persistCrmSync()
       return json(response, 201, {
         ok: true,
         message: 'Your request was saved, but email delivery is not configured or could not be sent automatically. Hyperfya needs to complete email setup.',
       })
     }
     if (!delivery.sent) {
-      await saveStore(store)
+      await persistCrmSync()
       return json(response, 502, {
         error: 'Your request was saved, but email delivery could not be confirmed. Please avoid repeated submissions while delivery is checked.',
       })
@@ -541,7 +548,7 @@ async function handleLead(request, response) {
     lead.emailDelivery.status = 'sent'
     lead.emailDelivery.sentAt = new Date().toISOString()
     lead.emailDelivery.providerId = delivery.providerId || null
-    await saveStore(store)
+    await persistCrmSync()
     return json(response, 201, { ok: true, message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.' })
   })
 }
