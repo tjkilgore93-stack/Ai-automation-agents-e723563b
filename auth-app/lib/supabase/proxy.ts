@@ -26,7 +26,7 @@ export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   const path = request.nextUrl.pathname
-  const isPublic = path === '/' || path === '/login' || path === '/signup' || path.startsWith('/auth/') || path.startsWith('/_next/') || path === '/favicon.ico' || /\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$/.test(path)
+  const isPublic = path === '/' || path === '/login' || path === '/signup' || path.startsWith('/auth/') || path.startsWith('/_next/') || path === '/favicon.ico' || /\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$/.test(path)
   const isProtected = !isPublic
 
   if (!url || !key) {
