@@ -583,12 +583,15 @@ function verifyStripeSignature(raw, signature) {
 }
 
 async function handleWebhook(request, response) {
+  if (typeof process.env.STRIPE_WEBHOOK_SECRET !== 'string' || !process.env.STRIPE_WEBHOOK_SECRET) {
+    throw new HttpError(503, 'Payment webhook is not configured.')
+  }
   const raw = await readRawBody(request)
   if (!verifyStripeSignature(raw, request.headers['stripe-signature'])) {
     return json(response, 400, { error: 'Invalid webhook signature.' })
   }
   const event = parseJson(raw)
-  if (!event || typeof event.type !== 'string' || !event.data?.object) {
+  if (!event || typeof event.id !== 'string' || !event.id || typeof event.type !== 'string' || !event.data?.object) {
     throw new HttpError(400, 'Invalid Stripe event payload.')
   }
   const object = event.data.object
