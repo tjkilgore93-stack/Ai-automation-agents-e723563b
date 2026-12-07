@@ -27,6 +27,15 @@ export async function setWorkflowEnabled(formData: FormData) {
   const enabled = String(formData.get('enabled') || '')
   if (!isUuid(workflowId) || !['true', 'false'].includes(enabled)) back(workspaceId, 'invalid')
   const { supabase } = await ownerContext(workspaceId)
+  const { data: workflow, error: workflowLookupError } = await supabase.from('automation_workflows')
+    .select('job_type')
+    .eq('workspace_id', workspaceId)
+    .eq('id', workflowId)
+    .maybeSingle()
+  if (workflowLookupError || !workflow) back(workspaceId, 'workflow-error')
+  if (enabled === 'true' && workflow.job_type === 'qualification_summary' && !process.env.OPENAI_API_KEY) {
+    back(workspaceId, 'ai-provider-required')
+  }
   const { data, error } = await supabase.from('automation_workflows')
     .update({ enabled: enabled === 'true' })
     .eq('workspace_id', workspaceId)
