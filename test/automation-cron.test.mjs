@@ -62,8 +62,16 @@ test('scheduler fails closed when the internal worker rejects the batch', async 
 })
 
 test('scheduled handler invokes the configured worker and the HTTP surface stays closed', async () => {
-  const result = await worker.scheduled({}, env(), {})
-  assert.equal(result.ok, true)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ok: true, claimed: 0, drafted: 0, assessed: 0, sent: 0, skipped: 0, failed: 0
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  try {
+    const result = await worker.scheduled({}, env(), {})
+    assert.equal(result.ok, true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
   const response = await worker.fetch(new Request('https://scheduler.invalid/'), env())
   assert.equal(response.status, 404)
 })
