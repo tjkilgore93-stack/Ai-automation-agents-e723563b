@@ -5,7 +5,7 @@ This is a separate Cloudflare Worker that wakes the authenticated internal autom
 ## Runtime behavior
 
 - Cron: every minute (UTC).
-- Batch size: five jobs per invocation, configurable from 1 to 10.
+- Batch size: two jobs per invocation, configurable from 1 to 2.
 - Endpoint: `https://auth.hyperfya.com/api/internal/automation/run`.
 - Authentication: `HYPERFYA_AUTOMATION_WORKER_SECRET`, a random secret of at least 32 characters. The same value must be configured as a server-side secret on the auth app and on this scheduler Worker.
 - The endpoint claims jobs through the database lease/RPC layer. Concurrent or overlapping invocations therefore rely on the existing database claim/lease protections.
