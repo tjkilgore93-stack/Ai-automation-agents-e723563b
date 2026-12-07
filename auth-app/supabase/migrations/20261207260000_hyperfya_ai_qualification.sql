@@ -254,6 +254,7 @@ begin
        and workflow.enabled = true
        and workflow.trigger_event = 'lead.created'
        and workflow.job_type in ('response_draft', 'followup_draft')
+       and new.email is not null
   loop
     v_delay_seconds := case
       when coalesce(workflow_row.config->>'delay_seconds', '') ~ '^[0-9]{1,7}$'
@@ -269,7 +270,7 @@ begin
       now() + make_interval(secs => v_delay_seconds),
       'lead.created:' || new.id::text || ':' || workflow_row.id::text,
       jsonb_build_object(
-        'channel', case when new.email is not null then 'email' else 'phone' end,
+        'channel', v_channel,
         'purpose', 'service_response',
         'requires_approval', true,
         'template_name', coalesce(workflow_row.config->>'template_name', 'Default lead response')
