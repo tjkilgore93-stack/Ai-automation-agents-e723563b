@@ -111,7 +111,7 @@ export default async function AutomationsPage({ searchParams }: {
             </article>
           ))}
         </section>
-        <p className="analytics-footnote">The delivery worker is protected by a server secret and uses Resend idempotency keys. No scheduled worker has been registered in this draft environment; approving a message queues it but does not send it until the worker is configured and run. Production secrets, sender-domain verification, scheduler registration, and end-to-end delivery validation remain separate release gates.</p>
+        <p className="analytics-footnote">The delivery worker is protected by a server secret and uses Resend idempotency keys. The Cloudflare scheduler is prepared in a separate draft PR but is not deployed. Approving a message only queues it; delivery begins after the scheduler and server secrets are configured. AI qualification remains disabled by default and is capped at 50 assessments per workspace per UTC day when enabled. Production secrets, sender-domain verification, scheduler deployment, and end-to-end delivery validation remain separate release gates.</p>
       </section>
     </main>
   )
