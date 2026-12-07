@@ -130,6 +130,17 @@ async function processApprovedMessage(admin: ReturnType<typeof createAdminClient
     return 'skipped'
   }
 
+  const { data: finalDeliveryState, error: finalDeliveryError } = await admin.from('message_deliveries')
+    .select('status')
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', delivery.id)
+    .maybeSingle()
+  if (finalDeliveryError) throw new Error('FINAL_DELIVERY_STATE_LOOKUP_FAILED')
+  if (finalDeliveryState?.status !== 'sending') {
+    await complete(admin, job, { status: 'skipped', reason: 'DELIVERY_CANCELLED_BEFORE_SEND' })
+    return 'skipped'
+  }
+
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     signal: AbortSignal.timeout(15000),
