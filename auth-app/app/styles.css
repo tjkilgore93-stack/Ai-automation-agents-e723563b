@@ -257,3 +257,10 @@ main.analytics-page { width: 100%; max-width: none; margin: 0; }
 .analytics-revenue-card a:hover { text-decoration: underline; }
 @media (max-width: 760px) { .analytics-dual-grid { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { .analytics-bar-row { grid-template-columns: 75px minmax(0,1fr) 26px; gap: 7px; }.analytics-secondary-metrics { grid-template-columns: 1fr 1fr; } }
+
+.analytics-topbar-actions { display: flex; align-items: center; gap: 12px; }
+.analytics-workspace-select { display: flex; align-items: center; gap: 7px; }
+.analytics-workspace-select label { color: #888d95; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+.analytics-workspace-select select { max-width: 180px; padding: 7px 9px; border: 1px solid #383d45; border-radius: 6px; background: #101216; color: #e2ddcf; font: inherit; font-size: 10px; }
+.analytics-workspace-select button { padding: 7px 9px; border: 1px solid #8b6d32; border-radius: 6px; background: #211b10; color: var(--gold-soft); font-size: 9px; cursor: pointer; }
+@media (max-width: 600px) { .analytics-topbar-actions { align-items: flex-end; flex-direction: column; gap: 7px; }.analytics-workspace-select { max-width: 100%; }.analytics-workspace-select select { max-width: 130px; } }
