@@ -197,6 +197,13 @@ test('versioned API health endpoint returns stable service metadata', async () =
   });
 });
 
+test('Render health check alias returns a healthy API response', async () => {
+  const { response, data } = await request('/api/health');
+  assert.equal(response.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.service, 'hyperfya-api');
+});
+
 test('unknown versioned API routes return JSON 404 instead of static files', async () => {
   const { response, data } = await request('/api/v1/unknown');
   assert.equal(response.status, 404);
