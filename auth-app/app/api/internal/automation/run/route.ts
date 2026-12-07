@@ -38,13 +38,17 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
 
 async function processQualificationSummary(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
   const { data: lead, error: leadError } = await admin.from('leads')
-    .select('service_requested,message')
+    .select('status,service_requested,message')
     .eq('workspace_id', job.workspace_id)
     .eq('id', job.lead_id)
     .maybeSingle()
   if (leadError) throw new Error('AI_LEAD_LOOKUP_FAILED')
   if (!lead) {
     await complete(admin, job, { status: 'skipped', reason: 'LEAD_NOT_FOUND' })
+    return 'skipped'
+  }
+  if (['booked', 'won', 'lost', 'disqualified'].includes(lead.status)) {
+    await complete(admin, job, { status: 'skipped', reason: 'LEAD_NO_LONGER_OPEN' })
     return 'skipped'
   }
 
