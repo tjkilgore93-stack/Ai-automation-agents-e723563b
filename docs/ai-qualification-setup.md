@@ -8,6 +8,7 @@ Set these values only in the Auth application server environment:
 
 - `OPENAI_API_KEY`: a valid OpenAI API key with Responses API access.
 - `HYPERFYA_AI_MODEL`: optional model override. The current default is `gpt-6-luna`.
+- `HYPERFYA_AI_DAILY_LIMIT`: optional per-workspace, per-UTC-day assessment cap. Defaults to `50`; accepted range is `1` to `1000`.
 
 Never expose the API key in `NEXT_PUBLIC_*` variables, browser code, build artifacts, logs, or repository files.
 
@@ -31,5 +32,6 @@ If the key is absent, the dashboard blocks enabling the AI workflow. If consent 
 - Results are stored in `lead_ai_assessments`, without dedicated contact-identifier columns.
 - Every assessment is a suggestion for owner/operator review. It does not change pipeline status, contact the customer, approve a message, or send a message.
 - The workflow remains disabled until an owner enables it. The default response and follow-up email templates also remain drafts and require approval.
+- Before each model request, the worker atomically reserves one usage slot for that workspace's UTC day. The default cap is 50 requests per workspace per UTC day; failed provider attempts also consume a slot because a request may already have incurred cost.
 
-The existing website Node handler has not yet been changed to collect this separate consent or forward leads. That cutover requires its own reviewed change and preview test.
+The root website Node handler now forwards service-consented leads into the CRM, but its current form does not collect separate AI-processing consent. Its adapter therefore leaves AI consent false; no AI qualification jobs are enqueued from that form until a separate consent checkbox is reviewed and added.
