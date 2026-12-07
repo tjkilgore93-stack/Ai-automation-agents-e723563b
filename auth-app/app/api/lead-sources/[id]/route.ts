@@ -62,8 +62,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.rate_limit_per_minute = limit
   }
   if (updates.status === 'disabled') updates.public_intake_enabled = false
-  if (updates.public_intake_enabled === true && Array.isArray(updates.allowed_origins) && updates.allowed_origins.length === 0) {
-    return json(400, { error: 'allowed_origin_required' })
+  if (updates.public_intake_enabled === true
+    && (!Array.isArray(updates.allowed_origins) || updates.allowed_origins.length === 0)) {
+    return json(400, { error: 'allowed_origins_must_be_supplied_when_enabling' })
   }
   if (Object.keys(updates).length === 0) return json(400, { error: 'no_updates' })
 
