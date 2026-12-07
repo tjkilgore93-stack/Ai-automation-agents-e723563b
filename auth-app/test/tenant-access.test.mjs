@@ -39,7 +39,7 @@ test('requested workspace is selected only when it is in the authorized membersh
 test('rejects malformed memberships, unsupported roles, and missing workspace relations', () => {
   const result = resolveTenantWorkspaces([
     null,
-    { ...tenantA, role: 'owner' },
+    { ...tenantA, role: 'superadmin' },
     { ...tenantA, workspace: null },
     { ...tenantA, workspace: { id: 'id-only' } },
   ])
