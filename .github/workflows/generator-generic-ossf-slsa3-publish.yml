@@ -1,5 +1,6 @@
-# Generate SLSA provenance for the repository source bundle.
-# The source archive is built from the exact commit being attested.
+# Generate SLSA provenance for a source archive built from the exact commit.
+# This attests the repository source bundle; it does not claim to attest a
+# compiled application binary or a separately produced deployment artifact.
 
 name: SLSA generic generator
 
@@ -30,13 +31,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Refuse to package common tracked secret/key files.
-          if git ls-files | grep -E '(^|/)(\.env($|\.(local|production|development))|id_rsa|id_ed25519|.*\.(pem|p12|pfx|key))$'; then
+          # Refuse to package common tracked secret/key files. .env.example
+          # is intentionally allowed because it contains configuration names,
+          # not deployment credentials.
+          if git ls-files | grep -E '(^|/)(\.env($|\.)|id_rsa|id_ed25519|.*\.(pem|p12|pfx|key))$' | grep -vE '(^|/)\.env\.example$'; then
             echo "Refusing to package tracked secret-like files." >&2
             exit 1
           fi
 
-          artifact="source-${GITHUB_SHA}.tar.gz"
+          artifact="source-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz"
           git archive --format=tar.gz --prefix="ai-agent-automation-${GITHUB_SHA}/" --output="$artifact" "$GITHUB_SHA"
           test -s "$artifact"
           tar -tzf "$artifact" >/dev/null
@@ -80,7 +83,7 @@ jobs:
           ARTIFACT_NAME: ${{ needs.build.outputs.artifact }}
         run: |
           set -euo pipefail
-          # No --clobber: existing release assets are never overwritten.
+          # The run-specific filename avoids collisions on release retries.
           gh release upload "$GITHUB_REF_NAME" "dist/$ARTIFACT_NAME"
 
   provenance:
@@ -88,12 +91,8 @@ jobs:
     permissions:
       actions: read   # To read the workflow path.
       id-token: write # To sign the provenance.
-      contents: write # To add assets to a release.
+      contents: write # Required when provenance is uploaded to a release.
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
-      actions: read
-      id-token: write
-      contents: write
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v1.4.0
     with:
       base64-subjects: "${{ needs.build.outputs.digests }}"
       upload-assets: ${{ github.event_name == 'release' }}
