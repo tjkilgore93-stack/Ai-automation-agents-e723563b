@@ -93,6 +93,7 @@ jobs:
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207180000_hyperfya_automation_engine.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_hyperfya_message_approval.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql
       - run:
           name: Execute tenant RLS and privilege pgTAP suite
           command: |
@@ -166,6 +167,21 @@ jobs:
             fi
             if ! grep -Fxq '1..16' <<< "$approval_test_output"; then
               echo "Message approval pgTAP did not report the expected 16-test plan."
+              exit 1
+            fi
+      - run:
+          name: Execute website intake pgTAP suite
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            intake_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_lead_intake.test.sql)"
+            printf '%s\\n' "$intake_test_output"
+            if grep -Eq '^not ok ' <<< "$intake_test_output"; then
+              echo "Website intake pgTAP reported one or more failed assertions."
+              exit 1
+            fi
+            if ! grep -Fxq '1..27' <<< "$intake_test_output"; then
+              echo "Website intake pgTAP did not report the expected 27-test plan."
               exit 1
             fi
       - run:
