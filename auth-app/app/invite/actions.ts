@@ -24,10 +24,17 @@ export async function acceptWorkspaceInvitation(formData: FormData) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) throw new Error('TRUSTED_DATABASE_CONFIGURATION_MISSING')
   const admin = createSupabaseClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
+  const { data: authUserData, error: authUserError } = await admin.auth.admin.getUserById(userId)
+  const confirmedEmail = authUserData.user?.email
+  if (authUserError || !confirmedEmail || !authUserData.user?.email_confirmed_at) {
+    redirect('/invite/accept?error=unconfirmed')
+  }
+
   const tokenHash = createHash('sha256').update(token).digest('hex')
   const { data, error } = await admin.rpc('accept_workspace_invitation', {
     p_token_hash: tokenHash,
     p_user_id: userId,
+    p_user_email: confirmedEmail.toLowerCase(),
     p_request_id: requestId,
   })
   if (error) {
