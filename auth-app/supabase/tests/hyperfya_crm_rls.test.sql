@@ -79,12 +79,12 @@ select ok(
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
-  where oid='public.is_active_workspace_operator(uuid)'::regprocedure),
+  where oid='private.is_active_workspace_operator(uuid)'::regprocedure),
  'CRM operator helper is security-definer with an empty search path'
 );
 select ok(
- not has_function_privilege('anon','public.is_active_workspace_operator(uuid)','EXECUTE')
- and has_function_privilege('authenticated','public.is_active_workspace_operator(uuid)','EXECUTE'),
+ not has_function_privilege('anon','private.is_active_workspace_operator(uuid)','EXECUTE')
+ and has_function_privilege('authenticated','private.is_active_workspace_operator(uuid)','EXECUTE'),
  'CRM operator helper is not callable by anonymous sessions'
 );
 select ok(
