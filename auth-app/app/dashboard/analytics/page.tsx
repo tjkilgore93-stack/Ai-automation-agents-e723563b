@@ -170,7 +170,7 @@ export default async function FounderAnalyticsPage({ searchParams }: {
           <p>Lead and pipeline performance is now measurable. Attributed revenue is intentionally not estimated: deal values, won amounts, and verified payment records are not yet connected to this CRM.</p>
           <Link href={'/dashboard/leads?workspace=' + activeWorkspace.id}>Open lead inbox →</Link>
         </section>
-        <p className="analytics-footnote">Average first response uses each lead’s first recorded contacted timestamp. Pipeline and source breakdowns use the latest 5,000 lead records; total leads uses the database exact count.{capped ? ' The breakdown is capped because this workspace has more than 5,000 leads.' : ''} Founder-only access is checked against the live database role and active owner membership.</p>
+        <p className="analytics-footnote">Average first response uses each lead’s first recorded contacted timestamp. Pipeline, source, response-time, and message breakdowns use the latest 5,000 records; total leads uses the database exact count.{capped ? ' The breakdown is capped because this workspace has more than 5,000 leads.' : ''} Founder-only access is checked against the live database role and active owner membership.</p>
       </section>
     </main>
   )
