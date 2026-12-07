@@ -269,7 +269,7 @@ async function createSubscriptionCheckoutSession(email) {
     'line_items[0][price]': process.env.STRIPE_SUBSCRIPTION_PRICE_ID,
     'line_items[0][quantity]': '1',
     customer_email: normalizedEmail,
-    success_url: publicUrl + '/success.html?session_id={CHECKOUT_SESSION_ID}',
+    success_url: publicUrl + '/success.html?type=subscription&session_id={CHECKOUT_SESSION_ID}',
     cancel_url: publicUrl + '/#managed-growth',
     'metadata[product]': 'Hyperfya Managed Growth',
   })
