@@ -18,6 +18,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const email = typeof claims.email === 'string' ? claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
   const displayName = profile?.display_name?.trim() || email.split('@')[0] || 'there'
+  const workspaceProvisioningRequestId = globalThis.crypto.randomUUID()
 
   return (
     <main className="workspace">
@@ -58,6 +59,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <div className="section-heading compact"><div><span className="eyebrow">FOUNDER CONTROLS</span><h2 id="create-workspace-heading">Create a business workspace</h2></div></div>
               <p className="profile-email">Provision a separate tenant and assign your founder account its owner membership.</p>
               <form action={createWorkspace} className="profile-form">
+                <input type="hidden" name="request_id" value={workspaceProvisioningRequestId} />
                 <label htmlFor="workspace_name">Business or workspace name</label>
                 <input id="workspace_name" name="workspace_name" required minLength={2} maxLength={120} placeholder="e.g. Hyperfya" />
                 <button type="submit">Create workspace <span>→</span></button>
