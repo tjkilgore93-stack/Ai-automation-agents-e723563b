@@ -40,8 +40,9 @@ test('only active workspace owners can create or revoke invitations', () => {
 })
 
 test('acceptance binds the invitation to a confirmed matching email and stored role', () => {
-  assert.match(sql, /auth_user\.email_confirmed_at is not null/)
+  assert.match(sql, /p_user_email text/)
   assert.match(sql, /v_invitation\.email <> v_email/)
+  assert.doesNotMatch(sql, /from auth\.users/)
   assert.match(sql, /values \(v_invitation\.workspace_id, p_user_id, v_invitation\.role, 'active'\)/)
   assert.doesNotMatch(sql, /p_role text, p_user_id uuid, p_request_id uuid\)/)
 })
@@ -86,4 +87,11 @@ test('invitation creation has a database-enforced per-owner rate limit', () => {
   assert.match(sql, /recent_invitation\.invited_by = p_actor_user_id/)
   assert.match(sql, /recent_invitation\.created_at > now\(\) - interval '1 hour'/)
   assert.match(sql, /\) >= 20 then raise exception 'invitation_rate_limited'/)
+})
+
+
+test('server acceptance action verifies confirmed email with Auth Admin before RPC', () => {
+  assert.match(acceptanceAction, /auth\.admin\.getuserbyid\(userid\)/)
+  assert.match(acceptanceAction, /email_confirmed_at/)
+  assert.match(acceptanceAction, /p_user_email: confirmedemail\.tolowercase\(\)/)
 })
