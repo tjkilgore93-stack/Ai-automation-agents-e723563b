@@ -4,7 +4,7 @@
 
 create table if not exists public.workspaces (
   id uuid primary key default gen_random_uuid(),
-  name text not null check (char_length(btrim(name)) between 1 and 120),
+  name text not null check (name ~ '[^[:space:]]' and char_length(name) between 1 and 120),
   slug text not null unique check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
   status text not null default 'active' check (status in ('active', 'suspended')),
   created_by uuid references auth.users(id) on delete set null,
@@ -101,7 +101,7 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  new.updated_at = now();
+  new.updated_at = clock_timestamp();
   return new;
 end;
 $$;
@@ -166,7 +166,7 @@ begin
     return;
   end if;
 
-  if p_name is null or char_length(btrim(p_name)) not between 1 and 120 then
+  if p_name is null or p_name !~ '[^[:space:]]' or char_length(p_name) not between 1 and 120 then
     raise exception 'INVALID_WORKSPACE_NAME' using errcode = '22023';
   end if;
   if p_slug is null or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' then
