@@ -32,7 +32,7 @@ function callbackResponse(path: string) {
 
 export async function GET(request: NextRequest) {
   const rawNext = request.nextUrl.searchParams.get('next') || '/dashboard'
-  const nextPath = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\\\') ? rawNext : '/dashboard'
+  const nextPath = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\') ? rawNext : '/dashboard'
   const tokenHash = request.nextUrl.searchParams.get('token_hash')
   const rawType = request.nextUrl.searchParams.get('type')
   if (!tokenHash || !rawType || !allowedTypes.has(rawType as EmailOtpType)) {
