@@ -524,3 +524,86 @@ test('path traversal attempts are rejected', async () => {
   assert.equal(response.status, 404);
   assert.deepEqual(data, { error: 'Not found' });
 });
+
+test('CRM forwarding is optional, consent-separated, idempotent, and fail-open for scorecard delivery', async () => {
+  const envNames = [
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN',
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'BASE_URL',
+    'NODE_ENV'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  const crmResponses = [
+    new Response(JSON.stringify({ error: 'temporary_unavailable' }), { status: 503 }),
+    new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 })
+  ];
+  const crmRequests = [];
+  let resendCalls = 0;
+  const email = `crm-sync-${Date.now()}@example.com`;
+
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfya.example/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 's'.repeat(43);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 'test-ingest-secret-with-at-least-32-bytes';
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.example';
+  process.env.RESEND_API_KEY = 're_test_hyperfya';
+  process.env.FROM_EMAIL = 'hello@example.com';
+  process.env.BASE_URL = 'https://hyperfya.example';
+  process.env.NODE_ENV = 'test';
+
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ url: String(url), options, body: JSON.parse(options.body) });
+      return crmResponses.shift();
+    }
+    if (String(url) === 'https://api.resend.com/emails') {
+      resendCalls += 1;
+      return new Response(JSON.stringify({ id: 'email_crm_sync_test' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const payload = JSON.stringify({ email, consent: true });
+    const first = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+    assert.equal(first.response.status, 201);
+    assert.equal(first.data.ok, true);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(resendCalls, 1);
+    assert.equal(crmRequests[0].options.headers.Authorization, `Bearer ${process.env.HYPERFYA_LEAD_INGEST_SECRET}`);
+    assert.equal(crmRequests[0].options.headers.Origin, process.env.HYPERFYA_CRM_SOURCE_ORIGIN);
+    assert.equal(crmRequests[0].options.headers['Idempotency-Key'].length >= 16, true);
+    assert.equal(crmRequests[0].body.sourceToken, process.env.HYPERFYA_CRM_SOURCE_TOKEN);
+    assert.equal(crmRequests[0].body.consent, true);
+    assert.equal(crmRequests[0].body.marketingConsent, false);
+    assert.equal(crmRequests[0].body.workspaceId, undefined);
+
+    const retry = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+    assert.equal(retry.response.status, 200);
+    assert.match(retry.data.message, /already sent/i);
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
+    assert.equal(resendCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
+});
