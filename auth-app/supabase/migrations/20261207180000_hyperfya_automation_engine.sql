@@ -288,13 +288,23 @@ set search_path = ''
 as $$
 begin
   if new.status in ('booked', 'won', 'lost', 'disqualified') and new.status is distinct from old.status then
-    update public.automation_jobs
-       set status = 'cancelled', lease_expires_at = null, completed_at = now(),
-           last_error = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
-     where workspace_id = new.workspace_id
-       and lead_id = new.id
-       and job_type in ('followup_draft', 'send_approved_message')
-       and status in ('pending', 'running');
+    with cancelled_jobs as (
+      update public.automation_jobs
+         set status = 'cancelled', lease_expires_at = null, completed_at = now(),
+             last_error = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+       where workspace_id = new.workspace_id
+         and lead_id = new.id
+         and job_type in ('followup_draft', 'send_approved_message')
+         and status in ('pending', 'running')
+      returning workspace_id, id, attempts
+    )
+    update public.automation_executions as execution
+       set status = 'cancelled', finished_at = now(), error_code = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+      from cancelled_jobs
+     where execution.workspace_id = cancelled_jobs.workspace_id
+       and execution.job_id = cancelled_jobs.id
+       and execution.attempt_number = cancelled_jobs.attempts
+       and execution.status = 'started';
   end if;
   return new;
 end;
@@ -313,14 +323,24 @@ set search_path = ''
 as $$
 begin
   if new.granted = false then
-    update public.automation_jobs
-       set status = 'cancelled', lease_expires_at = null, completed_at = now(),
-           last_error = 'CONSENT_REVOKED'
-     where workspace_id = new.workspace_id
-       and lead_id = new.lead_id
-       and payload->>'channel' = new.channel
-       and payload->>'purpose' = new.purpose
-       and status in ('pending', 'running');
+    with cancelled_jobs as (
+      update public.automation_jobs
+         set status = 'cancelled', lease_expires_at = null, completed_at = now(),
+             last_error = 'CONSENT_REVOKED'
+       where workspace_id = new.workspace_id
+         and lead_id = new.lead_id
+         and payload->>'channel' = new.channel
+         and payload->>'purpose' = new.purpose
+         and status in ('pending', 'running')
+      returning workspace_id, id, attempts
+    )
+    update public.automation_executions as execution
+       set status = 'cancelled', finished_at = now(), error_code = 'CONSENT_REVOKED'
+      from cancelled_jobs
+     where execution.workspace_id = cancelled_jobs.workspace_id
+       and execution.job_id = cancelled_jobs.id
+       and execution.attempt_number = cancelled_jobs.attempts
+       and execution.status = 'started';
   end if;
   return new;
 end;
@@ -342,12 +362,22 @@ begin
     raise exception 'INVALID_CLAIM_LIMIT' using errcode = '22023';
   end if;
 
-  update public.automation_jobs
-     set status = 'failed', lease_expires_at = null,
-         last_error = 'MAX_ATTEMPTS_EXCEEDED', completed_at = now()
-   where status = 'running'
-     and lease_expires_at < now()
-     and attempts >= max_attempts;
+  with expired_jobs as (
+    update public.automation_jobs
+       set status = 'failed', lease_expires_at = null,
+           last_error = 'MAX_ATTEMPTS_EXCEEDED', completed_at = now()
+     where status = 'running'
+       and lease_expires_at < now()
+       and attempts >= max_attempts
+    returning workspace_id, id, attempts
+  )
+  update public.automation_executions as execution
+     set status = 'failed', finished_at = now(), error_code = 'MAX_ATTEMPTS_EXCEEDED'
+    from expired_jobs
+   where execution.workspace_id = expired_jobs.workspace_id
+     and execution.job_id = expired_jobs.id
+     and execution.attempt_number = expired_jobs.attempts
+     and execution.status = 'started';
 
   return query
   with candidates as (
