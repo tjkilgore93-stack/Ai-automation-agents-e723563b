@@ -342,3 +342,82 @@ $$;
 
 revoke all on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.revoke_workspace_invitation(uuid, uuid, uuid, uuid) to service_role;
+
+
+-- Active owners may inspect the member roster for their own workspace.
+create or replace function public.is_active_workspace_owner(p_workspace_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from public.workspace_memberships as membership
+      join public.workspaces as workspace on workspace.id = membership.workspace_id
+     where membership.workspace_id = p_workspace_id
+       and membership.user_id = (select auth.uid())
+       and membership.role = 'owner'
+       and membership.status = 'active'
+       and workspace.status = 'active'
+  );
+$$;
+revoke all on function public.is_active_workspace_owner(uuid) from public, anon;
+grant execute on function public.is_active_workspace_owner(uuid) to authenticated;
+
+drop policy if exists workspace_memberships_select_own on public.workspace_memberships;
+create policy workspace_memberships_select_own_or_owner_roster
+  on public.workspace_memberships
+  for select
+  to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or (select public.is_active_workspace_owner(workspace_id))
+  );
+
+-- Owner-scoped invitation listing. No raw token or token hash is returned.
+create or replace function public.list_workspace_invitations(
+  p_workspace_id uuid,
+  p_actor_user_id uuid
+)
+returns table (
+  invitation_id uuid,
+  invitation_email text,
+  invitation_role text,
+  invitation_status text,
+  invitation_expires_at timestamptz,
+  invitation_created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_workspace_id is null or p_actor_user_id is null then
+    raise exception 'INVALID_INVITATION_LIST_REQUEST' using errcode = '22023';
+  end if;
+  if not exists (
+    select 1 from public.workspaces as workspace
+     where workspace.id = p_workspace_id and workspace.status = 'active'
+  ) or not exists (
+    select 1 from public.workspace_memberships as membership
+     where membership.workspace_id = p_workspace_id
+       and membership.user_id = p_actor_user_id
+       and membership.role = 'owner'
+       and membership.status = 'active'
+  ) then
+    raise exception 'WORKSPACE_OWNER_REQUIRED' using errcode = '42501';
+  end if;
+
+  return query
+    select invitation.id, invitation.email, invitation.role, invitation.status,
+           invitation.expires_at, invitation.created_at
+      from public.workspace_invitations as invitation
+     where invitation.workspace_id = p_workspace_id
+     order by invitation.created_at desc
+     limit 100;
+end;
+$$;
+revoke all on function public.list_workspace_invitations(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.list_workspace_invitations(uuid, uuid) to service_role;
