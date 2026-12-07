@@ -36,7 +36,7 @@ create index if not exists lead_ai_assessments_workspace_lead_created_idx
   on public.lead_ai_assessments (workspace_id, lead_id, created_at desc);
 
 alter table public.lead_ai_assessments enable row level security;
-revoke all on table public.lead_ai_assessments from public, anon, authenticated;
+revoke all on table public.lead_ai_assessments from public, anon, authenticated, service_role;
 grant select on table public.lead_ai_assessments to authenticated;
 grant select, insert, update on table public.lead_ai_assessments to service_role;
 
