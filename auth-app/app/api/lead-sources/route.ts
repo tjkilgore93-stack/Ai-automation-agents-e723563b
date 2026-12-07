@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
+import { hashSourceToken, normalizeAllowedOrigins } from '@/lib/intake/security.mjs'
 import { createClient } from '@/lib/supabase/server'
 import { isInvalidSessionError, logAuthVerificationFailure } from '@/lib/supabase/auth-errors.mjs'
 import { getTenantWorkspaces } from '@/lib/workspace/tenant'
@@ -42,21 +43,6 @@ async function ownerContext(workspaceId: string) {
   return { supabase, workspace: activeWorkspace }
 }
 
-function normalizeOrigins(value: unknown) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 10) return null
-  const origins: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string' || item.length > 255) return null
-    try {
-      const url = new URL(item)
-      if (!['http:', 'https:'].includes(url.protocol) || url.origin !== item || url.username || url.password) return null
-      if (!origins.includes(url.origin)) origins.push(url.origin)
-    } catch {
-      return null
-    }
-  }
-  return origins
-}
 
 export async function GET(request: Request) {
   const url = new URL(request.url)
@@ -88,7 +74,7 @@ export async function POST(request: Request) {
   const workspaceId = typeof input.workspaceId === 'string' ? input.workspaceId : ''
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   const sourceType = input.sourceType
-  const allowedOrigins = normalizeOrigins(input.allowedOrigins)
+  const allowedOrigins = normalizeAllowedOrigins(input.allowedOrigins)
   const rateLimit = input.rateLimitPerMinute === undefined ? 20 : Number(input.rateLimitPerMinute)
   const allowedTypes = ['website', 'referral', 'advertising', 'manual', 'integration']
   if (name.length < 1 || name.length > 100 || !allowedTypes.includes(String(sourceType)) || !allowedOrigins
@@ -100,7 +86,8 @@ export async function POST(request: Request) {
   if ('response' in context) return context.response
 
   const sourceToken = randomBytes(32).toString('base64url')
-  const sourceKeyHash = createHash('sha256').update(sourceToken).digest('hex')
+  const sourceKeyHash = hashSourceToken(sourceToken)
+  if (!sourceKeyHash) return json(500, { error: 'source_token_generation_failed' })
   const { data, error } = await context.supabase.from('lead_sources')
     .insert({
       workspace_id: workspaceId,
