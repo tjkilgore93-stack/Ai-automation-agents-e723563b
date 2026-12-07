@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hyperfya-funnel-preview",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-06",
+  "d1_databases": [
+    {
+      "binding": "HYPERFYA_DB",
+      "database_name": "hyperfya-funnel",
+      "database_id": "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID",
+      "preview_database_id": "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+    }
+  ]
+}
