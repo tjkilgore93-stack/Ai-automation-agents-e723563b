@@ -1,0 +1,96 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { createClient } from '@/lib/supabase/server'
+import { requireVerifiedUser } from '@/lib/supabase/require-user'
+import { getTenantWorkspaces } from '@/lib/workspace/tenant'
+import { isUuid } from '@/lib/crm/validation.mjs'
+
+export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+
+function json(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store, max-age=0',
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
+async function ownerWorkspace(workspaceId: string) {
+  if (!isUuid(workspaceId)) return null
+  const supabase = await createClient()
+  const { userId } = await requireVerifiedUser(supabase)
+  const { activeWorkspace } = await getTenantWorkspaces(supabase, userId, workspaceId)
+  if (!activeWorkspace || activeWorkspace.id !== workspaceId || activeWorkspace.role !== 'owner') return null
+  return { supabase, userId, workspace: activeWorkspace }
+}
+
+export async function GET(request: Request) {
+  const workspaceId = new URL(request.url).searchParams.get('workspaceId') || ''
+  let context
+  try {
+    context = await ownerWorkspace(workspaceId)
+  } catch {
+    return json(503, { error: 'workspace_lookup_unavailable' })
+  }
+  if (!context) return json(403, { error: 'workspace_owner_required' })
+
+  const { data, error } = await context.supabase.from('lead_sources')
+    .select('id,name,source_type,status,created_at,updated_at')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: false })
+    .limit(100)
+  if (error) return json(503, { error: 'lead_sources_unavailable' })
+  return json(200, { sources: data || [], workspaceId })
+}
+
+export async function POST(request: Request) {
+  const origin = request.headers.get('origin')
+  if (!origin || origin !== new URL(request.url).origin) return json(403, { error: 'same_origin_required' })
+
+  let body: unknown
+  try {
+    body = await request.json()
+  } catch {
+    return json(400, { error: 'invalid_json' })
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { error: 'invalid_body' })
+  const input = body as Record<string, unknown>
+  const workspaceId = typeof input.workspaceId === 'string' ? input.workspaceId : ''
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  const sourceType = typeof input.sourceType === 'string' ? input.sourceType : ''
+  if (!name || name.length > 100 || !['website', 'referral', 'advertising', 'manual', 'integration'].includes(sourceType)) {
+    return json(400, { error: 'invalid_source' })
+  }
+
+  let context
+  try {
+    context = await ownerWorkspace(workspaceId)
+  } catch {
+    return json(503, { error: 'workspace_lookup_unavailable' })
+  }
+  if (!context) return json(403, { error: 'workspace_owner_required' })
+
+  const sourceKey = randomBytes(32).toString('base64url')
+  const sourceKeyHash = createHash('sha256').update(sourceKey, 'utf8').digest('hex')
+  const { data, error } = await context.supabase.from('lead_sources')
+    .insert({
+      workspace_id: workspaceId,
+      name,
+      source_type: sourceType,
+      source_key_hash: sourceKeyHash,
+      created_by: context.userId,
+    })
+    .select('id,name,source_type,status,created_at')
+    .single()
+
+  if (error || !data) {
+    console.error('[crm] Lead source creation failed', { code: error?.code })
+    return json(503, { error: 'lead_source_create_unavailable' })
+  }
+
+  // The raw credential is returned once. It is never persisted or listed again.
+  return json(201, { source: data, sourceKey })
+}
