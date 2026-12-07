@@ -32,12 +32,12 @@ function createAdminClient() {
 }
 
 async function complete(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>, result: Record<string, unknown>) {
-  const { error } = await admin.rpc('complete_automation_job', {
+  const { data, error } = await admin.rpc('complete_automation_job', {
     p_workspace_id: job.workspace_id,
     p_job_id: job.id,
     p_result: result,
   })
-  if (error) throw new Error('AUTOMATION_JOB_COMPLETION_FAILED')
+  if (error || data !== true) throw new Error('AUTOMATION_JOB_COMPLETION_FAILED')
 }
 
 async function processResponseDraft(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
