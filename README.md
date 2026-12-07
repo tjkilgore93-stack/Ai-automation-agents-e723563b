@@ -73,7 +73,7 @@ The root website funnel remains the local source of truth and continues to save 
 
 Keep all four values in the server's secret environment only. Never place the source token or ingest secret in browser JavaScript, HTML, or a `NEXT_PUBLIC_*` variable. No credentials are committed or configured by this change.
 
-When enabled, the website forwards each consented scorecard lead with a stable idempotency key. Service-response consent is sent separately from marketing consent; marketing remains false unless the user explicitly submits `marketingConsent: true`. CRM forwarding has a five-second timeout and fails open: a CRM outage does not discard the local lead or block the existing Resend scorecard delivery. Sync status and retry count are stored alongside the existing lead record. A later repeat submission for the same email retries a pending CRM sync without sending a duplicate scorecard email. There is no background retry scheduler configured yet.
+When enabled, the website forwards each consented scorecard lead with a stable idempotency key. Service-response consent is sent separately from marketing consent; marketing remains false unless the user explicitly submits `marketingConsent: true`. CRM forwarding has a five-second timeout and fails open: a CRM outage does not discard the local lead or block the existing Resend scorecard delivery. Sync status and retry count are stored alongside the existing lead record. A later repeat submission for the same email retries a pending CRM sync without sending a duplicate scorecard email. The website-to-CRM adapter has no independent background retry loop; the separate Cloudflare scheduler processes the tenant CRM automation queue only.
 
 
 ## Scheduled CRM automation
