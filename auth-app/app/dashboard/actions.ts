@@ -18,7 +18,9 @@ export async function updateProfile(formData: FormData) {
 
 export async function createWorkspace(formData: FormData) {
   const name = String(formData.get('workspace_name') || '').trim()
+  const requestId = String(formData.get('request_id') || '')
   if (name.length < 2 || name.length > 120) redirect('/dashboard?error=workspace-name')
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) redirect('/dashboard?error=workspace-request')
 
   const supabase = await createClient()
   const { userId } = await requireVerifiedUser(supabase)
@@ -42,6 +44,7 @@ export async function createWorkspace(formData: FormData) {
     p_name: name,
     p_slug: slug,
     p_founder_user_id: userId,
+    p_request_id: requestId,
   })
 
   if (error) {
