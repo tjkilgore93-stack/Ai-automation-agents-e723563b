@@ -134,7 +134,7 @@ select lives_ok(
  'workspace owner can enable the lead-response workflow'
 );
 select lives_ok(
- $$select public.create_workspace_lead(
+ $$$select public.create_workspace_lead(
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
    'Automation', 'Lead', 'automation-lead@example.test', null,
    null, 'HVAC repair', 'No heat'
@@ -196,16 +196,6 @@ select id as followup_lead_id from public.leads
    and email='followup-cancel@example.test' limit 1
 \gset
 reset role;
-
-insert into public.automation_jobs (
-  workspace_id, lead_id, workflow_id, job_type, status, idempotency_key, payload
-)
-select 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid, workflow.id,
-  'followup_draft', 'pending', 'followup:' || :'automation_lead_id',
-  jsonb_build_object('channel','email','purpose','service_response')
-from public.automation_workflows as workflow
-where workflow.workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-  and workflow.name='Immediate lead response draft';
 
 insert into public.message_deliveries (
   workspace_id, lead_id, channel, purpose, recipient, subject, body, status, idempotency_key
