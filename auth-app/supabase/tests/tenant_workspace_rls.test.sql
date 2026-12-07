@@ -1,6 +1,6 @@
 begin;
 
-select plan(26);
+select plan(30);
 
 -- Disposable fixtures: the surrounding transaction rolls these back.
 insert into auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
@@ -152,6 +152,29 @@ select ok(
 select ok(
   has_function_privilege('service_role', 'public.provision_tenant_workspace(text,text,uuid,uuid)', 'EXECUTE'),
   'service role can execute tenant provisioning'
+);
+
+
+select ok(
+  not has_function_privilege('anon', 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)', 'EXECUTE'),
+  'anonymous role cannot change workspace memberships'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)', 'EXECUTE'),
+  'authenticated role cannot change workspace memberships'
+);
+select ok(
+  has_function_privilege('service_role', 'public.set_workspace_membership_status(uuid,uuid,text,uuid,uuid)', 'EXECUTE'),
+  'service role can invoke trusted membership lifecycle function'
+);
+select ok(
+  exists (
+    select 1 from pg_proc
+    where proname = 'set_workspace_membership_status'
+      and prosrc ilike '%for update%'
+      and prosrc ilike '%last_active_owner%'
+  ),
+  'membership lifecycle serializes owner changes and protects the last owner'
 );
 
 set local role authenticated;
