@@ -135,8 +135,8 @@ jobs:
               echo "Lead lifecycle pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..17' <<< "$lifecycle_test_output"; then
-              echo "Lead lifecycle pgTAP did not report the expected 17-test plan."
+            if ! grep -Fxq '1..19' <<< "$lifecycle_test_output"; then
+              echo "Lead lifecycle pgTAP did not report the expected 19-test plan."
               exit 1
             fi
       - run:
