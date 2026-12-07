@@ -305,10 +305,21 @@ begin
        and execution.job_id = cancelled_jobs.id
        and execution.attempt_number = cancelled_jobs.attempts
        and execution.status = 'started';
+
+    update public.message_deliveries as delivery
+       set status = 'cancelled', failure_reason = 'LEAD_STATUS_TERMINATED_FOLLOWUP'
+      from public.automation_jobs as job
+     where job.workspace_id = new.workspace_id
+       and job.lead_id = new.id
+       and job.job_type = 'send_approved_message'
+       and job.status = 'cancelled'
+       and delivery.workspace_id = job.workspace_id
+       and delivery.id = nullif(job.payload->>'delivery_id', '')::uuid
+       and delivery.status in ('approved', 'sending');
   end if;
   return new;
 end;
-$$;
+$;
 revoke all on function private.cancel_followups_on_lead_status() from public, anon, authenticated;
 
 create trigger leads_cancel_followups_on_status
