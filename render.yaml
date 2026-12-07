@@ -6,7 +6,7 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     numInstances: 1
-    autoDeploy: false
+    autoDeployTrigger: 'off'
     disk:
       name: funnel-data
       mountPath: /opt/render/project/src/data
