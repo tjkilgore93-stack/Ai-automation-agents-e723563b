@@ -98,7 +98,9 @@ Keep email confirmation enabled. Verify the template and redirect allowlist matc
 - Email/password sign-up and sign-in; email confirmation is exchanged in `/auth/confirm`; logout is a server action.
 - Redirect destinations are restricted to relative same-origin paths.
 - Profile rows are protected by RLS policies that bind each row to `auth.uid()`, including both `USING` and `WITH CHECK` for updates.
-- No service-role key is used by the app.
+- Workspace creation uses a server-only Supabase service-role client after checking the signed-in user's current active `founder` role. The secret is read only from `SUPABASE_SERVICE_ROLE_KEY` in server runtime code; it must never use a `NEXT_PUBLIC_*` name or enter browser bundles.
+- The database provisioning RPC is executable only by `service_role`; it atomically creates the workspace and its initial `owner` membership. No browser-facing role or user ID is trusted for authorization.
+- The service-role environment variable is optional for local auth-only development and must be configured as a server secret before founder workspace provisioning is enabled.
 
 The `profiles` table and row-level-security policies have been applied to project `yxrspvibmnfgnytijedd`. The SQL migration is included in `supabase/migrations/` for source control.
 
