@@ -117,6 +117,9 @@ begin
    where request.workspace_id = v_source.workspace_id
      and request.request_id = p_request_id;
   if found then
+    if v_existing.source_id <> v_source.id then
+      raise exception 'REQUEST_ID_ALREADY_USED' using errcode = '23505';
+    end if;
     return query select v_existing.lead_id, v_existing.workspace_id, true, false;
     return;
   end if;
