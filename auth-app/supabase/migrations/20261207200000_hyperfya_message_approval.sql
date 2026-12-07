@@ -124,3 +124,36 @@ end;
 $$;
 revoke all on function public.reject_workspace_message_delivery(uuid,uuid) from public, anon;
 grant execute on function public.reject_workspace_message_delivery(uuid,uuid) to authenticated;
+
+create or replace function private.mark_message_delivery_failed_from_job()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_delivery_id uuid;
+begin
+  if new.job_type = 'send_approved_message'
+     and new.status = 'failed'
+     and old.status is distinct from new.status then
+    v_delivery_id := nullif(new.payload->>'delivery_id', '')::uuid;
+    if v_delivery_id is not null then
+      update public.message_deliveries
+         set status = 'failed',
+             failure_reason = coalesce(new.last_error, 'AUTOMATION_JOB_FAILED')
+       where workspace_id = new.workspace_id
+         and id = v_delivery_id
+         and status in ('approved', 'sending');
+    end if;
+  end if;
+  return new;
+end;
+$;
+revoke all on function private.mark_message_delivery_failed_from_job() from public, anon, authenticated;
+
+create trigger automation_jobs_mark_message_delivery_failed
+after update of status on public.automation_jobs
+for each row
+when (new.status = 'failed' and old.status is distinct from new.status and new.job_type = 'send_approved_message')
+execute function private.mark_message_delivery_failed_from_job();
