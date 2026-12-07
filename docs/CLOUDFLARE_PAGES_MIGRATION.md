@@ -17,11 +17,12 @@ The migration is deliberately separate from the Supabase authentication applicat
 
 ## Local build
 
-Requires Node.js 20+.
+Requires Node.js 22 or newer, matching the root package engine and CI configuration.
 
 ```sh
 npm ci
 npm run build
+npm test
 ```
 
 The output is `dist/`. Pages Functions remain in the repository-level `functions/` directory.
@@ -29,6 +30,8 @@ The output is `dist/`. Pages Functions remain in the repository-level `functions
 ## Local Pages + D1 preview (no Cloudflare account or production database required)
 
 The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from `wrangler.jsonc`; do not deploy with the local config.
+
+The root npm scripts invoke Wrangler **4.171.1** explicitly, so local preview and migration commands do not silently float to whichever Wrangler version is newest.
 
 ```sh
 npm run build
@@ -38,17 +41,25 @@ npm run dev:pages
 
 Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
-The commands use `npx wrangler`; the first run may download Wrangler. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the production configuration.
+## D1 environment separation (manual setup, not performed)
 
-## D1 setup (manual, not performed)
+The root `wrangler.jsonc` deliberately has two different placeholders:
 
-Create a D1 database named `hyperfya-funnel` in the intended Cloudflare account. Apply:
+- `database_id`: the intended Production D1 database ID.
+- `preview_database_id`: a separate Preview D1 database ID.
+
+Replace each placeholder only after the corresponding database has been created and its ID verified in the intended Cloudflare account. Never copy the Production ID into the Preview field. Both environments use the `HYPERFYA_DB` binding and the tracked `./migrations` directory.
+
+The migration file is tracked in source control, but no remote D1 database has been created or migrated by this change. Do not run a remote migration until the target account, database name, and ID have been independently confirmed.
+
+For an intentional remote migration, first verify the target and then run the explicit remote command using the production configuration:
 
 ```sh
-npx wrangler d1 migrations apply hyperfya-funnel --remote
+npx --yes wrangler@4.171.1 d1 migrations list hyperfya-funnel --remote --config wrangler.jsonc
+npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --remote --config wrangler.jsonc
 ```
 
-Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by Cloudflare. Do not run the command until the account and database target have been confirmed.
+Those commands are documentation only; they have not been run.
 
 ## Required Pages secrets and variables
 
@@ -80,16 +91,17 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 
 ## Verification gates before any production cutover
 
-1. Build and test the static output.
-2. Run Pages locally with a local D1 database and apply the migration.
-3. Verify health, lead validation, consent enforcement, idempotent lead delivery, unsubscribe, payment checkout, subscription checkout, Stripe signature rejection/acceptance, duplicate webhook handling, order access, and subscription updates.
-4. Confirm D1 data is durable and inspect the deployed Preview environment.
-5. Verify Render data recovery separately. Never assume Git contains lead or order records.
-6. Obtain explicit approval before connecting the production domain, changing DNS, or moving live Stripe webhooks.
+1. Install dependencies with `npm ci`.
+2. Build and test the static output with `npm run build` and `npm test`.
+3. Run Pages locally with a local D1 database and apply the migration.
+4. Verify health, lead validation, consent enforcement, idempotent lead delivery, unsubscribe, payment checkout, subscription checkout, Stripe signature rejection/acceptance, duplicate webhook handling, order access, and subscription updates.
+5. Confirm D1 data is durable and inspect the deployed Preview environment.
+6. Verify Render data recovery separately. Never assume Git contains lead or order records.
+7. Obtain explicit approval before connecting the production domain, changing DNS, or moving live Stripe webhooks.
 
 ## Known implementation boundaries
 
 - This migration does not import Render's JSON store. No data export has been verified.
-- The Pages configuration contains a placeholder D1 database ID and is not deploy-ready.
+- The root Wrangler configuration remains intentionally non-deployable until both D1 placeholders are replaced with independently verified IDs.
 - A successful source build is not proof that a Pages deployment, D1 binding, Stripe webhook, or Resend sender is configured.
 - Do not merge or deploy until the verification gates pass.
