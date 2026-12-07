@@ -180,8 +180,8 @@ jobs:
               echo "Website intake pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..27' <<< "$intake_test_output"; then
-              echo "Website intake pgTAP did not report the expected 27-test plan."
+            if ! grep -Fxq '1..28' <<< "$intake_test_output"; then
+              echo "Website intake pgTAP did not report the expected 28-test plan."
               exit 1
             fi
       - run:
