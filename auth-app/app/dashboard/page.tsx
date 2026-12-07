@@ -4,17 +4,19 @@ import { updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
 import { requireVerifiedUser } from '@/lib/supabase/require-user'
 import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
+import { getTenantWorkspaces } from '@/lib/workspace/tenant'
 
 export const dynamic = 'force-dynamic'
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string }> }) {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string; workspace?: string }> }) {
   const supabase = await createClient()
   const { userId, claims } = await requireVerifiedUser(supabase)
   const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
+  const params = await searchParams
+  const { workspaces, activeWorkspace } = await getTenantWorkspaces(supabase, userId, params.workspace)
 
   const email = typeof claims.email === 'string' ? claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
-  const params = await searchParams
   const displayName = profile?.display_name?.trim() || email.split('@')[0] || 'there'
 
   return (
@@ -46,12 +48,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </header>
 
         <div className="workspace-content">
+          <section className="tenant-switcher" aria-labelledby="tenant-heading">
+            <div><span className="eyebrow">TENANT CONTEXT</span><h2 id="tenant-heading">{activeWorkspace?.name || 'No workspace assigned'}</h2><p>{activeWorkspace ? 'Access level: ' + activeWorkspace.role : 'Your account is not yet a member of an active business workspace.'}</p></div>
+            {workspaces.length > 1 && <form method="get" action="/dashboard" className="tenant-select-form"><label htmlFor="workspace">Switch workspace</label><select id="workspace" name="workspace" defaultValue={activeWorkspace?.id || ''}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><button type="submit">Switch</button></form>}
+          </section>
+
           <div className="welcome-row">
             <div><div className="eyebrow">YOUR BUSINESS. YOUR INTELLIGENCE.</div><h1>Welcome back, {displayName}.</h1><p className="welcome-subtitle">Your AI-powered workspace is taking shape. Here’s your command center.</p></div>
             <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
           </div>
 
-          {!workspaceRole && <p className="workspace-notice" role="status">Your workspace role has not been assigned yet. Founder access and employee permissions will appear here after secure account provisioning.</p>}
+          {!workspaceRole && <p className="workspace-notice" role="status">Your legacy founder/employee role has not been assigned. Tenant access is independently controlled by active workspace membership.</p>}
           {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
           {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}
 
