@@ -8,7 +8,7 @@ const sql = (await readFile(migrationPath, 'utf8')).toLowerCase().replace(/\s+/g
 test('tenant workspace tables enforce valid state and roles', () => {
   assert.match(sql, /create table if not exists public\.workspaces/)
   assert.match(sql, /create table if not exists public\.workspace_memberships/)
-  assert.match(sql, /role in \('admin', 'employee', 'customer'\)/)
+  assert.match(sql, /role in \('owner', 'employee', 'customer'\)/)
   assert.match(sql, /status in \('active', 'suspended'\)/)
   assert.match(sql, /unique \(workspace_id, user_id\)/)
 })
