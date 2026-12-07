@@ -14,6 +14,10 @@ function env(overrides = {}) {
   }
 }
 
+const routeResponse = {
+  claimed: 2, drafted: 1, assessed: 1, sent: 0, skipped: 0, failed: 0
+}
+
 test('scheduler refuses to run without the internal worker secret', async () => {
   await assert.rejects(
     runAutomationWorker(env({ HYPERFYA_AUTOMATION_WORKER_SECRET: '' }), async () => {
@@ -34,7 +38,7 @@ test('scheduler refuses non-HTTPS or non-internal endpoints', async () => {
   )
 })
 
-test('scheduler calls the authenticated internal worker with a bounded batch', async () => {
+test('scheduler calls the authenticated internal worker using the real route response contract', async () => {
   let calls = 0
   const result = await runAutomationWorker(env(), async (url, options) => {
     calls += 1
@@ -43,15 +47,22 @@ test('scheduler calls the authenticated internal worker with a bounded batch', a
     assert.equal(options.headers.Authorization, `Bearer ${secret}`)
     assert.equal(options.headers['Cache-Control'], 'no-store')
     assert.deepEqual(JSON.parse(options.body), { limit: 2 })
-    return new Response(JSON.stringify({
-      ok: true, claimed: 2, drafted: 1, assessed: 1, sent: 0, skipped: 0, failed: 0
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    return new Response(JSON.stringify(routeResponse), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    })
   })
 
   assert.equal(calls, 1)
-  assert.deepEqual(result, {
-    ok: true, claimed: 2, drafted: 1, assessed: 1, sent: 0, skipped: 0, failed: 0
-  })
+  assert.deepEqual(result, { ok: true, ...routeResponse })
+})
+
+test('scheduler rejects malformed successful responses instead of reporting a false success', async () => {
+  await assert.rejects(
+    runAutomationWorker(env(), async () => new Response(JSON.stringify({
+      claimed: 'not-a-number', drafted: 0, assessed: 0, sent: 0, skipped: 0, failed: 0
+    }), { status: 200 })),
+    /invalid response/
+  )
 })
 
 test('scheduler fails closed when the internal worker rejects the batch', async () => {
@@ -64,7 +75,7 @@ test('scheduler fails closed when the internal worker rejects the batch', async 
 test('scheduled handler invokes the configured worker and the HTTP surface stays closed', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({
-    ok: true, claimed: 0, drafted: 0, assessed: 0, sent: 0, skipped: 0, failed: 0
+    claimed: 0, drafted: 0, assessed: 0, sent: 0, skipped: 0, failed: 0
   }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   try {
     const result = await worker.scheduled({}, env(), {})
