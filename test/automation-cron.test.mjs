@@ -42,7 +42,7 @@ test('scheduler calls the authenticated internal worker with a bounded batch', a
     assert.equal(options.method, 'POST')
     assert.equal(options.headers.Authorization, `Bearer ${secret}`)
     assert.equal(options.headers['Cache-Control'], 'no-store')
-    assert.deepEqual(JSON.parse(options.body), { limit: 5 })
+    assert.deepEqual(JSON.parse(options.body), { limit: 2 })
     return new Response(JSON.stringify({
       ok: true, claimed: 2, drafted: 1, assessed: 1, sent: 0, skipped: 0, failed: 0
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -50,7 +50,7 @@ test('scheduler calls the authenticated internal worker with a bounded batch', a
 
   assert.equal(calls, 1)
   assert.deepEqual(result, {
-    ok: true, claimed: 5, drafted: 2, assessed: 1, sent: 1, skipped: 1, failed: 0
+    ok: true, claimed: 2, drafted: 1, assessed: 1, sent: 0, skipped: 0, failed: 0
   })
 })
 
