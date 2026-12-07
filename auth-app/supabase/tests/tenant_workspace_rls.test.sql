@@ -202,8 +202,8 @@ select ok(
 );
 select ok(
   not has_function_privilege('anon', 'public.accept_workspace_invitation(text,uuid,text,uuid)', 'EXECUTE')
-  and not has_function_privilege('authenticated', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE')
-  and has_function_privilege('service_role', 'public.accept_workspace_invitation(text,uuid,uuid)', 'EXECUTE'),
+  and not has_function_privilege('authenticated', 'public.accept_workspace_invitation(text,uuid,text,uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.accept_workspace_invitation(text,uuid,text,uuid)', 'EXECUTE'),
   'only service role can execute invitation acceptance'
 );
 select ok(
@@ -227,7 +227,7 @@ select ok(
   not (select prosecdef from pg_proc
    where oid = 'public.create_workspace_invitation(uuid,uuid,text,text,text,timestamptz,uuid)'::regprocedure)
   and not (select prosecdef from pg_proc
-   where oid = 'public.accept_workspace_invitation(text,uuid,uuid)'::regprocedure)
+   where oid = 'public.accept_workspace_invitation(text,uuid,text,uuid)'::regprocedure)
   and not (select prosecdef from pg_proc
    where oid = 'public.revoke_workspace_invitation(uuid,uuid,uuid,uuid)'::regprocedure)
   and not (select prosecdef from pg_proc
@@ -241,7 +241,7 @@ select ok(
 );
 select ok(
   (select prosrc ilike '%p_user_email%' and prosrc ilike '%invitation_email_mismatch%'
-   from pg_proc where oid = 'public.accept_workspace_invitation(text,uuid,uuid)'::regprocedure),
+   from pg_proc where oid = 'public.accept_workspace_invitation(text,uuid,text,uuid)'::regprocedure),
   'invitation acceptance compares the Auth Admin-verified email with the stored invitation'
 );
 select ok(
