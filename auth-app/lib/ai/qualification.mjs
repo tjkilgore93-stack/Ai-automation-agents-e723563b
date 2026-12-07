@@ -27,18 +27,19 @@ const qualificationSchema = {
   ],
 }
 
+function escapeRegExp(value) {
+  return value
+    .replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+    .replace(/[{}]/g, '\\$&')
+}
+
 function redactContactIdentifiers(value, names = []) {
   let text = String(value ?? '')
   for (const name of names) {
     const normalized = typeof name === 'string' ? name.trim() : ''
     if (normalized.length < 2) continue
-    const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\function redactContactIdentifiers(value) {
-  return String(value ?? '')
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted contact]')
-    .replace(/(?:\+?\d[\d().\s-]{7,}\d)/g, '[redacted contact]')
-    .slice(0, 5000)
-}')
-    text = text.replace(new RegExp(escaped, 'gi'), '[redacted contact]')
+    const escaped = escapeRegExp(normalized)
+    text = text.replace(new RegExp('\\b' + escaped + '\\b', 'gi'), '[redacted contact]')
   }
   return text
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted contact]')
