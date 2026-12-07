@@ -27,16 +27,31 @@ const qualificationSchema = {
   ],
 }
 
-function redactContactIdentifiers(value) {
+function redactContactIdentifiers(value, names = []) {
+  let text = String(value ?? '')
+  for (const name of names) {
+    const normalized = typeof name === 'string' ? name.trim() : ''
+    if (normalized.length < 2) continue
+    const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\function redactContactIdentifiers(value) {
   return String(value ?? '')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted contact]')
     .replace(/(?:\+?\d[\d().\s-]{7,}\d)/g, '[redacted contact]')
     .slice(0, 5000)
+}')
+    text = text.replace(new RegExp(escaped, 'gi'), '[redacted contact]')
+  }
+  return text
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted contact]')
+    .replace(/(?:\+?\d[\d().\s-]{7,}\d)/g, '[redacted contact]')
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[redacted sensitive identifier]')
+    .replace(/\b\d{1,6}\s+[A-Z0-9.'-]+(?:\s+[A-Z0-9.'-]+){0,3}\s+(?:street|st|road|rd|avenue|ave|drive|dr|lane|ln|court|ct|boulevard|blvd|highway|hwy)\b/gi, '[redacted address]')
+    .slice(0, 5000)
 }
 
 export function buildQualificationInput(lead) {
-  const serviceRequested = redactContactIdentifiers(lead?.service_requested).trim().slice(0, 160)
-  const message = redactContactIdentifiers(lead?.message).trim()
+  const names = [lead?.first_name, lead?.last_name]
+  const serviceRequested = redactContactIdentifiers(lead?.service_requested, names).trim().slice(0, 160)
+  const message = redactContactIdentifiers(lead?.message, names).trim()
   if (!serviceRequested && !message) return null
   const input = { service_requested: serviceRequested, message }
   return {
