@@ -17,7 +17,7 @@ const STATIC_ASSETS = new Set([
   'success.html',
   'hvac-call-handling-scorecard.html',
 ])
-const leadLocks = new Map()
+let storeWriteLock = Promise.resolve()
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -140,17 +140,15 @@ async function saveStore(store) {
   await rename(temporaryPath, STORE_FILE)
 }
 
-async function withLeadDeliveryLock(email, operation) {
-  const previous = leadLocks.get(email) || Promise.resolve()
+async function withStoreWriteLock(operation) {
+  const previous = storeWriteLock
   let release
-  const current = new Promise((resolveLock) => { release = resolveLock })
-  leadLocks.set(email, current)
+  storeWriteLock = new Promise((resolveLock) => { release = resolveLock })
   await previous
   try {
     return await operation()
   } finally {
     release()
-    if (leadLocks.get(email) === current) leadLocks.delete(email)
   }
 }
 
@@ -355,7 +353,7 @@ async function handleLead(request, response) {
   if (!isEmail(email)) return json(response, 400, { error: 'Enter a valid email address.' })
   if (input.consent !== true) return json(response, 400, { error: 'Consent is required to receive the scorecard.' })
 
-  return withLeadDeliveryLock(email, async () => {
+  return withStoreWriteLock(async () => {
     const store = await loadStore()
     let lead = store.leads.find((item) => item.email === email)
     if (lead?.unsubscribedAt) {
@@ -458,6 +456,7 @@ async function handleWebhook(request, response) {
     throw new HttpError(503, 'Course access is not configured.')
   }
 
+  return withStoreWriteLock(async () => {
   const store = await loadStore()
   if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
     return json(response, 200, { received: true, duplicate: true })
@@ -522,6 +521,7 @@ async function handleWebhook(request, response) {
   }
   await saveStore(store)
   return json(response, 200, { received: true })
+  })
 }
 
 async function handleCourseAccess(url, response) {
@@ -538,11 +538,13 @@ async function handleUnsubscribe(url, response) {
   const email = normalizeEmail(url.searchParams.get('email') || '')
   const token = String(url.searchParams.get('token') || '')
   if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' })
-  const store = await loadStore()
-  const lead = store.leads.find((item) => item.email === email)
-  if (lead) lead.unsubscribedAt = new Date().toISOString()
-  await saveStore(store)
-  return json(response, 200, { ok: true, message: 'You have been unsubscribed.' })
+  return withStoreWriteLock(async () => {
+    const store = await loadStore()
+    const lead = store.leads.find((item) => item.email === email)
+    if (lead) lead.unsubscribedAt = new Date().toISOString()
+    await saveStore(store)
+    return json(response, 200, { ok: true, message: 'You have been unsubscribed.' })
+  })
 }
 
 async function staticFile(pathname, response, method = 'GET') {
