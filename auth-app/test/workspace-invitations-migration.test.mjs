@@ -20,12 +20,12 @@ test('invitation table has no direct client or service-role table grants', () =>
 })
 
 test('all invitation RPCs are service-role-only and use an empty search path', () => {
-  for (const fn of ['create_workspace_invitation', 'accept_workspace_invitation', 'revoke_workspace_invitation']) {
+  for (const fn of ['create_workspace_invitation', 'accept_workspace_invitation', 'revoke_workspace_invitation', 'list_workspace_invitations']) {
     assert.ok(sql.includes(`create or replace function public.${fn}`))
     assert.ok(sql.includes(`revoke all on function public.${fn}`))
     assert.ok(sql.includes(`grant execute on function public.${fn}`))
   }
-  assert.equal((sql.match(/set search_path = ''/g) || []).length, 3)
+  assert.equal((sql.match(/set search_path = ''/g) || []).length, 4)
 })
 
 test('only active workspace owners can create or revoke invitations', () => {
@@ -61,4 +61,19 @@ test('acceptance and revocation lock invitation rows against replay races', () =
   assert.match(sql, /where invitation\.token_hash = p_token_hash for update/)
   assert.match(sql, /where invitation\.id = p_invitation_id and invitation\.workspace_id = p_workspace_id for update/)
   assert.match(sql, /v_invitation\.status <> 'pending'/)
+})
+
+
+test('owner roster visibility is scoped through the authenticated active owner helper', () => {
+  assert.match(sql, /create or replace function public\.is_active_workspace_owner/)
+  assert.match(sql, /membership\.user_id = \(select auth\.uid\(\)\)/)
+  assert.match(sql, /workspace_memberships_select_own_or_owner_roster/)
+  assert.match(sql, /or \(select public\.is_active_workspace_owner\(workspace_id\)\)/)
+})
+
+test('invitation listing is owner-authorized and never returns token material', () => {
+  assert.match(sql, /create or replace function public\.list_workspace_invitations/)
+  assert.match(sql, /grant execute on function public\.list_workspace_invitations\(uuid, uuid\) to service_role/)
+  assert.match(sql, /limit 100/)
+  assert.doesNotMatch(sql.slice(sql.indexOf('create or replace function public.list_workspace_invitations')), /token_hash/)
 })
