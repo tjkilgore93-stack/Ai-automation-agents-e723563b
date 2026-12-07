@@ -3,9 +3,8 @@ name: Actions runner allocation probe
 on:
   workflow_dispatch:
 
-# Diagnostic only: no checkout, secrets, deployments, or write permissions.
-permissions:
-  contents: read
+# Diagnostic only: no checkout, secrets, deployments, or repository permissions.
+permissions: {}
 
 jobs:
   runner-probe:
