@@ -17,7 +17,7 @@ export default async function AcceptInvitationPage({ searchParams }: { searchPar
     <section className="panel">
       <span className="eyebrow">HYPERFYA WORKSPACE ACCESS</span>
       <h1>Accept your invitation</h1>
-      {!validToken ? <p className="notice error" role="alert">This invitation link is missing or invalid.</p> : params.error ? <p className="notice error" role="alert">This invitation is expired, revoked, already used, or does not match the signed-in account.</p> : signedIn ? <>
+      {!validToken ? <p className="notice error" role="alert">This invitation link is missing or invalid.</p> : params.error === 'unconfirmed' ? <p className="notice error" role="alert">Confirm your email address before accepting this invitation, then reopen this link.</p> : params.error ? <p className="notice error" role="alert">This invitation is expired, revoked, already used, or does not match the signed-in account.</p> : signedIn ? <>
         <p>Confirm that you want to join the workspace associated with this invitation. The role and workspace are determined by the stored invitation, not by this browser.</p>
         <form action={acceptWorkspaceInvitation}>
           <input type="hidden" name="token" value={token} />
