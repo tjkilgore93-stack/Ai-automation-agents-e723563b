@@ -113,7 +113,9 @@ export function parseQualificationOutput(response) {
     || !value.qualification_questions.every((question) => typeof question === 'string' && question.length <= 240)
     || !boundedString('recommended_next_action', 1000)
     || !boundedString('response_draft', 3000)
-    || typeof value.safety_escalation !== 'boolean') {
+    || typeof value.safety_escalation !== 'boolean'
+    || (value.urgency === 'emergency' && value.safety_escalation !== true)
+    || (value.safety_escalation === true && value.urgency !== 'emergency')) {
     throw new Error('AI_RESPONSE_SCHEMA_INVALID')
   }
   return {
