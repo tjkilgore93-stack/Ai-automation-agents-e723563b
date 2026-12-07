@@ -35,6 +35,10 @@ jobs:
   hyperfya-auth-validation:
     docker:
       - image: cimg/node:22.16.0
+      - image: supabase/postgres:17.12.0.006
+        environment:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hyperfya_test
     working_directory: ~/project
     environment:
       NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
@@ -62,6 +66,44 @@ jobs:
       - run:
           name: Complete auth application test suite
           command: cd auth-app && npm run test:all
+      - run:
+          name: Install PostgreSQL client
+          command: |
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-client
+      - run:
+          name: Wait for disposable Supabase-compatible PostgreSQL
+          command: |
+            for attempt in {1..60}; do
+              if pg_isready -h localhost -p 5432 -U postgres -d hyperfya_test; then
+                exit 0
+              fi
+              sleep 2
+            done
+            exit 1
+      - run:
+          name: Apply disposable Supabase compatibility scaffold and migrations
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_supabase_compatibility_bootstrap.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql
+      - run:
+          name: Execute tenant RLS and privilege pgTAP suite
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/tenant_workspace_rls.test.sql)"
+            printf '%s\\n' "$test_output"
+            if grep -Eq '^not ok ' <<< "$test_output"; then
+              echo "pgTAP reported one or more failed assertions."
+              exit 1
+            fi
+            if ! grep -Fxq '1..43' <<< "$test_output"; then
+              echo "pgTAP did not report the expected 43-test plan."
+              exit 1
+            fi
       - run:
           name: TypeScript validation
           command: cd auth-app && npm run typecheck
