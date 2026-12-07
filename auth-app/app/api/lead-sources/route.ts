@@ -89,8 +89,10 @@ export async function POST(request: Request) {
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   const sourceType = input.sourceType
   const allowedOrigins = normalizeOrigins(input.allowedOrigins)
+  const rateLimit = input.rateLimitPerMinute === undefined ? 20 : Number(input.rateLimitPerMinute)
   const allowedTypes = ['website', 'referral', 'advertising', 'manual', 'integration']
-  if (name.length < 1 || name.length > 100 || !allowedTypes.includes(String(sourceType)) || !allowedOrigins) {
+  if (name.length < 1 || name.length > 100 || !allowedTypes.includes(String(sourceType)) || !allowedOrigins
+    || !Number.isInteger(rateLimit) || rateLimit < 1 || rateLimit > 120) {
     return json(400, { error: 'invalid_source_configuration' })
   }
 
@@ -107,6 +109,7 @@ export async function POST(request: Request) {
       source_key_hash: sourceKeyHash,
       allowed_origins: allowedOrigins,
       public_intake_enabled: false,
+      rate_limit_per_minute: rateLimit,
       status: 'active',
     })
     .select('id,name,source_type,status,public_intake_enabled,allowed_origins,rate_limit_per_minute,created_at')
