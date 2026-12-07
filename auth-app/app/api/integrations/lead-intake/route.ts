@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { constantTimeSecretMatch, hashSourceToken, isValidIdempotencyKey } from '@/lib/intake/security.mjs'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { isUuid, normalizeLeadContact } from '@/lib/crm/validation.mjs'
 
@@ -15,33 +15,26 @@ function json(status: number, body: Record<string, unknown>) {
   })
 }
 
-function secretMatches(expected: string, supplied: string) {
-  const expectedBytes = Buffer.from(expected)
-  const suppliedBytes = Buffer.from(supplied)
-  return expectedBytes.length > 0 && expectedBytes.length === suppliedBytes.length
-    && timingSafeEqual(expectedBytes, suppliedBytes)
-}
 
 export async function POST(request: Request) {
   const expectedSecret = process.env.HYPERFYA_LEAD_INGEST_SECRET
   if (!expectedSecret) return json(503, { error: 'lead_intake_not_configured' })
   const authorization = request.headers.get('authorization') || ''
   const suppliedSecret = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
-  if (!secretMatches(expectedSecret, suppliedSecret)) return json(401, { error: 'unauthorized' })
+  if (!constantTimeSecretMatch(expectedSecret, suppliedSecret)) return json(401, { error: 'unauthorized' })
 
   const origin = request.headers.get('origin')
   if (!origin || origin.length > 255) return json(400, { error: 'origin_required' })
 
   const idempotencyKey = request.headers.get('idempotency-key') || ''
-  if (idempotencyKey.length < 16 || idempotencyKey.length > 200) return json(400, { error: 'idempotency_key_required' })
+  if (!isValidIdempotencyKey(idempotencyKey)) return json(400, { error: 'idempotency_key_required' })
 
   let body: unknown
   try { body = await request.json() } catch { return json(400, { error: 'invalid_json' }) }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { error: 'invalid_body' })
   const input = body as Record<string, unknown>
-  if (typeof input.sourceToken !== 'string' || input.sourceToken.length < 32 || input.sourceToken.length > 128) {
-    return json(400, { error: 'invalid_source_token' })
-  }
+  const sourceKeyHash = hashSourceToken(input.sourceToken)
+  if (!sourceKeyHash) return json(400, { error: 'invalid_source_token' })
   if (input.consent !== true) return json(400, { error: 'service_response_consent_required' })
   if (input.marketingConsent !== undefined && typeof input.marketingConsent !== 'boolean') {
     return json(400, { error: 'invalid_marketing_consent' })
@@ -57,7 +50,6 @@ export async function POST(request: Request) {
   const admin = createSupabaseClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   })
-  const sourceKeyHash = createHash('sha256').update(input.sourceToken).digest('hex')
   const { data, error } = await admin.rpc('create_integrated_workspace_lead', {
     p_source_key_hash: sourceKeyHash,
     p_idempotency_key: idempotencyKey,
