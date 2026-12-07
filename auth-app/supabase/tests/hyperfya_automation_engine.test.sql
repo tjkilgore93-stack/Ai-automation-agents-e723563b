@@ -240,15 +240,15 @@ select is(
 );
 select lives_ok(
  format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,false,%L)',
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'email', 'ai_processing', 'manual'),
- 'workspace owner can revoke AI-processing consent'
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'phone', 'ai_processing', 'manual'),
+ 'workspace owner can revoke AI-processing consent from a different channel'
 );
 select is(
  (select status from public.automation_jobs
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     and lead_id=:'followup_lead_id'::uuid and job_type='qualification_summary'),
  'cancelled',
- 'AI-processing consent revocation cancels pending qualification jobs'
+ 'AI-processing consent revocation cancels qualification jobs regardless of contact channel'
 );
 select lives_ok(
  format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
