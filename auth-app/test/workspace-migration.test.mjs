@@ -16,6 +16,7 @@ test('tenant workspace tables enforce valid state and roles', () => {
 test('both tenant tables enable row-level security', () => {
   assert.match(sql, /alter table public\.workspaces enable row level security/)
   assert.match(sql, /alter table public\.workspace_memberships enable row level security/)
+  assert.ok(sql.includes('alter table public.workspace_audit_events enable row level security'))
 })
 
 test('authenticated clients receive read-only table grants', () => {
@@ -23,6 +24,8 @@ test('authenticated clients receive read-only table grants', () => {
   assert.match(sql, /grant select on table public\.workspace_memberships to authenticated/)
   assert.match(sql, /revoke all on table public\.workspaces from public, anon, authenticated/)
   assert.match(sql, /revoke all on table public\.workspace_memberships from public, anon, authenticated/)
+  assert.ok(sql.includes('revoke all on table public.workspace_audit_events from public, anon, authenticated, service_role'))
+  assert.ok(sql.includes('grant select, insert on table public.workspace_audit_events to service_role'))
   assert.doesNotMatch(sql, /grant (?:insert|update|delete|all) on table public\.(?:workspaces|workspace_memberships) to authenticated/)
 })
 
@@ -47,6 +50,9 @@ test('workspace provisioning is atomic and callable only by service role', () =>
   assert.match(sql, /founder_role\.role = 'founder'/)
   assert.match(sql, /founder_role\.status = 'active'/)
   assert.match(sql, /raise exception 'founder_not_authorized'/)
-  assert.match(sql, /revoke all on function public\.provision_tenant_workspace\(text, text, uuid\) from public, anon, authenticated/)
-  assert.match(sql, /grant execute on function public\.provision_tenant_workspace\(text, text, uuid\) to service_role/)
+  assert.ok(sql.includes('revoke all on function public.provision_tenant_workspace(text, text, uuid, uuid) from public, anon, authenticated'))
+  assert.ok(sql.includes('grant execute on function public.provision_tenant_workspace(text, text, uuid, uuid) to service_role'))
+  assert.ok(sql.includes('insert into public.workspace_audit_events'))
+  assert.ok(sql.includes('request_id uuid not null unique'))
+  assert.ok(sql.includes('where request_id = p_request_id'))
 })
