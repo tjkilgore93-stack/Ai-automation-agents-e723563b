@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { accessToken, isNewerStripeEvent, retainProcessedWebhookEvents, server, upsertSubscription } from './server.js';
+import { accessToken, fetchCurrentStripeInvoice, fetchCurrentStripeSubscription, retainProcessedWebhookEvents, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
 
@@ -69,22 +69,78 @@ test('subscription snapshots are inserted and updated without duplicating subscr
   assert.equal(store.subscriptions[0].cancelAtPeriodEnd, true);
 });
 
-test('Stripe subscription events cannot roll a subscription snapshot backward', () => {
-  const current = { lastSubscriptionEventCreated: 200 };
-  assert.equal(isNewerStripeEvent(current, 199, 'lastSubscriptionEventCreated'), false);
-  assert.equal(isNewerStripeEvent(current, 200, 'lastSubscriptionEventCreated'), true);
-  assert.equal(isNewerStripeEvent(current, 201, 'lastSubscriptionEventCreated'), true);
-  assert.equal(isNewerStripeEvent({}, 100, 'lastSubscriptionEventCreated'), true);
+test('Stripe reconciliation reads canonical subscription state from the API', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+  let captured;
+  globalThis.fetch = async (url, options = {}) => {
+    captured = { url: String(url), options };
+    return new Response(JSON.stringify({
+      id: 'sub_reconcile_123',
+      status: 'active',
+      cancel_at_period_end: false,
+      current_period_end: 1_900_000_000,
+      items: { data: [{ price: { id: 'price_current' } }] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const current = await fetchCurrentStripeSubscription('sub_reconcile_123');
+    assert.equal(current.status, 'active');
+    assert.equal(captured.url, 'https://api.stripe.com/v1/subscriptions/sub_reconcile_123');
+    assert.equal(captured.options.method, 'GET');
+    assert.equal(captured.options.headers.Authorization, 'Bearer sk_test_reconciliation');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
 });
 
-test('Stripe invoice events use an independent ordering watermark', () => {
-  const current = {
-    lastSubscriptionEventCreated: 300,
-    lastInvoiceEventCreated: 250,
+test('Stripe invoice reconciliation retrieves the latest invoice by ID', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+  let capturedUrl;
+  globalThis.fetch = async (url) => {
+    capturedUrl = String(url);
+    return new Response(JSON.stringify({ id: 'in_reconcile_123', status: 'paid' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   };
-  assert.equal(isNewerStripeEvent(current, 240, 'lastInvoiceEventCreated'), false);
-  assert.equal(isNewerStripeEvent(current, 260, 'lastInvoiceEventCreated'), true);
-  assert.equal(isNewerStripeEvent(current, 260, 'lastSubscriptionEventCreated'), false);
+
+  try {
+    const current = await fetchCurrentStripeInvoice('in_reconcile_123');
+    assert.equal(current.status, 'paid');
+    assert.equal(capturedUrl, 'https://api.stripe.com/v1/invoices/in_reconcile_123');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Stripe reconciliation treats deleted resources as absent and transient provider errors as retryable', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+
+  try {
+    globalThis.fetch = async () => new Response('{"error":"not found"}', { status: 404 });
+    assert.equal(await fetchCurrentStripeSubscription('sub_missing_123'), null);
+
+    globalThis.fetch = async () => new Response('{"error":"temporary"}', { status: 503 });
+    await assert.rejects(
+      fetchCurrentStripeInvoice('in_temporary_123'),
+      (error) => error.status === 503,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
 });
 
 test('Stripe webhook event ledger migrates legacy IDs and expires records only after 45 days', () => {
