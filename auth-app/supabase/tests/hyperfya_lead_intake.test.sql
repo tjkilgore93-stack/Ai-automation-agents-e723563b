@@ -1,8 +1,16 @@
 begin;
-select plan(36);
+select plan(38);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select has_table('public','lead_intake_idempotency','lead intake idempotency ledger exists');
+select ok(
+ (select relrowsecurity from pg_class where oid='public.lead_intake_idempotency'::regclass)
+ and not has_table_privilege('anon','public.lead_intake_idempotency','SELECT')
+ and not has_table_privilege('authenticated','public.lead_intake_idempotency','SELECT')
+ and has_table_privilege('service_role','public.lead_intake_idempotency','SELECT')
+ and has_table_privilege('service_role','public.lead_intake_idempotency','INSERT'),
+ 'idempotency ledger is server-only with RLS enabled'
+);
 select ok(
  exists(select 1 from information_schema.columns
   where table_schema='public' and table_name='leads' and column_name='intake_idempotency_key'),
