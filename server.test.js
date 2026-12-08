@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { accessToken, isNewerStripeEvent, server, upsertSubscription } from './server.js';
+import { accessToken, isNewerStripeEvent, retainProcessedWebhookEvents, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
 
@@ -85,6 +85,24 @@ test('Stripe invoice events use an independent ordering watermark', () => {
   assert.equal(isNewerStripeEvent(current, 240, 'lastInvoiceEventCreated'), false);
   assert.equal(isNewerStripeEvent(current, 260, 'lastInvoiceEventCreated'), true);
   assert.equal(isNewerStripeEvent(current, 260, 'lastSubscriptionEventCreated'), false);
+});
+
+test('Stripe webhook event ledger migrates legacy IDs and expires records only after 45 days', () => {
+  const now = Date.parse('2026-12-08T00:00:00.000Z');
+  const retained = retainProcessedWebhookEvents([
+    'legacy-event-id',
+    { id: 'recent-event-id', processedAt: new Date(now - 20 * 24 * 60 * 60 * 1000).toISOString() },
+    { id: 'expired-event-id', processedAt: new Date(now - 46 * 24 * 60 * 60 * 1000).toISOString() },
+    { id: 'invalid-timestamp-event-id', processedAt: 'not-a-date' },
+  ], now);
+
+  assert.deepEqual(retained.map((entry) => entry.id), [
+    'legacy-event-id',
+    'recent-event-id',
+    'invalid-timestamp-event-id',
+  ]);
+  assert.equal(retained[0].processedAt, new Date(now).toISOString());
+  assert.equal(retained[2].processedAt, new Date(now).toISOString());
 });
 
 test('malformed JSON returns a controlled 400 response', async () => {
