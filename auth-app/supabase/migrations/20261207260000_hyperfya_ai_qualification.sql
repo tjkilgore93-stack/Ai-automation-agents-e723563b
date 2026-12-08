@@ -360,3 +360,148 @@ $$;
 revoke all on function public.claim_lead_ai_usage_slot(uuid,integer) from public, anon, authenticated;
 grant execute on function public.claim_lead_ai_usage_slot(uuid,integer) to service_role;
 
+
+-- Record the authorization boundary immediately before a model request is sent.
+-- Revocation after this point is recorded; it cannot retract data already sent
+-- to an external provider, but it prevents the resulting assessment from saving.
+create table if not exists public.lead_ai_processing_runs (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  lead_id uuid not null,
+  job_id uuid not null,
+  attempt_number integer not null check (attempt_number between 1 and 10),
+  consent_id uuid not null,
+  channel text not null check (channel in ('email', 'phone', 'sms')),
+  model text not null check (char_length(model) between 1 and 100),
+  status text not null default 'started'
+    check (status in ('started', 'completed', 'revoked_during_processing', 'failed')),
+  started_at timestamptz not null default now(),
+  completed_at timestamptz,
+  unique (workspace_id, id),
+  unique (workspace_id, job_id, attempt_number),
+  foreign key (workspace_id, lead_id) references public.leads(workspace_id, id) on delete cascade,
+  foreign key (workspace_id, job_id) references public.automation_jobs(workspace_id, id) on delete cascade
+);
+
+alter table public.lead_ai_processing_runs enable row level security;
+revoke all on table public.lead_ai_processing_runs from public, anon, authenticated, service_role;
+grant select, insert, update on table public.lead_ai_processing_runs to service_role;
+
+create or replace function public.authorize_lead_ai_processing(
+  p_workspace_id uuid,
+  p_lead_id uuid,
+  p_job_id uuid,
+  p_attempt_number integer,
+  p_model text
+)
+returns table (processing_run_id uuid, authorized_channel text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job_id uuid;
+  v_consent_id uuid;
+  v_channel text;
+  v_granted boolean;
+  v_run_id uuid;
+  v_run_status text;
+  v_created boolean := false;
+begin
+  if p_attempt_number is null or p_attempt_number < 1 or p_attempt_number > 10
+     or p_model is null or char_length(p_model) not between 1 and 100 then
+    raise exception 'AI_PROCESSING_AUTHORIZATION_INVALID' using errcode = '22023';
+  end if;
+
+  select job.id into v_job_id
+    from public.automation_jobs as job
+   where job.workspace_id = p_workspace_id
+     and job.lead_id = p_lead_id
+     and job.id = p_job_id
+     and job.job_type = 'qualification_summary'
+     and job.status = 'running'
+     and job.attempts = p_attempt_number;
+  if not found then
+    raise exception 'AI_PROCESSING_JOB_NOT_CLAIMED' using errcode = '42501';
+  end if;
+
+  select consent.id, consent.channel, consent.granted
+    into v_consent_id, v_channel, v_granted
+    from public.lead_consents as consent
+   where consent.workspace_id = p_workspace_id
+     and consent.lead_id = p_lead_id
+     and consent.purpose = 'ai_processing'
+   order by consent.captured_at desc, consent.id desc
+   limit 1;
+
+  if coalesce(v_granted, false) is not true
+     or v_channel not in ('email', 'phone', 'sms') then
+    raise exception 'AI_PROCESSING_CONSENT_REQUIRED' using errcode = '42501';
+  end if;
+
+  insert into public.lead_ai_processing_runs (
+    workspace_id, lead_id, job_id, attempt_number, consent_id, channel, model, status
+  )
+  values (
+    p_workspace_id, p_lead_id, p_job_id, p_attempt_number, v_consent_id, v_channel, p_model, 'started'
+  )
+  on conflict (workspace_id, job_id, attempt_number) do nothing
+  returning id into v_run_id;
+
+  if v_run_id is not null then
+    v_created := true;
+  else
+    select run.id, run.status, run.channel
+      into v_run_id, v_run_status, v_channel
+      from public.lead_ai_processing_runs as run
+     where run.workspace_id = p_workspace_id
+       and run.job_id = p_job_id
+       and run.attempt_number = p_attempt_number;
+    if v_run_status <> 'started' then
+      raise exception 'AI_PROCESSING_ATTEMPT_ALREADY_FINISHED' using errcode = '42501';
+    end if;
+  end if;
+
+  if v_created then
+    insert into public.lead_events (workspace_id, lead_id, event_type, actor_user_id, details)
+    values (
+      p_workspace_id, p_lead_id, 'lead.ai_processing_started', null,
+      jsonb_build_object(
+        'processing_run_id', v_run_id,
+        'consent_id', v_consent_id,
+        'channel', v_channel,
+        'model', p_model,
+        'attempt_number', p_attempt_number
+      )
+    );
+  end if;
+
+  return query select v_run_id, v_channel;
+end;
+$$;
+
+revoke all on function public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text) from public, anon, authenticated;
+grant execute on function public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text) to service_role;
+
+create or replace function private.mark_ai_processing_revoked()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.purpose = 'ai_processing' and new.granted = false then
+    update public.lead_ai_processing_runs
+       set status = 'revoked_during_processing'
+     where workspace_id = new.workspace_id
+       and lead_id = new.lead_id
+       and status = 'started';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.mark_ai_processing_revoked() from public, anon, authenticated;
+
+create trigger lead_consents_mark_ai_processing_revoked
+after insert on public.lead_consents
+for each row execute function private.mark_ai_processing_revoked();
