@@ -49,6 +49,8 @@ jobs:
         run: npm run test:lead-intake-security
       - name: AI qualification privacy and schema tests
         run: npm run test:ai-qualification
+      - name: Automation worker batch limit tests
+        run: npm run test:automation-worker-limit
       - name: Automation template rendering tests
         run: npm run test:automation-template
       - name: Start disposable Supabase-compatible PostgreSQL

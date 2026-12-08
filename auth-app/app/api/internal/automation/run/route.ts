@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { renderMessageTemplate } from '@/lib/automation/message-template.mjs'
 import { constantTimeSecretMatch } from '@/lib/intake/security.mjs'
+import { parseAutomationJobLimit } from '@/lib/automation/worker-limit.mjs'
 import { AI_QUALIFICATION_PROMPT_VERSION, buildQualificationInput, buildQualificationRequest, parseQualificationOutput } from '@/lib/ai/qualification.mjs'
 
 export const dynamic = 'force-dynamic'
@@ -90,6 +91,45 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     return 'skipped'
   }
 
+  // Re-read the purpose-wide consent immediately before disclosing lead text
+  // to the provider. A changed consent row invalidates this queued job; a new
+  // grant creates its own job through the consent trigger.
+  const { data: currentConsent, error: currentConsentError } = await admin.from('lead_consents')
+    .select('id,granted,channel')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', job.lead_id)
+    .eq('purpose', 'ai_processing')
+    .order('captured_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (currentConsentError) throw new Error('AI_CONSENT_RECHECK_FAILED')
+  if (!currentConsent?.granted
+    || currentConsent.id !== consent.id
+    || !['email', 'phone', 'sms'].includes(currentConsent.channel)) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_CHANGED_BEFORE_PROVIDER_REQUEST' })
+    return 'skipped'
+  }
+
+  const { data: authorizationRows, error: authorizationError } = await admin.rpc('authorize_lead_ai_processing', {
+    p_workspace_id: job.workspace_id,
+    p_lead_id: job.lead_id,
+    p_job_id: job.id,
+    p_attempt_number: job.attempts,
+    p_model: model,
+  })
+  if (authorizationError) {
+    if (authorizationError.code === '42501') {
+      await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
+      return 'skipped'
+    }
+    throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
+  }
+  const authorization = Array.isArray(authorizationRows) ? authorizationRows[0] : authorizationRows
+  if (!authorization || !['email', 'phone', 'sms'].includes(authorization.authorized_channel)) {
+    throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
+  }
+
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
@@ -107,7 +147,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   const { data: assessmentId, error: saveError } = await admin.rpc('save_lead_ai_assessment', {
     p_workspace_id: job.workspace_id,
     p_lead_id: job.lead_id,
-    p_channel: consent.channel,
+    p_channel: authorization.authorized_channel,
     p_model: model,
     p_prompt_version: AI_QUALIFICATION_PROMPT_VERSION,
     p_input_hash: qualificationInput.input_hash,
@@ -128,6 +168,14 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     throw new Error('AI_ASSESSMENT_SAVE_FAILED')
   }
   if (typeof assessmentId !== 'string') throw new Error('AI_ASSESSMENT_SAVE_FAILED')
+
+  const { error: processingRunError } = await admin.from('lead_ai_processing_runs')
+    .update({ status: 'completed', completed_at: new Date().toISOString() })
+    .eq('workspace_id', job.workspace_id)
+    .eq('job_id', job.id)
+    .eq('attempt_number', job.attempts)
+    .eq('status', 'started')
+  if (processingRunError) throw new Error('AI_PROCESSING_RUN_COMPLETION_FAILED')
 
   await complete(admin, job, {
     status: 'assessed',
@@ -407,10 +455,8 @@ export async function POST(request: Request) {
   } catch {
     return json(400, { error: 'invalid_json' })
   }
-  const limit = body && typeof body === 'object' && !Array.isArray(body) && 'limit' in body
-    ? Number((body as { limit: unknown }).limit)
-    : 10
-  if (!Number.isInteger(limit) || limit < 1 || limit > 2) return json(400, { error: 'invalid_limit' })
+  const limit = parseAutomationJobLimit(body)
+  if (limit === null) return json(400, { error: 'invalid_limit' })
 
   let admin: ReturnType<typeof createAdminClient>
   try {
@@ -450,6 +496,17 @@ export async function POST(request: Request) {
       await complete(admin, job, { status: 'skipped', reason: 'UNSUPPORTED_JOB_TYPE' })
       result.skipped += 1
     } catch {
+      if (job.job_type === 'qualification_summary') {
+        const { error: processingRunError } = await admin.from('lead_ai_processing_runs')
+          .update({ status: 'failed', completed_at: new Date().toISOString() })
+          .eq('workspace_id', job.workspace_id)
+          .eq('job_id', job.id)
+          .eq('attempt_number', job.attempts)
+          .eq('status', 'started')
+        if (processingRunError) {
+          console.error('[automation] AI processing run failure state could not be persisted', { code: processingRunError.code })
+        }
+      }
       const retryDelay = Math.min(3600, 30 * (2 ** Math.max(0, Number(job.attempts || 1) - 1)))
       const { error: failError } = await admin.rpc('fail_automation_job', {
         p_workspace_id: job.workspace_id,
