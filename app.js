@@ -27,6 +27,7 @@ if (scorecardForm) {
         email: form.get('email'),
         consent: form.get('consent') === 'on',
         marketingConsent: form.get('marketingConsent') === 'on',
+        aiProcessingConsent: form.get('aiProcessingConsent') === 'on',
         source: 'hyperfya-scorecard'
       });
       setStatus(scorecardForm, result.message || 'Check your inbox for the scorecard and next steps.');
