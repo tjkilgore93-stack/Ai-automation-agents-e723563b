@@ -174,6 +174,32 @@ function isValidAccessToken(email, token) {
   }
 }
 
+const STRIPE_WEBHOOK_IDEMPOTENCY_RETENTION_MS = 45 * 24 * 60 * 60 * 1000
+
+export function retainProcessedWebhookEvents(events, now = Date.now()) {
+  const cutoff = now - STRIPE_WEBHOOK_IDEMPOTENCY_RETENTION_MS
+  const processedAt = new Date(now).toISOString()
+  const retained = []
+
+  for (const entry of Array.isArray(events) ? events : []) {
+    if (typeof entry === 'string' && entry.length > 0) {
+      // Migrate the pre-timestamp string ledger conservatively. Retain old
+      // IDs for a fresh 45-day window instead of accidentally replaying them.
+      retained.push({ id: entry, processedAt })
+      continue
+    }
+    if (!entry || typeof entry.id !== 'string' || !entry.id) continue
+
+    const timestamp = Date.parse(entry.processedAt)
+    if (!Number.isFinite(timestamp)) {
+      retained.push({ id: entry.id, processedAt })
+    } else if (timestamp >= cutoff) {
+      retained.push({ id: entry.id, processedAt: new Date(timestamp).toISOString() })
+    }
+  }
+  return retained
+}
+
 function isNewerStripeEvent(existing, eventCreated, timestampField) {
   if (!Number.isInteger(eventCreated) || eventCreated < 0) return true;
   const previous = existing?.[timestampField];
@@ -634,7 +660,10 @@ async function handleWebhook(request, response) {
 
   return withStoreWriteLock(async () => {
   const store = await loadStore()
-  if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
+  store.processedWebhookEvents = retainProcessedWebhookEvents(store.processedWebhookEvents)
+  if (typeof event.id === 'string'
+    && store.processedWebhookEvents.some((entry) => entry.id === event.id)) {
+    await saveStore(store)
     return json(response, 200, { received: true, duplicate: true })
   }
 
@@ -696,9 +725,10 @@ async function handleWebhook(request, response) {
   }
 
   if (typeof event.id === 'string') {
-    // Keep the idempotency ledger durable: pruning IDs can allow an old
-    // Stripe retry or manual redelivery to apply a payment event twice.
-    store.processedWebhookEvents.push(event.id)
+    store.processedWebhookEvents.push({
+      id: event.id,
+      processedAt: new Date().toISOString(),
+    })
   }
   await saveStore(store)
   return json(response, 200, { received: true })
@@ -886,7 +916,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-export { server, accessToken, isNewerStripeEvent, upsertSubscription }
+export { server, accessToken, isNewerStripeEvent, retainProcessedWebhookEvents, upsertSubscription }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000)
