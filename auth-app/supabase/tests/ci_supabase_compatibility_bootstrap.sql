@@ -42,13 +42,11 @@ $$;
 grant usage on schema auth to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 
--- Existing global-role table expected by the provisioning RPC in the host app.
--- The pgTAP suite checks tenant RLS and function permissions; it does not seed
--- or exercise production founder records.
-create table if not exists public.workspace_roles (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  role text not null,
-  status text not null default 'active',
-  unique (user_id, role)
-);
+-- CI-only simulation of permissive hosted-platform defaults.
+-- The default-privileges migration must remove these grants.
+alter default privileges for role postgres in schema public
+  grant all on tables to anon, authenticated;
+
+-- public.workspace_roles is created by the timestamped migration
+-- 20261203014324_create_workspace_roles.sql. Do not pre-create it here:
+-- doing so would mask the real migration schema during CI.
