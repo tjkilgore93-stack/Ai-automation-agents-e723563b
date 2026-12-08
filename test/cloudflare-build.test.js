@@ -1,3 +1,4 @@
+import { onRequest as onApiRequest } from "../functions/api/[[path]].js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
@@ -30,4 +31,53 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events/);
   assert.match(handler, /request\.method === "POST"\) \{\s*const form = await request\.formData\(\)/,
     "unsubscribe must require an explicit POST confirmation");
+});
+
+test("Auth-owned API namespaces are proxied to the Auth Worker", async () => {
+  const paths = [
+    "/api/auth/leads",
+    "/api/integrations/lead-intake",
+    "/api/internal/automation/run",
+  ];
+
+  for (const pathname of paths) {
+    const request = new Request(`https://branch.hyperfya-funnel-preview.pages.dev${pathname}`, {
+      method: "POST",
+      headers: {
+        origin: "https://branch.hyperfya-funnel-preview.pages.dev",
+        "x-forwarded-host": "attacker.example",
+        "x-forwarded-proto": "http",
+      },
+      body: JSON.stringify({ probe: true }),
+    });
+    let captured;
+    const upstream = new Response("auth worker", { status: 202 });
+    const response = await onApiRequest({
+      request,
+      env: {
+        AUTH_SERVICE: {
+          async fetch(proxiedRequest) {
+            captured = proxiedRequest;
+            return upstream;
+          },
+        },
+      },
+    });
+
+    assert.equal(response, upstream, `Auth response should pass through unchanged for ${pathname}`);
+    assert.equal(captured.url, request.url);
+    assert.equal(captured.method, "POST");
+    assert.equal(captured.headers.get("x-forwarded-host"), "branch.hyperfya-funnel-preview.pages.dev");
+    assert.equal(captured.headers.get("x-forwarded-proto"), "https");
+    assert.equal(captured.headers.get("origin"), "https://branch.hyperfya-funnel-preview.pages.dev");
+  }
+});
+
+test("root funnel health API remains on the Pages Function", async () => {
+  const request = new Request("https://branch.hyperfy-funnel-preview.pages.dev/api/health");
+  const response = await onApiRequest({ request, env: {} });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, undefined);
+  assert.equal(body.databaseConfigured, false);
 });
