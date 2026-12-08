@@ -423,7 +423,8 @@ async function syncLeadToCrm(lead, input) {
     serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160) || 'HVAC call-handling scorecard',
     message: lead.message || optionalLeadText(input.message, 5000) || 'Requested the Hyperfya HVAC call-handling scorecard.',
     consent: true,
-    marketingConsent: lead.marketingConsent === true
+    marketingConsent: lead.marketingConsent === true,
+    aiProcessingConsent: lead.aiProcessingConsent === true
   };
 
   let response;
@@ -485,6 +486,7 @@ async function handleLead(request, response) {
     lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
     lead.message ||= optionalLeadText(input.message, 5000)
     if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
+    if (typeof lead.aiProcessingConsent !== 'boolean') lead.aiProcessingConsent = input.aiProcessingConsent === true
 
     await saveStore(store)
     // Start CRM forwarding alongside the existing scorecard delivery to avoid
