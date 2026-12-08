@@ -151,7 +151,7 @@ begin
     (new.id, '24-hour follow-up draft', 'lead.created', 'followup_draft', false,
       jsonb_build_object('requires_approval', true, 'delay_seconds', 86400, 'template_name', 'Default follow-up')),
     (new.id, 'AI lead qualification', 'lead.created', 'qualification_summary', false,
-      jsonb_build_object('model', 'gpt-6-luna', 'prompt_version', 'hvac-v1'))
+      jsonb_build_object('model', 'gpt-6.2-sol', 'prompt_version', 'hvac-v1'))
   on conflict (workspace_id, name) do nothing;
 
   insert into public.message_templates (workspace_id, name, channel, purpose, subject, body, status, requires_approval)
@@ -177,7 +177,7 @@ revoke all on function private.seed_workspace_automation_defaults() from public,
 
 insert into public.automation_workflows (workspace_id, name, trigger_event, job_type, enabled, config)
 select workspace.id, 'AI lead qualification', 'lead.created', 'qualification_summary', false,
-  jsonb_build_object('model', 'gpt-6-luna', 'prompt_version', 'hvac-v1')
+  jsonb_build_object('model', 'gpt-6.2-sol', 'prompt_version', 'hvac-v1')
 from public.workspaces as workspace
 where workspace.status = 'active'
 on conflict (workspace_id, name) do nothing;
