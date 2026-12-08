@@ -150,7 +150,7 @@ select is(
 );
 select public.save_lead_ai_assessment(
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
- 'email','gpt-6-luna','hvac-v1',repeat('a',64),
+ 'email','gpt-6.2-sol','hvac-v1',repeat('a',64),
  'Customer reports no heat and requests HVAC repair.',
  'Heating repair','urgent',0.92,
  '["Is anyone in the home medically vulnerable?","Is the system making unusual noises?"]'::jsonb,
@@ -168,7 +168,7 @@ select is(
 select is(
  public.save_lead_ai_assessment(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
-  'email','gpt-6-luna','hvac-v1',repeat('a',64),
+  'email','gpt-6.2-sol','hvac-v1',repeat('a',64),
   'Customer reports no heat and requests HVAC repair.',
   'Heating repair','urgent',0.92,
   '["Is anyone in the home medically vulnerable?","Is the system making unusual noises?"]'::jsonb,
@@ -193,7 +193,7 @@ set local role service_role;
 select throws_ok(
  $$select public.save_lead_ai_assessment(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
-  'email','gpt-6-luna','hvac-v1',repeat('b',64),
+  'email','gpt-6.2-sol','hvac-v1',repeat('b',64),
   'Customer reports no heat.','Heating repair','urgent',0.92,
   '[]'::jsonb,'Have a technician call.','Thanks for contacting us.',false
  )$$,
