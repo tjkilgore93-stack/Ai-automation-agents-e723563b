@@ -1,0 +1,17 @@
+{
+  "name": "hyperfya-automation-scheduler",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "HYPERFYA_AUTOMATION_WORKER_URL": "https://auth.hyperfya.com/api/internal/automation/run",
+    "HYPERFYA_AUTOMATION_BATCH_SIZE": "2"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
