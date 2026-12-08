@@ -818,7 +818,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-export { server, accessToken, upsertSubscription }
+export { server, accessToken, isNewerStripeEvent, upsertSubscription }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000)
