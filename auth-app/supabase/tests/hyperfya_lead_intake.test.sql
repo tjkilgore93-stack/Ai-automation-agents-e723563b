@@ -1,7 +1,16 @@
 begin;
-select plan(28);
+select plan(37);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
+select has_table('public','lead_intake_idempotency','lead intake idempotency ledger exists');
+select ok(
+ (select relrowsecurity from pg_class where oid='public.lead_intake_idempotency'::regclass)
+ and not has_table_privilege('anon','public.lead_intake_idempotency','SELECT')
+ and not has_table_privilege('authenticated','public.lead_intake_idempotency','SELECT')
+ and has_table_privilege('service_role','public.lead_intake_idempotency','SELECT')
+ and has_table_privilege('service_role','public.lead_intake_idempotency','INSERT'),
+ 'idempotency ledger is server-only with RLS enabled'
+);
 select ok(
  exists(select 1 from information_schema.columns
   where table_schema='public' and table_name='leads' and column_name='intake_idempotency_key'),
@@ -27,9 +36,9 @@ select ok(
  'browser roles cannot inspect rate-limit counters'
 );
 select ok(
- not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE')
- and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE')
- and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)','EXECUTE'),
+ not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
+ and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
+ and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE'),
  'only server service role can create integrated public leads'
 );
 select ok(
@@ -39,7 +48,7 @@ select ok(
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""']
-  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean)'::regprocedure),
+  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)'::regprocedure),
  'integrated lead creation is security-definer with a pinned search path'
 );
 
@@ -111,8 +120,8 @@ select is(
 );
 select is(
  (select count(*)::integer from public.lead_consents where lead_id=:'intake_lead_id'::uuid),
- 2,
- 'website intake records service-response and marketing consent choices'
+ 3,
+ 'website intake records service-response, marketing, and AI-processing consent choices'
 );
 select is(
  (select granted from public.lead_consents
@@ -125,6 +134,24 @@ select is(
   where lead_id=:'intake_lead_id'::uuid and purpose='marketing'),
  false,
  'marketing consent remains false unless explicitly opted in'
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing'),
+ false,
+ 'AI processing consent remains false unless separately opted in'
+);
+select public.create_integrated_workspace_lead(
+ repeat('a',64),'intake-key-a-ai-0001','https://example.com',
+ 'AI','Consented','ai-consent@example.com',null,'Example Co','HVAC repair','No heat',
+ true,false,true
+) as ai_consent_lead_id
+\gset
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'ai_consent_lead_id'::uuid and purpose='ai_processing'),
+ true,
+ 'separate explicit AI-processing consent is recorded when selected'
 );
 select is(
  public.create_integrated_workspace_lead(
@@ -141,6 +168,41 @@ select is(
     and intake_idempotency_key='intake-key-a-0001'),
  1,
  'idempotent replay does not create a duplicate lead'
+);
+select is(
+ public.create_integrated_workspace_lead(
+  repeat('a',64),'intake-key-a-return-0001','https://example.com',
+  'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+  true,true,true
+ ),
+ :'intake_lead_id'::uuid,
+ 'a later submission updates the existing contact instead of creating a duplicate lead'
+);
+select is(
+ (select count(*)::integer from public.leads
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and email='jamie@example.com'),
+ 1,
+ 'a returning contact remains one lead within the source workspace'
+);
+select ok(
+ exists(select 1 from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing' and granted=true),
+ 'a later explicit marketing opt-in is appended to the consent ledger'
+);
+select ok(
+ exists(select 1 from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing' and granted=true),
+ 'a later explicit AI-processing opt-in is appended to the consent ledger'
+);
+select is(
+ public.create_integrated_workspace_lead(
+  repeat('a',64),'intake-key-a-return-0001','https://example.com',
+  'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+  true,true,true
+ ),
+ :'intake_lead_id'::uuid,
+ 'replaying the later submission key returns the same lead without duplicating consent events'
 );
 select throws_ok(
  $$select public.create_integrated_workspace_lead(

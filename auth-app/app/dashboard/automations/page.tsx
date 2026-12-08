@@ -19,6 +19,7 @@ const resultMessages: Record<string, string> = {
   'consent-required': 'Current channel and purpose consent is required before approval.',
   invalid: 'The submitted settings were invalid.',
   'workflow-error': 'Workflow settings could not be saved.',
+  'ai-provider-required': 'Configure OPENAI_API_KEY on the server before enabling AI qualification.',
   'template-invalid': 'Check the template subject and body lengths.',
   'template-error': 'The message template could not be saved.',
   'approval-error': 'The message could not be approved.',
@@ -46,6 +47,7 @@ export default async function AutomationsPage({ searchParams }: {
   ])
   if (workflowResult.error || templateResult.error || deliveryResult.error) throw new Error('AUTOMATION_SETTINGS_UNAVAILABLE')
 
+  const aiProviderReady = Boolean(process.env.OPENAI_API_KEY)
   const workflows = (workflowResult.data ?? []) as Workflow[]
   const templates = (templateResult.data ?? []) as Template[]
   const deliveries = (deliveryResult.data ?? []) as Delivery[]
@@ -61,6 +63,7 @@ export default async function AutomationsPage({ searchParams }: {
         <h1>Automations & approvals</h1>
         <p className="analytics-intro">Configure lead-response drafts and approve each customer message before delivery for <strong>{activeWorkspace.name}</strong>.</p>
         {params.result && <p className="workspace-notice" role="status">{resultMessages[params.result] || 'Settings updated.'}</p>}
+        {!aiProviderReady && workflows.some((workflow) => workflow.job_type === 'qualification_summary') && <p className="workspace-notice">AI qualification is unavailable until the server-side OPENAI_API_KEY is configured. No API key is stored in this repository.</p>}
 
         <section className="crm-list-card">
           <div className="crm-section-heading"><div><span className="eyebrow">EVENT-DRIVEN WORKFLOWS</span><h2>Workflow controls</h2></div><span className="demo-label">OWNER ONLY</span></div>
@@ -71,7 +74,7 @@ export default async function AutomationsPage({ searchParams }: {
                 <input type="hidden" name="workspace_id" value={activeWorkspace.id} />
                 <input type="hidden" name="workflow_id" value={workflow.id} />
                 <input type="hidden" name="enabled" value={workflow.enabled ? 'false' : 'true'} />
-                <button type="submit" className={workflow.enabled ? 'crm-secondary-button' : 'crm-primary-button'}>{workflow.enabled ? 'Disable' : 'Enable'}</button>
+                <button type="submit" disabled={workflow.job_type === 'qualification_summary' && !aiProviderReady && !workflow.enabled} title={workflow.job_type === 'qualification_summary' && !aiProviderReady ? 'Configure the server-side AI provider key first.' : undefined} className={workflow.enabled ? 'crm-secondary-button' : 'crm-primary-button'}>{workflow.enabled ? 'Disable' : 'Enable'}</button>
               </form>
             </article>
           ))}
@@ -108,7 +111,7 @@ export default async function AutomationsPage({ searchParams }: {
             </article>
           ))}
         </section>
-        <p className="analytics-footnote">The delivery worker is protected by a server secret and uses Resend idempotency keys. No scheduled worker has been registered in this draft environment; approving a message queues it but does not send it until the worker is configured and run. Production secrets, sender-domain verification, scheduler registration, and end-to-end delivery validation remain separate release gates.</p>
+        <p className="analytics-footnote">The delivery worker is protected by a server secret and uses Resend idempotency keys. The Cloudflare scheduler is prepared in a separate draft PR but is not deployed. Approving a message only queues it; delivery begins after the scheduler and server secrets are configured. AI qualification remains disabled by default and is capped at 50 assessments per workspace per UTC day when enabled. Production secrets, sender-domain verification, scheduler deployment, and end-to-end delivery validation remain separate release gates.</p>
       </section>
     </main>
   )

@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(19);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -22,7 +22,9 @@ values
 on conflict (workspace_id,user_id) do nothing;
 
 insert into public.leads (id,workspace_id,email,status)
-values ('12121212-1212-4121-8121-121212121212','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','lifecycle-lead@example.test','new');
+values
+ ('12121212-1212-4121-8121-121212121212','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','lifecycle-lead@example.test','new'),
+ ('13131313-1313-4131-8131-131313131313','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','qualified-lead@example.test','new');
 
 select ok(
  not has_function_privilege('anon','public.update_workspace_lead_status(uuid,uuid,text)','EXECUTE')
@@ -51,12 +53,25 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 select lives_ok(
- $$select public.update_workspace_lead_status(
+ $select public.update_workspace_lead_status(
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
    '12121212-1212-4121-8121-121212121212',
    'contacted'
- )$$,
+ )$,
  'workspace owner can move a lead to contacted'
+);
+select lives_ok(
+ $select public.update_workspace_lead_status(
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   '13131313-1313-4131-8131-131313131313',
+   'qualified'
+ )$,
+ 'workspace owner can move a lead directly to qualified'
+);
+select ok(
+ (select last_contacted_at is not null from public.leads
+  where id='13131313-1313-4131-8131-131313131313'),
+ 'advancing directly to qualified records the first-contact timestamp'
 );
 select is(
  (select status from public.leads where id='12121212-1212-4121-8121-121212121212'),
@@ -64,12 +79,12 @@ select is(
  'lead status changes inside the selected workspace'
 );
 select is(
- (select count(*)::integer from public.lead_events where event_type='lead.status_changed'),
+ (select count(*)::integer from public.lead_events where lead_id='12121212-1212-4121-8121-121212121212' and event_type='lead.status_changed'),
  1,
  'status transition creates exactly one timeline event'
 );
 select is(
- (select details->>'from' from public.lead_events where event_type='lead.status_changed' limit 1),
+ (select details->>'from' from public.lead_events where lead_id='12121212-1212-4121-8121-121212121212' and event_type='lead.status_changed' limit 1),
  'new',
  'status event records the previous stage'
 );

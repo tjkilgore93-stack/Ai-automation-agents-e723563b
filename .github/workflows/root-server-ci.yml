@@ -1,0 +1,65 @@
+name: Hyperfya Root Server CI
+
+on:
+  push:
+    paths:
+      - 'server.js'
+      - 'server.test.js'
+      - 'index.html'
+      - 'styles.css'
+      - 'app.js'
+      - 'course.html'
+      - 'success.html'
+      - 'hvac-call-handling-scorecard.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'render.yaml'
+      - 'automation-cron/**'
+      - 'test/automation-cron.test.mjs'
+      - 'scripts/**'
+      - 'functions/**'
+      - 'wrangler.jsonc'
+  pull_request:
+    paths:
+      - 'server.js'
+      - 'server.test.js'
+      - 'index.html'
+      - 'styles.css'
+      - 'app.js'
+      - 'course.html'
+      - 'success.html'
+      - 'hvac-call-handling-scorecard.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'render.yaml'
+      - 'automation-cron/**'
+      - 'test/automation-cron.test.mjs'
+      - 'scripts/**'
+      - 'functions/**'
+      - 'wrangler.jsonc'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: root-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-fund
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
+      - name: Build public site
+        run: npm run build
+      - name: Root Node server and static-site tests
+        run: npm test

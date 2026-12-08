@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(54);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -82,6 +82,36 @@ select is(
  'new workspace receives one default lead-response workflow'
 );
 select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='24-hour follow-up draft'),
+ 1,
+ 'new workspace receives one default 24-hour follow-up workflow'
+);
+select is(
+ (select count(*)::integer from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='AI lead qualification'),
+ 1,
+ 'new workspace receives one default AI qualification workflow'
+);
+select is(
+ (select enabled from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='AI lead qualification'),
+ false,
+ 'AI qualification remains disabled until explicit owner configuration'
+);
+select is(
+ (select enabled from public.automation_workflows
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='24-hour follow-up draft'),
+ false,
+ 'default follow-up workflow is disabled until owner configuration'
+);
+select is(
+ (select status from public.message_templates
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Default follow-up'),
+ 'draft',
+ 'default follow-up template is a draft and cannot be sent'
+);
+select is(
  (select enabled from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and name='Immediate lead response draft'),
  false,
@@ -106,17 +136,17 @@ select set_config('request.jwt.claim.role','authenticated',true);
 select is(
  (select count(*)::integer from public.automation_workflows
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
- 1,
- 'active workspace owner can read their workflow configuration'
+ 3,
+ 'active workspace owner can read all three workflow configurations'
 );
 select lives_ok(
- $$update public.automation_workflows set enabled=true
+ $update public.automation_workflows set enabled=true
    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-     and name='Immediate lead response draft'$$,
+     and name in ('Immediate lead response draft','24-hour follow-up draft','AI lead qualification')$,
  'workspace owner can enable the lead-response workflow'
 );
 select lives_ok(
- $$select public.create_workspace_lead(
+ $$$select public.create_workspace_lead(
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
    'Automation', 'Lead', 'automation-lead@example.test', null,
    null, 'HVAC repair', 'No heat'
@@ -130,6 +160,31 @@ select is(
  'lead-created trigger atomically enqueues one response draft job'
 );
 select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='qualification_summary'),
+ 0,
+ 'AI qualification is not queued without explicit AI-processing consent'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+ 1,
+ 'lead-created trigger atomically enqueues one delayed follow-up draft job'
+);
+select ok(
+ (select scheduled_at between now() + interval '23 hours' and now() + interval '25 hours'
+  from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and job_type='followup_draft' limit 1),
+ 'follow-up job is scheduled approximately 24 hours after lead creation'
+);
+select is(
+ (select payload->>'template_name' from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+ 'Default follow-up',
+ 'follow-up job selects its dedicated draft template'
+);
+select is(
  (select payload->>'requires_approval' from public.automation_jobs
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
  'true',
@@ -139,24 +194,24 @@ select is(
  (select count(*)::integer from public.automation_jobs
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     and idempotency_key like 'lead.created:%'),
- 1,
- 'lead-created job has a stable workspace-scoped idempotency key'
+ 2,
+ 'both lead-created jobs have stable workspace-scoped idempotency keys'
 );
 select id as automation_lead_id from public.leads
  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
    and email='automation-lead@example.test' limit 1
 \gset
+select lives_ok(
+ format('select public.create_workspace_lead(%L::uuid, null, %L, %L, %L, null, null, %L, %L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Followup', 'Cancel',
+   'followup-cancel@example.test', 'HVAC repair', 'Already contacted'),
+ 'a second lead can enter the follow-up lifecycle'
+);
+select id as followup_lead_id from public.leads
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and email='followup-cancel@example.test' limit 1
+\gset
 reset role;
-
-insert into public.automation_jobs (
-  workspace_id, lead_id, workflow_id, job_type, status, idempotency_key, payload
-)
-select 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id'::uuid, workflow.id,
-  'followup_draft', 'pending', 'followup:' || :'automation_lead_id',
-  jsonb_build_object('channel','email','purpose','service_response')
-from public.automation_workflows as workflow
-where workflow.workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-  and workflow.name='Immediate lead response draft';
 
 insert into public.message_deliveries (
   workspace_id, lead_id, channel, purpose, recipient, subject, body, status, idempotency_key
@@ -167,10 +222,55 @@ values (
   'Approved draft', 'A test draft awaiting approval.', 'pending_approval',
   'delivery:' || :'automation_lead_id'
 );
+set local role service_role;
+insert into public.automation_executions (workspace_id, job_id, attempt_number, status)
+select workspace_id, id, 1, 'started'
+  from public.automation_jobs
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and job_type='response_draft'
+ limit 1
+on conflict (workspace_id, job_id, attempt_number) do nothing;
+reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
+select lives_ok(
+ format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,true,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'email', 'ai_processing', 'manual'),
+ 'workspace owner can grant explicit AI-processing consent'
+);
+select is(
+ (select count(*)::integer from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='qualification_summary'),
+ 1,
+ 'AI consent trigger enqueues one qualification job'
+);
+select lives_ok(
+ format('insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from) values (%L::uuid,%L::uuid,%L,%L,false,%L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'phone', 'ai_processing', 'manual'),
+ 'workspace owner can revoke AI-processing consent from a different channel'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='qualification_summary'),
+ 'cancelled',
+ 'AI-processing consent revocation cancels qualification jobs regardless of contact channel'
+);
+select lives_ok(
+ format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'followup_lead_id', 'contacted'),
+ 'first contact can be recorded for a follow-up lead'
+);
+select is(
+ (select status from public.automation_jobs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'followup_lead_id'::uuid and job_type='followup_draft'),
+ 'cancelled',
+ 'first contact cancels the scheduled follow-up job'
+);
 select lives_ok(
  format('select public.update_workspace_lead_status(%L::uuid, %L::uuid, %L)',
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'automation_lead_id', 'booked'),
@@ -178,7 +278,8 @@ select lives_ok(
 );
 select is(
  (select status from public.automation_jobs
-  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='followup_draft'),
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'automation_lead_id'::uuid and job_type='followup_draft'),
  'cancelled',
  'booking a lead cancels pending follow-up jobs'
 );
@@ -189,7 +290,8 @@ select lives_ok(
 );
 select is(
  (select status from public.automation_jobs
-  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and job_type='response_draft'),
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id=:'automation_lead_id'::uuid and job_type='response_draft'),
  'cancelled',
  'revoking matching consent cancels pending response jobs'
 );
@@ -215,12 +317,16 @@ select set_config('request.jwt.claim.role','authenticated',true);
 select is((select count(*)::integer from public.automation_workflows),0,'customer membership cannot read automation workflows');
 select is((select count(*)::integer from public.automation_jobs),0,'customer membership cannot read automation jobs');
 select is((select count(*)::integer from public.message_templates),0,'customer membership cannot read message templates');
+select is((select count(*)::integer from public.automation_executions),0,'customer membership cannot read automation executions');
+select is((select count(*)::integer from public.message_deliveries),0,'customer membership cannot read message deliveries');
 reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 select is((select count(*)::integer from public.automation_jobs),0,'tenant B cannot read tenant A automation jobs');
+select is((select count(*)::integer from public.automation_executions),0,'tenant B cannot read tenant A automation executions');
+select is((select count(*)::integer from public.message_deliveries),0,'tenant B cannot read tenant A message deliveries');
 reset role;
 
 select * from finish();

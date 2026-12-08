@@ -40,11 +40,11 @@ begin
   update public.leads
      set status = p_new_status,
          last_contacted_at = case
-           when p_new_status = 'contacted' then coalesce(last_contacted_at, now())
+           when p_new_status in ('contacted', 'qualified', 'booked', 'won', 'lost') then coalesce(last_contacted_at, now())
            else last_contacted_at
          end,
          booked_at = case
-           when p_new_status = 'booked' then coalesce(booked_at, now())
+           when p_new_status in ('booked', 'won') then coalesce(booked_at, now())
            when p_new_status in ('new', 'contacted', 'qualified') then null
            else booked_at
          end,
