@@ -54,7 +54,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   }
 
   const { data: consent, error: consentError } = await admin.from('lead_consents')
-    .select('granted,channel')
+    .select('id,granted,channel')
     .eq('workspace_id', job.workspace_id)
     .eq('lead_id', job.lead_id)
     .eq('purpose', 'ai_processing')
@@ -91,26 +91,9 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     return 'skipped'
   }
 
-  // Re-read the purpose-wide consent immediately before disclosing lead text
-  // to the provider. A changed consent row invalidates this queued job; a new
-  // grant creates its own job through the consent trigger.
-  const { data: currentConsent, error: currentConsentError } = await admin.from('lead_consents')
-    .select('id,granted,channel')
-    .eq('workspace_id', job.workspace_id)
-    .eq('lead_id', job.lead_id)
-    .eq('purpose', 'ai_processing')
-    .order('captured_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (currentConsentError) throw new Error('AI_CONSENT_RECHECK_FAILED')
-  if (!currentConsent?.granted
-    || currentConsent.id !== consent.id
-    || !['email', 'phone', 'sms'].includes(currentConsent.channel)) {
-    await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_CHANGED_BEFORE_PROVIDER_REQUEST' })
-    return 'skipped'
-  }
-
+  // This is the final, transactionally serialized consent gate immediately
+  // before the provider request. Revocations committed before this boundary
+  // prevent dispatch; later revocations cannot retract an in-flight request.
   const { data: authorizationRows, error: authorizationError } = await admin.rpc('authorize_lead_ai_processing', {
     p_workspace_id: job.workspace_id,
     p_lead_id: job.lead_id,
@@ -126,8 +109,28 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
   }
   const authorization = Array.isArray(authorizationRows) ? authorizationRows[0] : authorizationRows
-  if (!authorization || !['email', 'phone', 'sms'].includes(authorization.authorized_channel)) {
+  if (!authorization || !['email', 'phone', 'sms'].includes(authorization.authorized_channel)
+    || typeof authorization.processing_run_id !== 'string') {
     throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
+  }
+
+  const { data: dispatchStarted, error: dispatchError } = await admin.rpc('begin_lead_ai_provider_dispatch', {
+    p_workspace_id: job.workspace_id,
+    p_lead_id: job.lead_id,
+    p_job_id: job.id,
+    p_attempt_number: job.attempts,
+    p_processing_run_id: authorization.processing_run_id,
+  })
+  if (dispatchError) {
+    if (dispatchError.code === '42501') {
+      await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_REVOKED_BEFORE_DISPATCH' })
+      return 'skipped'
+    }
+    throw new Error('AI_PROVIDER_DISPATCH_AUTHORIZATION_FAILED')
+  }
+  if (dispatchStarted !== true) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_PROVIDER_DISPATCH_NOT_AUTHORIZED' })
+    return 'skipped'
   }
 
   const response = await fetch('https://api.openai.com/v1/responses', {
@@ -174,7 +177,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     .eq('workspace_id', job.workspace_id)
     .eq('job_id', job.id)
     .eq('attempt_number', job.attempts)
-    .eq('status', 'started')
+    .in('status', ['started', 'dispatching'])
   if (processingRunError) throw new Error('AI_PROCESSING_RUN_COMPLETION_FAILED')
 
   await complete(admin, job, {
@@ -502,7 +505,7 @@ export async function POST(request: Request) {
           .eq('workspace_id', job.workspace_id)
           .eq('job_id', job.id)
           .eq('attempt_number', job.attempts)
-          .eq('status', 'started')
+          .in('status', ['started', 'dispatching'])
         if (processingRunError) {
           console.error('[automation] AI processing run failure state could not be persisted', { code: processingRunError.code })
         }

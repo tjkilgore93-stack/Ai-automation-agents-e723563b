@@ -80,6 +80,7 @@ jobs:
           docker cp supabase/migrations/20261207200000_hyperfya_message_approval.sql hyperfya-pgtap:/tmp/006-message-approval.sql
           docker cp supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql hyperfya-pgtap:/tmp/007-lead-intake.sql
           docker cp supabase/migrations/20261207260000_hyperfya_ai_qualification.sql hyperfya-pgtap:/tmp/008-ai-qualification.sql
+          docker cp supabase/migrations/20261208200000_ai_provider_dispatch_consent_lock.sql hyperfya-pgtap:/tmp/009-ai-dispatch-lock.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
@@ -89,6 +90,7 @@ jobs:
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/006-message-approval.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/007-lead-intake.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/008-ai-qualification.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/009-ai-dispatch-lock.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -176,7 +178,7 @@ jobs:
             echo "AI qualification pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Fxq '1..38' <<< "$ai_test_output"; then
+          if ! grep -Fxq '1..41' <<< "$ai_test_output"; then
             echo "AI qualification pgTAP did not report the expected 38-test plan."
             exit 1
           fi

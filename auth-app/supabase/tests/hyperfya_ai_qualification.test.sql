@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(41);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -50,6 +50,12 @@ select ok(
  (select prosecdef and proconfig @> array['search_path=""']
   from pg_proc where oid='public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text)'::regprocedure),
  'AI provider dispatch authorization is security-definer with pinned search path'
+);
+select ok(
+ not has_function_privilege('anon','public.begin_lead_ai_provider_dispatch(uuid,uuid,uuid,integer,uuid)','EXECUTE')
+ and not has_function_privilege('authenticated','public.begin_lead_ai_provider_dispatch(uuid,uuid,uuid,integer,uuid)','EXECUTE')
+ and has_function_privilege('service_role','public.begin_lead_ai_provider_dispatch(uuid,uuid,uuid,integer,uuid)','EXECUTE'),
+ 'only the server role can cross the final AI provider dispatch boundary'
 );
 select ok(
  (select relrowsecurity from pg_class where oid='public.lead_ai_usage_daily'::regclass),
@@ -177,6 +183,23 @@ select is(
  'AI dispatch authorization records the latest granted channel for a claimed job'
 );
 select is(
+ public.begin_lead_ai_provider_dispatch(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  '12121212-1212-4121-8121-121212121212',
+  (select id from public.automation_jobs
+    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and lead_id='12121212-1212-4121-8121-121212121212'
+      and job_type='qualification_summary' limit 1),
+  1,
+  (select id from public.lead_ai_processing_runs
+    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and lead_id='12121212-1212-4121-8121-121212121212'
+      and attempt_number=1)
+ ),
+ true,
+ 'final provider dispatch transition succeeds while the latest consent is granted'
+);
+select is(
  (select count(*)::integer from public.lead_events
   where lead_id='12121212-1212-4121-8121-121212121212'
     and event_type='lead.ai_processing_started'),
@@ -244,9 +267,55 @@ select is(
   where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     and lead_id='12121212-1212-4121-8121-121212121212'
     and attempt_number=1),
- 'revoked_during_processing',
- 'revocation during an authorized provider run is recorded'
+ 'dispatching',
+ 'revocation after the atomic dispatch boundary does not relabel an in-flight provider request'
 );
+
+-- A separate tenant exercises revocation before the final provider dispatch boundary.
+update public.automation_workflows
+   set enabled=true
+ where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+   and name='AI lead qualification';
+insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
+values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','34343434-3434-4343-8343-343434343434','email','ai_processing',true,'manual');
+update public.automation_jobs
+   set status='running', attempts=1, lease_expires_at=now() + interval '2 minutes'
+ where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+   and lead_id='34343434-3434-4343-8343-343434343434'
+   and job_type='qualification_summary';
+set local role service_role;
+select public.authorize_lead_ai_processing(
+ 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+ '34343434-3434-4343-8343-343434343434',
+ (select id from public.automation_jobs
+   where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+     and lead_id='34343434-3434-4343-8343-343434343434'
+     and job_type='qualification_summary' limit 1),
+ 1, 'gpt-6.2-sol'
+);
+reset role;
+insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
+values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','34343434-3434-4343-8343-343434343434','phone','ai_processing',false,'manual');
+set local role service_role;
+select throws_ok(
+ $select public.begin_lead_ai_provider_dispatch(
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  '34343434-3434-4343-8343-343434343434',
+  (select id from public.automation_jobs
+    where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+      and lead_id='34343434-3434-4343-8343-343434343434'
+      and job_type='qualification_summary' limit 1),
+  1,
+  (select id from public.lead_ai_processing_runs
+    where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+      and lead_id='34343434-3434-4343-8343-343434343434'
+      and attempt_number=1)
+ )$,
+ '42501',
+ 'AI_PROCESSING_CONSENT_REQUIRED',
+ 'a revocation committed before the final dispatch boundary blocks the provider request'
+);
+reset role;
 set local role service_role;
 select throws_ok(
  $$select public.save_lead_ai_assessment(
