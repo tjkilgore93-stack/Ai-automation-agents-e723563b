@@ -496,6 +496,17 @@ export async function POST(request: Request) {
       await complete(admin, job, { status: 'skipped', reason: 'UNSUPPORTED_JOB_TYPE' })
       result.skipped += 1
     } catch {
+      if (job.job_type === 'qualification_summary') {
+        const { error: processingRunError } = await admin.from('lead_ai_processing_runs')
+          .update({ status: 'failed', completed_at: new Date().toISOString() })
+          .eq('workspace_id', job.workspace_id)
+          .eq('job_id', job.id)
+          .eq('attempt_number', job.attempts)
+          .eq('status', 'started')
+        if (processingRunError) {
+          console.error('[automation] AI processing run failure state could not be persisted', { code: processingRunError.code })
+        }
+      }
       const retryDelay = Math.min(3600, 30 * (2 ** Math.max(0, Number(job.attempts || 1) - 1)))
       const { error: failError } = await admin.rpc('fail_automation_job', {
         p_workspace_id: job.workspace_id,
