@@ -764,8 +764,31 @@ async function handleUnsubscribe(request, response) {
   return withStoreWriteLock(async () => {
     const store = await loadStore()
     const lead = store.leads.find((item) => item.email === email)
-    if (lead) lead.unsubscribedAt = new Date().toISOString()
-    await saveStore(store)
+    if (lead) {
+      const revokedAt = new Date().toISOString()
+      lead.unsubscribedAt ||= revokedAt
+      if (lead.marketingConsent === true) {
+        lead.marketingConsent = false
+        lead.marketingConsentRevokedAt = revokedAt
+      }
+      await saveStore(store)
+
+      // Email unsubscribe is a marketing-purpose revocation. Propagate that
+      // change to the CRM consent ledger without revoking the separate AI
+      // processing purpose or creating a duplicate lead.
+      const crmSync = await syncLeadToCrm(lead, {})
+      if (crmSync) {
+        lead.crmSync = {
+          status: crmSync.synced ? 'synced' : 'pending',
+          attempts: Number(lead.crmSync?.attempts || 0) + 1,
+          lastAttemptAt: new Date().toISOString(),
+          ...(crmSync.synced
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
+            : { errorCode: crmSync.errorCode })
+        }
+        await saveStore(store)
+      }
+    }
     return json(response, 200, { ok: true, message: 'You have been unsubscribed.' })
   })
 }
