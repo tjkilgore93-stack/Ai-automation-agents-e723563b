@@ -91,6 +91,26 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     return 'skipped'
   }
 
+  // Re-read the purpose-wide consent immediately before disclosing lead text
+  // to the provider. A changed consent row invalidates this queued job; a new
+  // grant creates its own job through the consent trigger.
+  const { data: currentConsent, error: currentConsentError } = await admin.from('lead_consents')
+    .select('id,granted,channel')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', job.lead_id)
+    .eq('purpose', 'ai_processing')
+    .order('captured_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (currentConsentError) throw new Error('AI_CONSENT_RECHECK_FAILED')
+  if (!currentConsent?.granted
+    || currentConsent.id !== consent.id
+    || !['email', 'phone', 'sms'].includes(currentConsent.channel)) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_CHANGED_BEFORE_PROVIDER_REQUEST' })
+    return 'skipped'
+  }
+
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
