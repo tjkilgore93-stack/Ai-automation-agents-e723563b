@@ -702,15 +702,16 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests.length, 2);
     assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
 
+    const optedInEmail = `crm-marketing-opt-in-${Date.now()}@example.com`;
     const optedIn = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, consent: true, marketingConsent: true })
+      body: JSON.stringify({ email: optedInEmail, consent: true, marketingConsent: true })
     });
-    assert.equal(optedIn.response.status, 200);
+    assert.equal(optedIn.response.status, 201);
     assert.equal(crmRequests.length, 3);
     assert.equal(crmRequests[2].body.marketingConsent, true);
-    assert.equal(resendCalls, 1);
+    assert.equal(resendCalls, 2);
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of envNames) {
