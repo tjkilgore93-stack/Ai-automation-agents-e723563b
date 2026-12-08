@@ -726,3 +726,65 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     }
   }
 });
+
+
+test('returning lead opt-in is forwarded to CRM as a new consent revision', async () => {
+  const envNames = [
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN',
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'BASE_URL',
+    'NODE_ENV'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  const crmRequests = [];
+  const email = `returning-opt-in-${Date.now()}@example.com`;
+
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfya.example/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 's'.repeat(43);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 'test-ingest-secret-with-at-least-32-bytes';
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.example';
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  process.env.BASE_URL = 'https://hyperfya.example';
+  process.env.NODE_ENV = 'test';
+
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ body: JSON.parse(options.body), idempotencyKey: options.headers['Idempotency-Key'] });
+      return new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const first = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, consent: true, aiProcessingConsent: false, marketingConsent: false })
+    });
+    assert.equal(first.response.status, 201);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(crmRequests[0].body.aiProcessingConsent, false);
+
+    const laterOptIn = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, consent: true, aiProcessingConsent: true, marketingConsent: false })
+    });
+    assert.equal(laterOptIn.response.status, 201);
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].body.aiProcessingConsent, true);
+    assert.notEqual(crmRequests[1].idempotencyKey, crmRequests[0].idempotencyKey);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
+});
