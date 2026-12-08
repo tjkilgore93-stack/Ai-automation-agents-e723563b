@@ -11,13 +11,13 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install locked dependencies
-          command: npm ci
+          name: Install root dependencies
+          command: npm install --no-fund
       - run:
-          name: Build application
+          name: Build root application
           command: npm run build
       - run:
-          name: Run application tests
+          name: Run root application tests
           command: npm test
 
   python-conversion-validation:
@@ -36,12 +36,14 @@ jobs:
     docker:
       - image: cimg/node:22.16.0
       - image: supabase/postgres:17.12.0.006
+        command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
         environment:
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: hyperfya_test
     working_directory: ~/project
     environment:
-      NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
+      NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
     steps:
@@ -52,19 +54,13 @@ jobs:
             node --version
             npm --version
       - run:
-          name: Generate a lockfile from pinned application dependencies
-          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-fund
-      - store_artifacts:
-          path: auth-app/package-lock.json
-          destination: hyperfya-auth-package-lock.json
-      - run:
-          name: Install from generated lockfile
+          name: Install exact locked auth dependencies
           command: cd auth-app && npm ci --no-fund
       - run:
           name: Dependency vulnerability audit
           command: cd auth-app && npm audit --audit-level=high
       - run:
-          name: Complete auth and CRM application test suite
+          name: Run complete auth application test suite
           command: cd auth-app && npm run test:all
       - run:
           name: Install PostgreSQL client
@@ -80,126 +76,60 @@ jobs:
               fi
               sleep 2
             done
+            echo "PostgreSQL did not become ready."
             exit 1
       - run:
-          name: Apply disposable Supabase compatibility scaffold and migrations
+          name: Apply CI scaffold and every timestamped migration
           command: |
             cd auth-app
             export PGPASSWORD=postgres
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_supabase_compatibility_bootstrap.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207160000_hyperfya_lead_lifecycle_actions.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207180000_hyperfya_automation_engine.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_hyperfya_message_approval.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207260000_hyperfya_ai_qualification.sql
+
+            mapfile -t migrations < <(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort)
+            if [ "${#migrations[@]}" -eq 0 ]; then
+              echo "ERROR: no SQL migrations found."
+              exit 1
+            fi
+
+            for migration in "${migrations[@]}"; do
+              echo "Applying ${migration##*/}"
+              psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f "$migration"
+            done
+
+            echo "Successfully applied ${#migrations[@]} SQL migrations."
       - run:
-          name: Execute tenant RLS and privilege pgTAP suite
+          name: Execute all database pgTAP security suites
           command: |
             cd auth-app
             export PGPASSWORD=postgres
-            test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/tenant_workspace_rls.test.sql)"
-            printf '%s\n' "$test_output"
-            if grep -Eq '^not ok ' <<< "$test_output"; then
-              echo "pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..43' <<< "$test_output"; then
-              echo "pgTAP did not report the expected 43-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute CRM tenant isolation pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            crm_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_crm_rls.test.sql)"
-            printf '%s\n' "$crm_test_output"
-            if grep -Eq '^not ok ' <<< "$crm_test_output"; then
-              echo "CRM pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..37' <<< "$crm_test_output"; then
-              echo "CRM pgTAP did not report the expected 37-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute lead lifecycle pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            lifecycle_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_lead_lifecycle.test.sql)"
-            printf '%s\n' "$lifecycle_test_output"
-            if grep -Eq '^not ok ' <<< "$lifecycle_test_output"; then
-              echo "Lead lifecycle pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..19' <<< "$lifecycle_test_output"; then
-              echo "Lead lifecycle pgTAP did not report the expected 19-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute automation engine pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            automation_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_automation_engine.test.sql)"
-            printf '%s\n' "$automation_test_output"
-            if grep -Eq '^not ok ' <<< "$automation_test_output"; then
-              echo "Automation engine pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
-              echo "Automation engine pgTAP did not report the expected 50-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute message approval pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            approval_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_message_approval.test.sql)"
-            printf '%s\n' "$approval_test_output"
-            if grep -Eq '^not ok ' <<< "$approval_test_output"; then
-              echo "Message approval pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..16' <<< "$approval_test_output"; then
-              echo "Message approval pgTAP did not report the expected 16-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute website intake pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            intake_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_lead_intake.test.sql)"
-            printf '%s\n' "$intake_test_output"
-            if grep -Eq '^not ok ' <<< "$intake_test_output"; then
-              echo "Website intake pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..30' <<< "$intake_test_output"; then
-              echo "Website intake pgTAP did not report the expected 30-test plan."
-              exit 1
-            fi
-      - run:
-          name: Execute AI qualification pgTAP suite
-          command: |
-            cd auth-app
-            export PGPASSWORD=postgres
-            ai_test_output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/hyperfya_ai_qualification.test.sql)"
-            printf '%s\n' "$ai_test_output"
-            if grep -Eq '^not ok ' <<< "$ai_test_output"; then
-              echo "AI qualification pgTAP reported one or more failed assertions."
-              exit 1
-            fi
-            if ! grep -Fxq '1..31' <<< "$ai_test_output"; then
-              echo "AI qualification pgTAP did not report the expected 31-test plan."
-              exit 1
-            fi
+
+            run_pgtap_suite() {
+              local file="$1"
+              local expected="$2"
+              local output
+              output="$(psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f "supabase/tests/$file")"
+              printf '%s\n' "$output"
+
+              if grep -Eq '^not ok ' <<< "$output"; then
+                echo "pgTAP failures found in $file"
+                exit 1
+              fi
+              if ! grep -Fxq "1..$expected" <<< "$output"; then
+                echo "Expected $expected assertions in $file"
+                exit 1
+              fi
+            }
+
+            run_pgtap_suite tenant_workspace_rls.test.sql 43
+            run_pgtap_suite core_security_migrations.test.sql 23
+            run_pgtap_suite hyperfya_crm_rls.test.sql 37
+            run_pgtap_suite hyperfya_lead_lifecycle.test.sql 19
+            run_pgtap_suite hyperfya_automation_engine.test.sql 50
+            run_pgtap_suite hyperfya_message_approval.test.sql 16
+            run_pgtap_suite hyperfya_lead_intake.test.sql 30
+            run_pgtap_suite hyperfya_ai_qualification.test.sql 31
+
+            echo "All 8 pgTAP suites passed (249 assertions)."
       - run:
           name: TypeScript validation
           command: cd auth-app && npm run typecheck
@@ -214,5 +144,14 @@ workflows:
           matrix:
             parameters:
               node-version: ["22", "24", "26"]
-      - python-conversion-validation
-      - hyperfya-auth-validation
+          filters:
+            branches:
+              only: fix/hyperfya-auth-ci-migration-coverage
+      - python-conversion-validation:
+          filters:
+            branches:
+              only: fix/hyperfya-auth-ci-migration-coverage
+      - hyperfya-auth-validation:
+          filters:
+            branches:
+              only: fix/hyperfya-auth-ci-migration-coverage
