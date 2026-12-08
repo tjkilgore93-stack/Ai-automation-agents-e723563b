@@ -29,8 +29,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install --no-fund
+      - name: Generate dependency lockfile from pinned direct dependencies
+        run: npm install --package-lock-only --ignore-scripts --no-fund
+      - name: Install dependencies from lockfile
+        run: npm ci --no-fund
       - name: Dependency vulnerability audit
         run: npm audit --audit-level=high
       - name: Runtime contract tests
@@ -78,6 +80,7 @@ jobs:
           docker cp supabase/migrations/20261207200000_hyperfya_message_approval.sql hyperfya-pgtap:/tmp/006-message-approval.sql
           docker cp supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql hyperfya-pgtap:/tmp/007-lead-intake.sql
           docker cp supabase/migrations/20261207260000_hyperfya_ai_qualification.sql hyperfya-pgtap:/tmp/008-ai-qualification.sql
+          docker cp supabase/migrations/20261208020000_hyperfya_integrated_intake_consent_refresh.sql hyperfya-pgtap:/tmp/009-intake-consent-refresh.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
@@ -87,6 +90,7 @@ jobs:
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/006-message-approval.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/007-lead-intake.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/008-ai-qualification.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/009-intake-consent-refresh.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -161,8 +165,8 @@ jobs:
             echo "Website intake pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Fxq '1..30' <<< "$intake_test_output"; then
-            echo "Website intake pgTAP did not report the expected 30-test plan."
+          if ! grep -Fxq '1..36' <<< "$intake_test_output"; then
+            echo "Website intake pgTAP did not report the expected 36-test plan."
             exit 1
           fi
       - name: Execute AI qualification pgTAP suite
