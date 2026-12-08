@@ -28,8 +28,10 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.match(handler, /stripe-signature/);
   assert.match(handler, /5 \* 60 \* 1000/, "stale lead claims must be recoverable");
   assert.match(handler, /delivery\.sent/, "failed course email delivery must remain retryable");
-  assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events .*'processing'/,
+  assert.match(handler, /INSERT INTO processed_webhook_events .*ON CONFLICT\(event_id\) DO UPDATE/,
     "webhook IDs must be claimed atomically before applying effects");
+  assert.match(handler, /status = 'processing' AND processed_webhook_events\.processed_at <= \?/,
+    "abandoned processing claims must become retryable after their lease expires");
   assert.match(handler, /status = 'processed'/,
     "webhook claims must be marked complete after successful handling");
   assert.match(handler, /DELETE FROM processed_webhook_events WHERE event_id = \? AND status = 'processing'/,
