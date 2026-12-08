@@ -445,7 +445,7 @@ async function syncLeadToCrm(lead, input) {
       headers: {
         Authorization: `Bearer ${config.ingestSecret}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': lead.id,
+        'Idempotency-Key': lead.id + ':consent:' + createHash('sha256').update(JSON.stringify(consentSnapshot)).digest('hex'),
         Origin: config.origin
       },
       body: JSON.stringify(payload)
