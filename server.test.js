@@ -46,7 +46,13 @@ test('access tokens fail closed when the configured secret is missing or too sho
 
 
 test('subscription snapshots are inserted and updated without duplicating subscription IDs', () => {
-  const store = { subscriptions: [] };
+  const store = {
+    subscriptions: [{
+      subscriptionId: 'sub_test_123',
+      lastSubscriptionEventCreated: 1_800_000_001,
+      lastInvoiceEventCreated: 1_800_000_001,
+    }],
+  };
   upsertSubscription(store, {
     id: 'sub_test_123',
     customer: 'cus_test_123',
@@ -67,6 +73,8 @@ test('subscription snapshots are inserted and updated without duplicating subscr
   assert.equal(store.subscriptions[0].status, 'canceled');
   assert.equal(store.subscriptions[0].priceId, 'price_monthly_test');
   assert.equal(store.subscriptions[0].cancelAtPeriodEnd, true);
+  assert.equal('lastSubscriptionEventCreated' in store.subscriptions[0], false);
+  assert.equal('lastInvoiceEventCreated' in store.subscriptions[0], false);
 });
 
 test('Stripe reconciliation reads canonical subscription state from the API', async () => {
