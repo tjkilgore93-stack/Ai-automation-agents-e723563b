@@ -223,9 +223,11 @@ async function handleWebhook(request, env) {
     throw httpError(400, "Invalid Stripe event payload.");
   }
 
+  const claimTime = new Date().toISOString();
+  const staleClaimCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   const claim = await env.HYPERFYA_DB.prepare(
-    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at, status, event_created) VALUES (?, ?, ?, 'processing', ?)"
-  ).bind(event.id, event.type, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0).run();
+    "INSERT INTO processed_webhook_events (event_id, event_type, processed_at, status, event_created) VALUES (?, ?, ?, 'processing', ?) ON CONFLICT(event_id) DO UPDATE SET processed_at = excluded.processed_at, status = 'processing', event_created = excluded.event_created WHERE processed_webhook_events.status = 'processing' AND processed_webhook_events.processed_at <= ?"
+  ).bind(event.id, event.type, claimTime, Number.isInteger(event.created) ? event.created : 0, staleClaimCutoff).run();
   if (!claim.meta?.changes) return json({ received: true, duplicate: true });
 
   try {
