@@ -439,8 +439,8 @@ async function syncLeadToCrm(lead, input) {
     email: lead.email,
     phone: lead.phone || optionalLeadText(input.phone, 40),
     company: lead.company || optionalLeadText(input.company, 160),
-    serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160) || 'HVAC call-handling scorecard',
-    message: lead.message || optionalLeadText(input.message, 5000) || 'Requested the Hyperfya HVAC call-handling scorecard.',
+    serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160),
+    message: lead.message || optionalLeadText(input.message, 5000),
     consent: true,
     marketingConsent: lead.marketingConsent === true,
     aiProcessingConsent: lead.aiProcessingConsent === true
