@@ -262,6 +262,9 @@ function upsertSubscription(store, subscription, extras = {}) {
     priceId: typeof firstPrice === 'string' ? firstPrice : existing.priceId || null,
     updatedAt: new Date().toISOString(),
   }
+  // Remove fields from the superseded event.created ordering strategy.
+  delete record.lastSubscriptionEventCreated
+  delete record.lastInvoiceEventCreated
   if (index >= 0) store.subscriptions[index] = record
   else store.subscriptions.push(record)
   return record
@@ -709,7 +712,11 @@ async function handleWebhook(request, response) {
       const currentSubscription = await fetchCurrentStripeSubscription(object.subscription)
       // A 404 means the resource was deleted or expired from Stripe's retained
       // test data. Never resurrect it from an old checkout snapshot.
-      const subscriptionSnapshot = currentSubscription || { ...object, status: 'canceled' }
+      const subscriptionSnapshot = currentSubscription || {
+        id: object.subscription,
+        customer: typeof object.customer === 'string' ? object.customer : null,
+        status: 'canceled',
+      }
       const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
       upsertSubscription(store, subscriptionSnapshot, {
         email: isEmail(email) ? email : existing.email || null,
