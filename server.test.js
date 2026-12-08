@@ -705,3 +705,61 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     }
   }
 });
+
+test('unsubscribe GET is read-only and explicit POST confirmation performs the unsubscribe', async () => {
+  const envNames = [
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  for (const name of envNames) delete process.env[name];
+
+  const email = `unsubscribe-confirm-${Date.now()}@example.com`;
+  const token = accessToken(email);
+  const leadPayload = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, consent: true })
+  };
+
+  try {
+    const initial = await request('/api/leads', leadPayload);
+    assert.equal(initial.response.status, 201);
+
+    const confirmation = await fetch(new URL(
+      '/api/unsubscribe?email=' + encodeURIComponent(email) + '&token=' + encodeURIComponent(token),
+      origin
+    ));
+    const confirmationHtml = await confirmation.text();
+    assert.equal(confirmation.status, 200);
+    assert.match(confirmation.headers.get('content-type') || '', /^text\/html/);
+    assert.equal(confirmation.headers.get('cache-control'), 'no-store');
+    assert.equal(confirmation.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(confirmationHtml, /Confirm unsubscribe/);
+    assert.doesNotMatch(confirmationHtml, /You have been unsubscribed/);
+
+    const stillSubscribed = await request('/api/leads', leadPayload);
+    assert.equal(stillSubscribed.response.status, 201);
+
+    const confirmed = await request('/api/unsubscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ email, token }).toString()
+    });
+    assert.equal(confirmed.response.status, 200);
+    assert.deepEqual(confirmed.data, { ok: true, message: 'You have been unsubscribed.' });
+
+    const afterUnsubscribe = await request('/api/leads', leadPayload);
+    assert.equal(afterUnsubscribe.response.status, 409);
+    assert.match(afterUnsubscribe.data.error, /unsubscribed/i);
+  } finally {
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
+});
