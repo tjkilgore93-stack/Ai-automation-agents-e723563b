@@ -713,6 +713,8 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests[0].body.consent, true);
     assert.equal(crmRequests[0].body.marketingConsent, false);
     assert.equal(crmRequests[0].body.aiProcessingConsent, false);
+    assert.equal(crmRequests[0].body.serviceRequested, null);
+    assert.equal(crmRequests[0].body.message, null);
     assert.equal(crmRequests[0].body.workspaceId, undefined);
 
     const retry = await request('/api/leads', {
