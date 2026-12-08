@@ -714,10 +714,53 @@ async function handleCourseAccess(url, response) {
   return json(response, 200, { ok: true, product: order.product, email })
 }
 
-async function handleUnsubscribe(url, response) {
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character])
+}
+
+function handleUnsubscribeConfirmation(url, response) {
   const email = normalizeEmail(url.searchParams.get('email') || '')
   const token = String(url.searchParams.get('token') || '')
+  if (!isValidAccessToken(email, token)) {
+    return json(response, 401, { error: 'Invalid unsubscribe link.' })
+  }
+
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>Confirm unsubscribe | Hyperfya</title></head><body>'
+    + '<main><h1>Unsubscribe from Hyperfya emails?</h1>'
+    + '<p>Confirm below if you no longer want to receive these emails.</p>'
+    + '<form method="post" action="/api/unsubscribe">'
+    + '<input type="hidden" name="email" value="' + escapeHtml(email) + '">'
+    + '<input type="hidden" name="token" value="' + escapeHtml(token) + '">'
+    + '<button type="submit">Confirm unsubscribe</button></form></main></body></html>'
+
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  })
+  response.end(html)
+}
+
+async function handleUnsubscribe(request, response) {
+  const contentType = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+  if (contentType !== 'application/x-www-form-urlencoded') {
+    throw new HttpError(415, 'Unsubscribe confirmation must use a form submission.')
+  }
+  const form = new URLSearchParams(await readRawBody(request))
+  const email = normalizeEmail(form.get('email') || '')
+  const token = String(form.get('token') || '')
   if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' })
+
   return withStoreWriteLock(async () => {
     const store = await loadStore()
     const lead = store.leads.find((item) => item.email === email)
@@ -794,8 +837,9 @@ async function handleRequest(request, response) {
     return handleCourseAccess(url, response)
   }
   if (url.pathname === '/api/unsubscribe') {
-    if (method !== 'GET') return json(response, 405, { error: 'Method not allowed.' })
-    return handleUnsubscribe(url, response)
+    if (method === 'GET') return handleUnsubscribeConfirmation(url, response)
+    if (method === 'POST') return handleUnsubscribe(request, response)
+    return json(response, 405, { error: 'Method not allowed.' })
   }
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
     return json(response, 404, { error: 'Not found.', code: 'NOT_FOUND' })
