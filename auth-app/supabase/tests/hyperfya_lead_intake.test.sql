@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(36);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select ok(
@@ -159,6 +159,51 @@ select is(
     and intake_idempotency_key='intake-key-a-0001'),
  1,
  'idempotent replay does not create a duplicate lead'
+);
+
+select public.create_integrated_workspace_lead(
+ repeat('a',64),'intake-key-a-refresh-0001','https://example.com',
+ 'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+ true,true,true
+) as refreshed_lead_id
+\gset
+select is(
+ :'refreshed_lead_id'::uuid,
+ :'intake_lead_id'::uuid,
+ 'changed consent from the same website source reuses the existing CRM lead'
+);
+select is(
+ (select count(*)::integer from public.leads
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and source_id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    and email='jamie@example.com'),
+ 1,
+ 'consent refresh does not create a duplicate source/contact lead'
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing'
+  order by captured_at desc, id desc limit 1),
+ true,
+ 'marketing opt-in is appended to the existing lead consent history'
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing'
+  order by captured_at desc, id desc limit 1),
+ true,
+ 'AI-processing opt-in is appended to the existing lead consent history'
+);
+select is(
+ (select count(*)::integer from public.lead_consents where lead_id=:'intake_lead_id'::uuid),
+ 5,
+ 'consent refresh appends only the two changed purpose records'
+);
+select is(
+ (select count(*)::integer from public.lead_events
+  where lead_id=:'intake_lead_id'::uuid and event_type='lead.consent_updated'),
+ 1,
+ 'consent refresh writes one immutable timeline event'
 );
 select throws_ok(
  $$select public.create_integrated_workspace_lead(

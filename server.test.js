@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { accessToken, server, upsertSubscription } from './server.js';
+import { accessToken, fetchCurrentStripeInvoice, fetchCurrentStripeSubscription, retainProcessedWebhookEvents, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
 
@@ -46,7 +46,13 @@ test('access tokens fail closed when the configured secret is missing or too sho
 
 
 test('subscription snapshots are inserted and updated without duplicating subscription IDs', () => {
-  const store = { subscriptions: [] };
+  const store = {
+    subscriptions: [{
+      subscriptionId: 'sub_test_123',
+      lastSubscriptionEventCreated: 1_800_000_001,
+      lastInvoiceEventCreated: 1_800_000_001,
+    }],
+  };
   upsertSubscription(store, {
     id: 'sub_test_123',
     customer: 'cus_test_123',
@@ -67,6 +73,100 @@ test('subscription snapshots are inserted and updated without duplicating subscr
   assert.equal(store.subscriptions[0].status, 'canceled');
   assert.equal(store.subscriptions[0].priceId, 'price_monthly_test');
   assert.equal(store.subscriptions[0].cancelAtPeriodEnd, true);
+  assert.equal('lastSubscriptionEventCreated' in store.subscriptions[0], false);
+  assert.equal('lastInvoiceEventCreated' in store.subscriptions[0], false);
+});
+
+test('Stripe reconciliation reads canonical subscription state from the API', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+  let captured;
+  globalThis.fetch = async (url, options = {}) => {
+    captured = { url: String(url), options };
+    return new Response(JSON.stringify({
+      id: 'sub_reconcile_123',
+      status: 'active',
+      cancel_at_period_end: false,
+      current_period_end: 1_900_000_000,
+      items: { data: [{ price: { id: 'price_current' } }] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const current = await fetchCurrentStripeSubscription('sub_reconcile_123');
+    assert.equal(current.status, 'active');
+    assert.equal(captured.url, 'https://api.stripe.com/v1/subscriptions/sub_reconcile_123');
+    assert.equal(captured.options.method, 'GET');
+    assert.equal(captured.options.headers.Authorization, 'Bearer sk_test_reconciliation');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Stripe invoice reconciliation retrieves the latest invoice by ID', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+  let capturedUrl;
+  globalThis.fetch = async (url) => {
+    capturedUrl = String(url);
+    return new Response(JSON.stringify({ id: 'in_reconcile_123', status: 'paid' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  try {
+    const current = await fetchCurrentStripeInvoice('in_reconcile_123');
+    assert.equal(current.status, 'paid');
+    assert.equal(capturedUrl, 'https://api.stripe.com/v1/invoices/in_reconcile_123');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Stripe reconciliation treats deleted resources as absent and transient provider errors as retryable', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_reconciliation';
+
+  try {
+    globalThis.fetch = async () => new Response('{"error":"not found"}', { status: 404 });
+    assert.equal(await fetchCurrentStripeSubscription('sub_missing_123'), null);
+
+    globalThis.fetch = async () => new Response('{"error":"temporary"}', { status: 503 });
+    await assert.rejects(
+      fetchCurrentStripeInvoice('in_temporary_123'),
+      (error) => error.status === 503,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Stripe webhook event ledger migrates legacy IDs and expires records only after 45 days', () => {
+  const now = Date.parse('2026-12-08T00:00:00.000Z');
+  const retained = retainProcessedWebhookEvents([
+    'legacy-event-id',
+    { id: 'recent-event-id', processedAt: new Date(now - 20 * 24 * 60 * 60 * 1000).toISOString() },
+    { id: 'expired-event-id', processedAt: new Date(now - 46 * 24 * 60 * 60 * 1000).toISOString() },
+    { id: 'invalid-timestamp-event-id', processedAt: 'not-a-date' },
+  ], now);
+
+  assert.deepEqual(retained.map((entry) => entry.id), [
+    'legacy-event-id',
+    'recent-event-id',
+    'invalid-timestamp-event-id',
+  ]);
+  assert.equal(retained[0].processedAt, new Date(now).toISOString());
+  assert.equal(retained[2].processedAt, new Date(now).toISOString());
 });
 
 test('malformed JSON returns a controlled 400 response', async () => {
@@ -141,6 +241,52 @@ test('Stripe webhook rejects payloads without an event ID after signature verifi
   } finally {
     if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
     else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
+test('Stripe webhook rejects live events when the configured API key is test mode', async () => {
+  const originals = {
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    apiKey: process.env.STRIPE_SECRET_KEY,
+  };
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  process.env.STRIPE_SECRET_KEY = 'sk_test_mode_guard';
+  const event = {
+    id: 'evt_live_mode_mismatch',
+    type: 'customer.subscription.updated',
+    livemode: true,
+    data: { object: { id: 'sub_mode_guard', status: 'active' } },
+  };
+  const raw = JSON.stringify(event);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+  let stripeApiCalls = 0;
+  globalThis.fetch = async () => {
+    stripeApiCalls += 1;
+    return new Response('{}', { status: 200 });
+  };
+
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`,
+      },
+      body: raw,
+    });
+    assert.equal(response.status, 503);
+    assert.match(data.error, /mode does not match/i);
+    assert.equal(stripeApiCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originals.webhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originals.webhookSecret;
+    if (originals.apiKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originals.apiKey;
   }
 });
 
@@ -401,6 +547,9 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.match(html, /name="marketingConsent"/);
   assert.match(html, /product and service updates \(optional\)/);
   assert.doesNotMatch(html.match(/<input type="checkbox" name="marketingConsent"[^>]*>/)?.[0] || '', /required/);
+  assert.match(html, /name="aiProcessingConsent"/);
+  assert.match(html, /AI service \\(OpenAI\\)/);
+  assert.doesNotMatch(html.match(/<input type="checkbox" name="aiProcessingConsent"[^>]*>/)?.[0] || '', /required/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
@@ -408,6 +557,7 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
   assert.match(appScript, /marketingConsent: form\.get\('marketingConsent'\) === 'on'/);
+  assert.match(appScript, /aiProcessingConsent: form\.get\('aiProcessingConsent'\) === 'on'/);
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
   assert.ok(appScript.includes('/api/subscription/checkout'));
@@ -690,6 +840,9 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests[0].body.sourceToken, process.env.HYPERFYA_CRM_SOURCE_TOKEN);
     assert.equal(crmRequests[0].body.consent, true);
     assert.equal(crmRequests[0].body.marketingConsent, false);
+    assert.equal(crmRequests[0].body.aiProcessingConsent, false);
+    assert.equal(crmRequests[0].body.serviceRequested, null);
+    assert.equal(crmRequests[0].body.message, null);
     assert.equal(crmRequests[0].body.workspaceId, undefined);
 
     const retry = await request('/api/leads', {
@@ -702,16 +855,164 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests.length, 2);
     assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
 
-    const optedInEmail = `crm-marketing-opt-in-${Date.now()}@example.com`;
+    const optedInEmail = `crm-ai-opt-in-${Date.now()}@example.com`;
     const optedIn = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: optedInEmail, consent: true, marketingConsent: true })
+      body: JSON.stringify({ email: optedInEmail, consent: true, marketingConsent: true, aiProcessingConsent: true })
     });
     assert.equal(optedIn.response.status, 201);
     assert.equal(crmRequests.length, 3);
     assert.equal(crmRequests[2].body.marketingConsent, true);
+    assert.equal(crmRequests[2].body.aiProcessingConsent, true);
     assert.equal(resendCalls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
+});
+
+
+test('returning lead opt-in is forwarded to CRM as a new consent revision', async () => {
+  const envNames = [
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN',
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'BASE_URL',
+    'NODE_ENV'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  const crmRequests = [];
+  const email = `returning-opt-in-${Date.now()}@example.com`;
+
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfya.example/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 's'.repeat(43);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 'test-ingest-secret-with-at-least-32-bytes';
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.example';
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  process.env.BASE_URL = 'https://hyperfya.example';
+  process.env.NODE_ENV = 'test';
+
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ body: JSON.parse(options.body), idempotencyKey: options.headers['Idempotency-Key'] });
+      return new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const first = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, consent: true, aiProcessingConsent: false, marketingConsent: false })
+    });
+    assert.equal(first.response.status, 201);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(crmRequests[0].body.aiProcessingConsent, false);
+
+    const laterOptIn = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, consent: true, aiProcessingConsent: true, marketingConsent: false })
+    });
+    assert.equal(laterOptIn.response.status, 201);
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].body.aiProcessingConsent, true);
+    assert.notEqual(crmRequests[1].idempotencyKey, crmRequests[0].idempotencyKey);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
+});
+
+test('unsubscribe GET is read-only and explicit POST confirmation performs the unsubscribe', async () => {
+  const envNames = [
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  for (const name of envNames) delete process.env[name];
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfy.ai/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 'x'.repeat(40);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 's'.repeat(40);
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.com';
+  const crmRequests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ payload: JSON.parse(options.body), headers: options.headers });
+      return new Response(JSON.stringify({ leadId: '11111111-1111-4111-8111-111111111111' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  const email = `unsubscribe-confirm-${Date.now()}@example.com`;
+  const token = accessToken(email);
+  const leadPayload = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, consent: true, marketingConsent: true, aiProcessingConsent: true })
+  };
+
+  try {
+    const initial = await request('/api/leads', leadPayload);
+    assert.equal(initial.response.status, 201);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(crmRequests[0].payload.marketingConsent, true);
+    assert.equal(crmRequests[0].payload.aiProcessingConsent, true);
+
+    const confirmation = await fetch(new URL(
+      '/api/unsubscribe?email=' + encodeURIComponent(email) + '&token=' + encodeURIComponent(token),
+      origin
+    ));
+    const confirmationHtml = await confirmation.text();
+    assert.equal(confirmation.status, 200);
+    assert.match(confirmation.headers.get('content-type') || '', /^text\/html/);
+    assert.equal(confirmation.headers.get('cache-control'), 'no-store');
+    assert.equal(confirmation.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(confirmationHtml, /Confirm unsubscribe/);
+    assert.doesNotMatch(confirmationHtml, /You have been unsubscribed/);
+
+    const stillSubscribed = await request('/api/leads', leadPayload);
+    assert.equal(stillSubscribed.response.status, 201);
+
+    const confirmed = await request('/api/unsubscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ email, token }).toString()
+    });
+    assert.equal(confirmed.response.status, 200);
+    assert.deepEqual(confirmed.data, { ok: true, message: 'You have been unsubscribed.' });
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].payload.marketingConsent, false);
+    assert.equal(crmRequests[1].payload.aiProcessingConsent, true);
+    assert.notEqual(
+      crmRequests[0].headers['Idempotency-Key'],
+      crmRequests[1].headers['Idempotency-Key']
+    );
+
+    const afterUnsubscribe = await request('/api/leads', leadPayload);
+    assert.equal(afterUnsubscribe.response.status, 409);
+    assert.match(afterUnsubscribe.data.error, /unsubscribed/i);
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of envNames) {

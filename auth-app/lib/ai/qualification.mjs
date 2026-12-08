@@ -49,10 +49,23 @@ function redactContactIdentifiers(value, names = []) {
     .slice(0, 5000)
 }
 
+const scorecardOnlyPlaceholders = new Set([
+  'hvac call-handling scorecard',
+  'requested the hyperfya hvac call-handling scorecard',
+])
+
+function qualificationText(value, names, maxLength) {
+  const text = redactContactIdentifiers(value, names).trim().slice(0, maxLength)
+  const normalized = text.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+  return scorecardOnlyPlaceholders.has(normalized) ? '' : text
+}
+
 export function buildQualificationInput(lead) {
   const names = [lead?.first_name, lead?.last_name]
-  const serviceRequested = redactContactIdentifiers(lead?.service_requested, names).trim().slice(0, 160)
-  const message = redactContactIdentifiers(lead?.message, names).trim()
+  const serviceRequested = qualificationText(lead?.service_requested, names, 160)
+  const message = qualificationText(lead?.message, names, 5000)
+  // A generic scorecard request is not a service inquiry. Do not spend an AI
+  // usage slot or send placeholder-only text to the provider.
   if (!serviceRequested && !message) return null
   const input = { service_requested: serviceRequested, message }
   return {

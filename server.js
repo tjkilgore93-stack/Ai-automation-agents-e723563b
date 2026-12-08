@@ -174,6 +174,77 @@ function isValidAccessToken(email, token) {
   }
 }
 
+const STRIPE_WEBHOOK_IDEMPOTENCY_RETENTION_MS = 45 * 24 * 60 * 60 * 1000
+
+export function retainProcessedWebhookEvents(events, now = Date.now()) {
+  const cutoff = now - STRIPE_WEBHOOK_IDEMPOTENCY_RETENTION_MS
+  const processedAt = new Date(now).toISOString()
+  const retained = []
+
+  for (const entry of Array.isArray(events) ? events : []) {
+    if (typeof entry === 'string' && entry.length > 0) {
+      // Migrate the pre-timestamp string ledger conservatively. Retain old
+      // IDs for a fresh 45-day window instead of accidentally replaying them.
+      retained.push({ id: entry, processedAt })
+      continue
+    }
+    if (!entry || typeof entry.id !== 'string' || !entry.id) continue
+
+    const timestamp = Date.parse(entry.processedAt)
+    if (!Number.isFinite(timestamp)) {
+      retained.push({ id: entry.id, processedAt })
+    } else if (timestamp >= cutoff) {
+      retained.push({ id: entry.id, processedAt: new Date(timestamp).toISOString() })
+    }
+  }
+  return retained
+}
+
+async function fetchStripeResource(resourcePath) {
+  const secret = process.env.STRIPE_SECRET_KEY;
+  if (typeof secret !== 'string' || !/^sk_(test|live)_/.test(secret)) {
+    throw new HttpError(503, 'Stripe API is not configured for webhook reconciliation.');
+  }
+
+  let response;
+  try {
+    response = await fetch('https://api.stripe.com/v1/' + resourcePath, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+      headers: { Authorization: 'Bearer ' + secret },
+    });
+  } catch (error) {
+    console.error('Stripe state reconciliation failed.', { name: error?.name || 'Error' });
+    throw new HttpError(503, 'Stripe state could not be reconciled. Please retry the webhook.');
+  }
+
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    console.error('Stripe state reconciliation returned an error.', { status: response.status });
+    throw new HttpError(503, 'Stripe state could not be reconciled. Please retry the webhook.');
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!result || typeof result !== 'object' || Array.isArray(result) || typeof result.id !== 'string') {
+    throw new HttpError(503, 'Stripe returned an invalid canonical resource.');
+  }
+  return result;
+}
+
+async function fetchCurrentStripeSubscription(subscriptionId) {
+  if (typeof subscriptionId !== 'string' || !/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) {
+    throw new HttpError(400, 'Invalid Stripe subscription reference.');
+  }
+  return fetchStripeResource('subscriptions/' + encodeURIComponent(subscriptionId));
+}
+
+async function fetchCurrentStripeInvoice(invoiceId) {
+  if (typeof invoiceId !== 'string' || !/^in_[A-Za-z0-9]+$/.test(invoiceId)) {
+    throw new HttpError(400, 'Invalid Stripe invoice reference.');
+  }
+  return fetchStripeResource('invoices/' + encodeURIComponent(invoiceId));
+}
+
 function upsertSubscription(store, subscription, extras = {}) {
   if (!subscription || typeof subscription.id !== 'string' || !subscription.id) return null
   if (!Array.isArray(store.subscriptions)) store.subscriptions = []
@@ -191,6 +262,9 @@ function upsertSubscription(store, subscription, extras = {}) {
     priceId: typeof firstPrice === 'string' ? firstPrice : existing.priceId || null,
     updatedAt: new Date().toISOString(),
   }
+  // Remove fields from the superseded event.created ordering strategy.
+  delete record.lastSubscriptionEventCreated
+  delete record.lastInvoiceEventCreated
   if (index >= 0) store.subscriptions[index] = record
   else store.subscriptions.push(record)
   return record
@@ -407,8 +481,18 @@ function optionalLeadText(value, maxLength) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) || null : null;
 }
 
+function crmConsentSnapshot(lead) {
+  return {
+    marketingConsent: lead.marketingConsent === true,
+    aiProcessingConsent: lead.aiProcessingConsent === true,
+  };
+}
+
 async function syncLeadToCrm(lead, input) {
-  if (lead.crmSync?.status === 'synced') return null;
+  const consentSnapshot = crmConsentSnapshot(lead);
+  const previouslySynced = lead.crmSync?.status === 'synced'
+    && JSON.stringify(lead.crmSync.consentSnapshot) === JSON.stringify(consentSnapshot);
+  if (previouslySynced) return null;
   const config = crmIntakeConfiguration();
   if (!config) return null;
   if (config.invalid) return { synced: false, errorCode: 'CONFIGURATION_INVALID' };
@@ -420,10 +504,11 @@ async function syncLeadToCrm(lead, input) {
     email: lead.email,
     phone: lead.phone || optionalLeadText(input.phone, 40),
     company: lead.company || optionalLeadText(input.company, 160),
-    serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160) || 'HVAC call-handling scorecard',
-    message: lead.message || optionalLeadText(input.message, 5000) || 'Requested the Hyperfya HVAC call-handling scorecard.',
+    serviceRequested: lead.serviceRequested || optionalLeadText(input.serviceRequested, 160),
+    message: lead.message || optionalLeadText(input.message, 5000),
     consent: true,
-    marketingConsent: lead.marketingConsent === true
+    marketingConsent: lead.marketingConsent === true,
+    aiProcessingConsent: lead.aiProcessingConsent === true
   };
 
   let response;
@@ -434,7 +519,7 @@ async function syncLeadToCrm(lead, input) {
       headers: {
         Authorization: `Bearer ${config.ingestSecret}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': lead.id,
+        'Idempotency-Key': lead.id + ':consent:' + createHash('sha256').update(JSON.stringify(consentSnapshot)).digest('hex'),
         Origin: config.origin
       },
       body: JSON.stringify(payload)
@@ -448,7 +533,7 @@ async function syncLeadToCrm(lead, input) {
 
   const result = await response.json().catch(() => null);
   if (response.ok && typeof result?.leadId === 'string') {
-    return { synced: true, leadId: result.leadId };
+    return { synced: true, leadId: result.leadId, consentSnapshot };
   }
   return {
     synced: false,
@@ -484,7 +569,19 @@ async function handleLead(request, response) {
     lead.company ||= optionalLeadText(input.company, 160)
     lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
     lead.message ||= optionalLeadText(input.message, 5000)
-    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
+    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = false
+    if (typeof lead.aiProcessingConsent !== 'boolean') lead.aiProcessingConsent = false
+    // A checked box is a new explicit opt-in. An unchecked repeat submission
+    // never silently revokes an earlier grant; purpose-specific revocation must
+    // be recorded as a separate consent-ledger event.
+    if (input.marketingConsent === true && lead.marketingConsent !== true) {
+      lead.marketingConsent = true
+      lead.marketingConsentAt = new Date().toISOString()
+    }
+    if (input.aiProcessingConsent === true && lead.aiProcessingConsent !== true) {
+      lead.aiProcessingConsent = true
+      lead.aiProcessingConsentAt = new Date().toISOString()
+    }
 
     await saveStore(store)
     // Start CRM forwarding alongside the existing scorecard delivery to avoid
@@ -499,7 +596,7 @@ async function handleLead(request, response) {
           attempts,
           lastAttemptAt: new Date().toISOString(),
           ...(crmSync.synced
-            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null }
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
             : { errorCode: crmSync.errorCode })
         }
       }
@@ -595,6 +692,13 @@ async function handleWebhook(request, response) {
     throw new HttpError(400, 'Invalid Stripe event payload.')
   }
   const object = event.data.object
+  const stripeApiKey = process.env.STRIPE_SECRET_KEY
+  if (typeof event.livemode === 'boolean'
+    && typeof stripeApiKey === 'string'
+    && /^sk_(test|live)_/.test(stripeApiKey)
+    && event.livemode !== stripeApiKey.startsWith('sk_live_')) {
+    throw new HttpError(503, 'Stripe webhook mode does not match the configured API key.')
+  }
   if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded')
     && object.mode === 'payment' && !courseAccessSecretReady()) {
     throw new HttpError(503, 'Course access is not configured.')
@@ -602,27 +706,33 @@ async function handleWebhook(request, response) {
 
   return withStoreWriteLock(async () => {
   const store = await loadStore()
-  if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
+  store.processedWebhookEvents = retainProcessedWebhookEvents(store.processedWebhookEvents)
+  if (typeof event.id === 'string'
+    && store.processedWebhookEvents.some((entry) => entry.id === event.id)) {
+    await saveStore(store)
     return json(response, 200, { received: true, duplicate: true })
   }
 
   if (event.type === 'checkout.session.completed') {
     const email = normalizeEmail(object.customer_details?.email || object.customer_email || '')
     if (object.mode === 'subscription' && typeof object.subscription === 'string') {
-      const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
-      const record = {
-        ...existing,
-        subscriptionId: object.subscription,
-        customerId: typeof object.customer === 'string' ? object.customer : existing.customerId || null,
-        email: isEmail(email) ? email : existing.email || null,
-        checkoutSessionId: object.id,
-        checkoutCompletedAt: new Date().toISOString(),
-        status: existing.status && existing.status !== 'checkout_pending' ? existing.status : 'checkout_completed',
-        updatedAt: new Date().toISOString(),
+      const currentSubscription = await fetchCurrentStripeSubscription(object.subscription)
+      // A 404 means the resource was deleted or expired from Stripe's retained
+      // test data. Never resurrect it from an old checkout snapshot.
+      const subscriptionSnapshot = currentSubscription || {
+        id: object.subscription,
+        customer: typeof object.customer === 'string' ? object.customer : null,
+        status: 'canceled',
       }
-      const index = store.subscriptions.findIndex((item) => item.subscriptionId === object.subscription)
-      if (index >= 0) store.subscriptions[index] = record
-      else store.subscriptions.push(record)
+      const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
+      upsertSubscription(store, subscriptionSnapshot, {
+        email: isEmail(email) ? email : existing.email || null,
+      })
+      const record = store.subscriptions.find((item) => item.subscriptionId === object.subscription)
+      if (record) {
+        record.checkoutSessionId = object.id
+        record.checkoutCompletedAt ||= new Date().toISOString()
+      }
     } else if (object.mode === 'payment' && object.payment_status === 'paid' && isEmail(email)) {
       await deliverCourseAccessForSession(store, object)
     }
@@ -633,35 +743,68 @@ async function handleWebhook(request, response) {
     || event.type === 'customer.subscription.updated'
     || event.type === 'customer.subscription.deleted'
   ) {
-    upsertSubscription(store, object, {
-      email: store.subscriptions.find((item) => item.subscriptionId === object.id)?.email || null,
-    })
+    // Stripe does not guarantee event order, and event.created has only
+    // second-level precision. Reconcile against the current API resource rather
+    // than comparing event timestamps or trusting an older snapshot payload.
+    const currentSubscription = await fetchCurrentStripeSubscription(object.id)
+    // A missing resource is a tombstone, not permission to replay an older
+    // active/trialing snapshot from a delayed event.
+    const subscriptionSnapshot = currentSubscription || { ...object, status: 'canceled' }
+    const existing = store.subscriptions.find((item) => item.subscriptionId === object.id)
+    upsertSubscription(store, subscriptionSnapshot, { email: existing?.email || null })
   } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
-    const subscriptionId = typeof object.subscription === 'string'
-      ? object.subscription
-      : object.parent?.subscription_details?.subscription
-    if (typeof subscriptionId === 'string') {
-      const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
-      if (existing) {
-        existing.latestInvoiceStatus = event.type === 'invoice.paid' ? 'paid' : 'payment_failed'
-        existing.updatedAt = new Date().toISOString()
-      } else {
-        store.subscriptions.push({
-          subscriptionId,
-          customerId: typeof object.customer === 'string' ? object.customer : null,
-          status: 'pending_subscription_event',
-          latestInvoiceStatus: event.type === 'invoice.paid' ? 'paid' : 'payment_failed',
-          updatedAt: new Date().toISOString(),
-        })
+    const currentInvoice = await fetchCurrentStripeInvoice(object.id)
+    // Stripe can permanently remove old test-mode invoices after its retention
+    // period. A missing invoice has no current state to apply, so acknowledge
+    // the event without recreating deleted billing data.
+    if (currentInvoice) {
+      const subscriptionId = typeof currentInvoice.subscription === 'string'
+        ? currentInvoice.subscription
+        : currentInvoice.parent?.subscription_details?.subscription
+      if (typeof subscriptionId === 'string') {
+        const currentSubscription = await fetchCurrentStripeSubscription(subscriptionId)
+        const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
+        if (!currentSubscription) {
+          const record = upsertSubscription(store, {
+            id: subscriptionId,
+            customer: typeof currentInvoice.customer === 'string' ? currentInvoice.customer : null,
+            status: 'canceled',
+          }, { email: existing?.email || null })
+          if (record) record.status = 'canceled'
+        } else {
+          upsertSubscription(store, currentSubscription, { email: existing?.email || null })
+          const latestInvoiceId = typeof currentSubscription.latest_invoice === 'string'
+            ? currentSubscription.latest_invoice
+            : currentSubscription.latest_invoice?.id
+          const latestInvoiceObject = currentSubscription.latest_invoice
+            && typeof currentSubscription.latest_invoice === 'object'
+            ? currentSubscription.latest_invoice
+            : null
+          if (typeof latestInvoiceId === 'string') {
+            const latestInvoice = latestInvoiceId === currentInvoice.id
+              ? currentInvoice
+              : latestInvoiceObject?.id === latestInvoiceId
+                ? latestInvoiceObject
+                : await fetchCurrentStripeInvoice(latestInvoiceId)
+            if (latestInvoice) {
+              const record = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
+              if (record) {
+                record.latestInvoiceId = latestInvoice.id
+                record.latestInvoiceStatus = latestInvoice.status || 'unknown'
+                record.updatedAt = new Date().toISOString()
+              }
+            }
+          }
+        }
       }
     }
   }
 
   if (typeof event.id === 'string') {
-    store.processedWebhookEvents.push(event.id)
-    if (store.processedWebhookEvents.length > 1000) {
-      store.processedWebhookEvents.splice(0, store.processedWebhookEvents.length - 1000)
-    }
+    store.processedWebhookEvents.push({
+      id: event.id,
+      processedAt: new Date().toISOString(),
+    })
   }
   await saveStore(store)
   return json(response, 200, { received: true })
@@ -678,15 +821,81 @@ async function handleCourseAccess(url, response) {
   return json(response, 200, { ok: true, product: order.product, email })
 }
 
-async function handleUnsubscribe(url, response) {
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character])
+}
+
+function handleUnsubscribeConfirmation(url, response) {
   const email = normalizeEmail(url.searchParams.get('email') || '')
   const token = String(url.searchParams.get('token') || '')
+  if (!isValidAccessToken(email, token)) {
+    return json(response, 401, { error: 'Invalid unsubscribe link.' })
+  }
+
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>Confirm unsubscribe | Hyperfya</title></head><body>'
+    + '<main><h1>Unsubscribe from Hyperfya emails?</h1>'
+    + '<p>Confirm below if you no longer want to receive these emails.</p>'
+    + '<form method="post" action="/api/unsubscribe">'
+    + '<input type="hidden" name="email" value="' + escapeHtml(email) + '">'
+    + '<input type="hidden" name="token" value="' + escapeHtml(token) + '">'
+    + '<button type="submit">Confirm unsubscribe</button></form></main></body></html>'
+
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  })
+  response.end(html)
+}
+
+async function handleUnsubscribe(request, response) {
+  const contentType = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+  if (contentType !== 'application/x-www-form-urlencoded') {
+    throw new HttpError(415, 'Unsubscribe confirmation must use a form submission.')
+  }
+  const form = new URLSearchParams(await readRawBody(request))
+  const email = normalizeEmail(form.get('email') || '')
+  const token = String(form.get('token') || '')
   if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' })
+
   return withStoreWriteLock(async () => {
     const store = await loadStore()
     const lead = store.leads.find((item) => item.email === email)
-    if (lead) lead.unsubscribedAt = new Date().toISOString()
-    await saveStore(store)
+    if (lead) {
+      const revokedAt = new Date().toISOString()
+      lead.unsubscribedAt ||= revokedAt
+      if (lead.marketingConsent === true) {
+        lead.marketingConsent = false
+        lead.marketingConsentRevokedAt = revokedAt
+      }
+      await saveStore(store)
+
+      // Email unsubscribe is a marketing-purpose revocation. Propagate that
+      // change to the CRM consent ledger without revoking the separate AI
+      // processing purpose or creating a duplicate lead.
+      const crmSync = await syncLeadToCrm(lead, {})
+      if (crmSync) {
+        lead.crmSync = {
+          status: crmSync.synced ? 'synced' : 'pending',
+          attempts: Number(lead.crmSync?.attempts || 0) + 1,
+          lastAttemptAt: new Date().toISOString(),
+          ...(crmSync.synced
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
+            : { errorCode: crmSync.errorCode })
+        }
+        await saveStore(store)
+      }
+    }
     return json(response, 200, { ok: true, message: 'You have been unsubscribed.' })
   })
 }
@@ -758,8 +967,9 @@ async function handleRequest(request, response) {
     return handleCourseAccess(url, response)
   }
   if (url.pathname === '/api/unsubscribe') {
-    if (method !== 'GET') return json(response, 405, { error: 'Method not allowed.' })
-    return handleUnsubscribe(url, response)
+    if (method === 'GET') return handleUnsubscribeConfirmation(url, response)
+    if (method === 'POST') return handleUnsubscribe(request, response)
+    return json(response, 405, { error: 'Method not allowed.' })
   }
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
     return json(response, 404, { error: 'Not found.', code: 'NOT_FOUND' })
@@ -782,7 +992,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-export { server, accessToken, upsertSubscription }
+export { server, accessToken, fetchStripeResource, fetchCurrentStripeSubscription, fetchCurrentStripeInvoice, retainProcessedWebhookEvents, upsertSubscription }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000)

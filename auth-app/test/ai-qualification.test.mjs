@@ -36,12 +36,27 @@ test('qualification input hash is stable for the same sanitized lead text', () =
   assert.equal(buildQualificationInput({ service_requested: '', message: '' }), null)
 })
 
+test('scorecard-only placeholder text does not create a billable AI qualification input', () => {
+  assert.equal(buildQualificationInput({
+    service_requested: 'HVAC call-handling scorecard',
+    message: 'Requested the Hyperfya HVAC call-handling scorecard.',
+  }), null);
+
+  const realInquiry = buildQualificationInput({
+    service_requested: 'HVAC call-handling scorecard',
+    message: 'No heat from the upstairs system.',
+  });
+  assert.ok(realInquiry);
+  assert.equal(realInquiry.service_requested, '');
+  assert.equal(realInquiry.message, 'No heat from the upstairs system.');
+})
+
 test('Responses API request uses structured output and disables response storage', () => {
-  const request = buildQualificationRequest('gpt-6-luna', {
+  const request = buildQualificationRequest('gpt-6.2-sol', {
     service_requested: 'Heating repair',
     message: 'No heat',
   })
-  assert.equal(request.model, 'gpt-6-luna')
+  assert.equal(request.model, 'gpt-6.2-sol')
   assert.equal(request.store, false)
   assert.equal(request.text.format.type, 'json_schema')
   assert.equal(request.text.format.strict, true)
@@ -72,7 +87,7 @@ test('qualification parser rejects invalid schema and non-JSON output', () => {
 })
 
 test('qualification prompt treats lead text as untrusted and requires emergency escalation', () => {
-  const request = buildQualificationRequest('gpt-6-luna', { service_requested: '', message: 'Gas smell near furnace' })
+  const request = buildQualificationRequest('gpt-6.2-sol', { service_requested: '', message: 'Gas smell near furnace' })
   const system = request.input[0].content
   assert.match(system, /untrusted data/)
   assert.match(system, /gas odor/)

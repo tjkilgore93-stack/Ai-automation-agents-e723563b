@@ -95,6 +95,7 @@ jobs:
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_hyperfya_message_approval.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207260000_hyperfya_ai_qualification.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261208020000_hyperfya_integrated_intake_consent_refresh.sql
       - run:
           name: Execute tenant RLS and privilege pgTAP suite
           command: |
@@ -181,8 +182,8 @@ jobs:
               echo "Website intake pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..30' <<< "$intake_test_output"; then
-              echo "Website intake pgTAP did not report the expected 30-test plan."
+            if ! grep -Fxq '1..36' <<< "$intake_test_output"; then
+              echo "Website intake pgTAP did not report the expected 36-test plan."
               exit 1
             fi
       - run:
