@@ -692,6 +692,13 @@ async function handleWebhook(request, response) {
     throw new HttpError(400, 'Invalid Stripe event payload.')
   }
   const object = event.data.object
+  const stripeApiKey = process.env.STRIPE_SECRET_KEY
+  if (typeof event.livemode === 'boolean'
+    && typeof stripeApiKey === 'string'
+    && /^sk_(test|live)_/.test(stripeApiKey)
+    && event.livemode !== stripeApiKey.startsWith('sk_live_')) {
+    throw new HttpError(503, 'Stripe webhook mode does not match the configured API key.')
+  }
   if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded')
     && object.mode === 'payment' && !courseAccessSecretReady()) {
     throw new HttpError(503, 'Course access is not configured.')
