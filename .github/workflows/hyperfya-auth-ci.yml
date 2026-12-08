@@ -174,8 +174,8 @@ jobs:
             echo "AI qualification pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Fxq '1..31' <<< "$ai_test_output"; then
-            echo "AI qualification pgTAP did not report the expected 23-test plan."
+          if ! grep -Fxq '1..38' <<< "$ai_test_output"; then
+            echo "AI qualification pgTAP did not report the expected 38-test plan."
             exit 1
           fi
       - name: Type-check
