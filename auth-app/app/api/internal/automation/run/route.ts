@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { renderMessageTemplate } from '@/lib/automation/message-template.mjs'
 import { constantTimeSecretMatch } from '@/lib/intake/security.mjs'
+import { parseAutomationJobLimit } from '@/lib/automation/worker-limit.mjs'
 import { AI_QUALIFICATION_PROMPT_VERSION, buildQualificationInput, buildQualificationRequest, parseQualificationOutput } from '@/lib/ai/qualification.mjs'
 
 export const dynamic = 'force-dynamic'
@@ -407,10 +408,8 @@ export async function POST(request: Request) {
   } catch {
     return json(400, { error: 'invalid_json' })
   }
-  const limit = body && typeof body === 'object' && !Array.isArray(body) && 'limit' in body
-    ? Number((body as { limit: unknown }).limit)
-    : 10
-  if (!Number.isInteger(limit) || limit < 1 || limit > 2) return json(400, { error: 'invalid_limit' })
+  const limit = parseAutomationJobLimit(body)
+  if (limit === null) return json(400, { error: 'invalid_limit' })
 
   let admin: ReturnType<typeof createAdminClient>
   try {
