@@ -407,8 +407,18 @@ function optionalLeadText(value, maxLength) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) || null : null;
 }
 
+function crmConsentSnapshot(lead) {
+  return {
+    marketingConsent: lead.marketingConsent === true,
+    aiProcessingConsent: lead.aiProcessingConsent === true,
+  };
+}
+
 async function syncLeadToCrm(lead, input) {
-  if (lead.crmSync?.status === 'synced') return null;
+  const consentSnapshot = crmConsentSnapshot(lead);
+  const previouslySynced = lead.crmSync?.status === 'synced'
+    && JSON.stringify(lead.crmSync.consentSnapshot) === JSON.stringify(consentSnapshot);
+  if (previouslySynced) return null;
   const config = crmIntakeConfiguration();
   if (!config) return null;
   if (config.invalid) return { synced: false, errorCode: 'CONFIGURATION_INVALID' };
@@ -449,7 +459,7 @@ async function syncLeadToCrm(lead, input) {
 
   const result = await response.json().catch(() => null);
   if (response.ok && typeof result?.leadId === 'string') {
-    return { synced: true, leadId: result.leadId };
+    return { synced: true, leadId: result.leadId, consentSnapshot };
   }
   return {
     synced: false,
@@ -485,8 +495,18 @@ async function handleLead(request, response) {
     lead.company ||= optionalLeadText(input.company, 160)
     lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
     lead.message ||= optionalLeadText(input.message, 5000)
-    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
-    if (typeof lead.aiProcessingConsent !== 'boolean') lead.aiProcessingConsent = input.aiProcessingConsent === true
+    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = false
+    if (typeof lead.aiProcessingConsent !== 'boolean') lead.aiProcessingConsent = false
+    // A checked box is a new explicit opt-in. An unchecked repeat submission
+    // never silently revokes an earlier grant; revocation uses the unsubscribe flow.
+    if (input.marketingConsent === true && lead.marketingConsent !== true) {
+      lead.marketingConsent = true
+      lead.marketingConsentAt = new Date().toISOString()
+    }
+    if (input.aiProcessingConsent === true && lead.aiProcessingConsent !== true) {
+      lead.aiProcessingConsent = true
+      lead.aiProcessingConsentAt = new Date().toISOString()
+    }
 
     await saveStore(store)
     // Start CRM forwarding alongside the existing scorecard delivery to avoid
@@ -501,7 +521,7 @@ async function handleLead(request, response) {
           attempts,
           lastAttemptAt: new Date().toISOString(),
           ...(crmSync.synced
-            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null }
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
             : { errorCode: crmSync.errorCode })
         }
       }
