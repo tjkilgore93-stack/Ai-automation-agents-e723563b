@@ -8,3 +8,10 @@ ALTER TABLE processed_webhook_events
 
 CREATE INDEX IF NOT EXISTS idx_processed_webhook_events_status
   ON processed_webhook_events(status, processed_at);
+
+-- Ignore out-of-order Stripe snapshots so an older event cannot roll back state.
+ALTER TABLE subscriptions
+  ADD COLUMN last_event_created INTEGER;
+
+ALTER TABLE subscriptions
+  ADD COLUMN last_invoice_event_created INTEGER;
