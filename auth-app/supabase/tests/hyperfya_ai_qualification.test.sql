@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(38);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -31,6 +31,26 @@ select has_column('public','lead_ai_assessments','input_hash','AI assessment sto
 select has_column('public','lead_ai_assessments','response_draft','AI assessment stores a reviewable response suggestion');
 
 select has_table('public','lead_ai_usage_daily','AI usage counter table exists');
+select has_table('public','lead_ai_processing_runs','AI processing authorization audit table exists');
+select ok(
+ (select relrowsecurity from pg_class where oid='public.lead_ai_processing_runs'::regclass)
+ and not has_table_privilege('anon','public.lead_ai_processing_runs','SELECT')
+ and not has_table_privilege('authenticated','public.lead_ai_processing_runs','SELECT')
+ and has_table_privilege('service_role','public.lead_ai_processing_runs','SELECT')
+ and has_table_privilege('service_role','public.lead_ai_processing_runs','UPDATE'),
+ 'AI processing run records are private to the server role'
+);
+select ok(
+ not has_function_privilege('anon','public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text)','EXECUTE')
+ and not has_function_privilege('authenticated','public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text)','EXECUTE')
+ and has_function_privilege('service_role','public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text)','EXECUTE'),
+ 'only the server role can authorize an AI provider dispatch'
+);
+select ok(
+ (select prosecdef and proconfig @> array['search_path=""']
+  from pg_proc where oid='public.authorize_lead_ai_processing(uuid,uuid,uuid,integer,text)'::regprocedure),
+ 'AI provider dispatch authorization is security-definer with pinned search path'
+);
 select ok(
  (select relrowsecurity from pg_class where oid='public.lead_ai_usage_daily'::regclass),
  'AI usage counters have RLS enabled'
@@ -117,8 +137,18 @@ select is(
  'AI qualification workflow is disabled by default'
 );
 
+update public.automation_workflows
+   set enabled=true
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and name='AI lead qualification';
+
 insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','email','ai_processing',true,'manual');
+update public.automation_jobs
+   set status='running', attempts=1, lease_expires_at=now() + interval '2 minutes'
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and lead_id='12121212-1212-4121-8121-121212121212'
+   and job_type='qualification_summary';
 
 select ok(
  not has_function_privilege('anon','public.save_lead_ai_assessment(uuid,uuid,text,text,text,text,text,text,text,numeric,jsonb,text,text,boolean)','EXECUTE')
@@ -133,6 +163,26 @@ select ok(
 );
 
 set local role service_role;
+select is(
+ (select authorized_channel from public.authorize_lead_ai_processing(
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  '12121212-1212-4121-8121-121212121212',
+  (select id from public.automation_jobs
+    where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and lead_id='12121212-1212-4121-8121-121212121212'
+      and job_type='qualification_summary' limit 1),
+  1, 'gpt-6.2-sol'
+ )),
+ 'email',
+ 'AI dispatch authorization records the latest granted channel for a claimed job'
+);
+select is(
+ (select count(*)::integer from public.lead_events
+  where lead_id='12121212-1212-4121-8121-121212121212'
+    and event_type='lead.ai_processing_started'),
+ 1,
+ 'AI dispatch authorization writes a processing-start audit event'
+);
 select is(
  public.claim_lead_ai_usage_slot('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',1),
  true,
@@ -189,6 +239,14 @@ reset role;
 
 insert into public.lead_consents (workspace_id,lead_id,channel,purpose,granted,captured_from)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212','phone','ai_processing',false,'manual');
+select is(
+ (select status from public.lead_ai_processing_runs
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and lead_id='12121212-1212-4121-8121-121212121212'
+    and attempt_number=1),
+ 'revoked_during_processing',
+ 'revocation during an authorized provider run is recorded'
+);
 set local role service_role;
 select throws_ok(
  $$select public.save_lead_ai_assessment(
