@@ -111,6 +111,25 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     return 'skipped'
   }
 
+  const { data: authorizationRows, error: authorizationError } = await admin.rpc('authorize_lead_ai_processing', {
+    p_workspace_id: job.workspace_id,
+    p_lead_id: job.lead_id,
+    p_job_id: job.id,
+    p_attempt_number: job.attempts,
+    p_model: model,
+  })
+  if (authorizationError) {
+    if (authorizationError.code === '42501') {
+      await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
+      return 'skipped'
+    }
+    throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
+  }
+  const authorization = Array.isArray(authorizationRows) ? authorizationRows[0] : authorizationRows
+  if (!authorization || !['email', 'phone', 'sms'].includes(authorization.authorized_channel)) {
+    throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
+  }
+
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
@@ -128,7 +147,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   const { data: assessmentId, error: saveError } = await admin.rpc('save_lead_ai_assessment', {
     p_workspace_id: job.workspace_id,
     p_lead_id: job.lead_id,
-    p_channel: consent.channel,
+    p_channel: authorization.authorized_channel,
     p_model: model,
     p_prompt_version: AI_QUALIFICATION_PROMPT_VERSION,
     p_input_hash: qualificationInput.input_hash,
@@ -149,6 +168,14 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     throw new Error('AI_ASSESSMENT_SAVE_FAILED')
   }
   if (typeof assessmentId !== 'string') throw new Error('AI_ASSESSMENT_SAVE_FAILED')
+
+  const { error: processingRunError } = await admin.from('lead_ai_processing_runs')
+    .update({ status: 'completed', completed_at: new Date().toISOString() })
+    .eq('workspace_id', job.workspace_id)
+    .eq('job_id', job.id)
+    .eq('attempt_number', job.attempts)
+    .eq('status', 'started')
+  if (processingRunError) throw new Error('AI_PROCESSING_RUN_COMPLETION_FAILED')
 
   await complete(admin, job, {
     status: 'assessed',
