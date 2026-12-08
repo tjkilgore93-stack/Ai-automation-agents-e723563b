@@ -397,12 +397,17 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
+  assert.match(html, /name="consent" required/);
+  assert.match(html, /name="marketingConsent"/);
+  assert.match(html, /product and service updates \(optional\)/);
+  assert.doesNotMatch(html.match(/<input type="checkbox" name="marketingConsent"[^>]*>/)?.[0] || '', /required/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
   assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
+  assert.match(appScript, /marketingConsent: form\.get\('marketingConsent'\) === 'on'/);
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
   assert.ok(appScript.includes('/api/subscription/checkout'));
@@ -696,6 +701,15 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.match(retry.data.message, /already sent/i);
     assert.equal(crmRequests.length, 2);
     assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
+
+    const optedIn = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, consent: true, marketingConsent: true })
+    });
+    assert.equal(optedIn.response.status, 200);
+    assert.equal(crmRequests.length, 3);
+    assert.equal(crmRequests[2].body.marketingConsent, true);
     assert.equal(resendCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
