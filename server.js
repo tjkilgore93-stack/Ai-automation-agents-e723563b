@@ -200,10 +200,49 @@ export function retainProcessedWebhookEvents(events, now = Date.now()) {
   return retained
 }
 
-function isNewerStripeEvent(existing, eventCreated, timestampField) {
-  if (!Number.isInteger(eventCreated) || eventCreated < 0) return true;
-  const previous = existing?.[timestampField];
-  return !Number.isInteger(previous) || eventCreated >= previous;
+async function fetchStripeResource(resourcePath) {
+  const secret = process.env.STRIPE_SECRET_KEY;
+  if (typeof secret !== 'string' || !/^sk_(test|live)_/.test(secret)) {
+    throw new HttpError(503, 'Stripe API is not configured for webhook reconciliation.');
+  }
+
+  let response;
+  try {
+    response = await fetch('https://api.stripe.com/v1/' + resourcePath, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+      headers: { Authorization: 'Bearer ' + secret },
+    });
+  } catch (error) {
+    console.error('Stripe state reconciliation failed.', { name: error?.name || 'Error' });
+    throw new HttpError(503, 'Stripe state could not be reconciled. Please retry the webhook.');
+  }
+
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    console.error('Stripe state reconciliation returned an error.', { status: response.status });
+    throw new HttpError(503, 'Stripe state could not be reconciled. Please retry the webhook.');
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!result || typeof result !== 'object' || Array.isArray(result) || typeof result.id !== 'string') {
+    throw new HttpError(503, 'Stripe returned an invalid canonical resource.');
+  }
+  return result;
+}
+
+async function fetchCurrentStripeSubscription(subscriptionId) {
+  if (typeof subscriptionId !== 'string' || !/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) {
+    throw new HttpError(400, 'Invalid Stripe subscription reference.');
+  }
+  return fetchStripeResource('subscriptions/' + encodeURIComponent(subscriptionId));
+}
+
+async function fetchCurrentStripeInvoice(invoiceId) {
+  if (typeof invoiceId !== 'string' || !/^in_[A-Za-z0-9]+$/.test(invoiceId)) {
+    throw new HttpError(400, 'Invalid Stripe invoice reference.');
+  }
+  return fetchStripeResource('invoices/' + encodeURIComponent(invoiceId));
 }
 
 function upsertSubscription(store, subscription, extras = {}) {
@@ -221,9 +260,6 @@ function upsertSubscription(store, subscription, extras = {}) {
     currentPeriodEnd: subscription.current_period_end ?? existing.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
     priceId: typeof firstPrice === 'string' ? firstPrice : existing.priceId || null,
-    lastSubscriptionEventCreated: Number.isInteger(extras.eventCreated)
-      ? extras.eventCreated
-      : existing.lastSubscriptionEventCreated ?? null,
     updatedAt: new Date().toISOString(),
   }
   if (index >= 0) store.subscriptions[index] = record
@@ -670,20 +706,19 @@ async function handleWebhook(request, response) {
   if (event.type === 'checkout.session.completed') {
     const email = normalizeEmail(object.customer_details?.email || object.customer_email || '')
     if (object.mode === 'subscription' && typeof object.subscription === 'string') {
-      const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
-      const record = {
-        ...existing,
-        subscriptionId: object.subscription,
-        customerId: typeof object.customer === 'string' ? object.customer : existing.customerId || null,
-        email: isEmail(email) ? email : existing.email || null,
-        checkoutSessionId: object.id,
-        checkoutCompletedAt: new Date().toISOString(),
-        status: existing.status && existing.status !== 'checkout_pending' ? existing.status : 'checkout_completed',
-        updatedAt: new Date().toISOString(),
+      const currentSubscription = await fetchCurrentStripeSubscription(object.subscription)
+      if (!currentSubscription) {
+        throw new HttpError(503, 'The completed checkout subscription could not be retrieved from Stripe.')
       }
-      const index = store.subscriptions.findIndex((item) => item.subscriptionId === object.subscription)
-      if (index >= 0) store.subscriptions[index] = record
-      else store.subscriptions.push(record)
+      const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
+      upsertSubscription(store, currentSubscription, {
+        email: isEmail(email) ? email : existing.email || null,
+      })
+      const record = store.subscriptions.find((item) => item.subscriptionId === object.subscription)
+      if (record) {
+        record.checkoutSessionId = object.id
+        record.checkoutCompletedAt ||= new Date().toISOString()
+      }
     } else if (object.mode === 'payment' && object.payment_status === 'paid' && isEmail(email)) {
       await deliverCourseAccessForSession(store, object)
     }
@@ -694,32 +729,44 @@ async function handleWebhook(request, response) {
     || event.type === 'customer.subscription.updated'
     || event.type === 'customer.subscription.deleted'
   ) {
-    const existing = store.subscriptions.find((item) => item.subscriptionId === object.id);
-    if (isNewerStripeEvent(existing, event.created, 'lastSubscriptionEventCreated')) {
-      upsertSubscription(store, object, {
-        email: existing?.email || null,
-        eventCreated: event.created,
-      });
+    // Stripe does not guarantee event order, and event.created has only
+    // second-level precision. Reconcile against the current API resource rather
+    // than comparing event timestamps or trusting an older snapshot payload.
+    const currentSubscription = await fetchCurrentStripeSubscription(object.id)
+    if (!currentSubscription) {
+      throw new HttpError(503, 'The subscription no longer exists in Stripe; refusing to apply a stale event snapshot.')
     }
+    const existing = store.subscriptions.find((item) => item.subscriptionId === object.id)
+    upsertSubscription(store, currentSubscription, { email: existing?.email || null })
   } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
-    const subscriptionId = typeof object.subscription === 'string'
-      ? object.subscription
-      : object.parent?.subscription_details?.subscription
+    const currentInvoice = await fetchCurrentStripeInvoice(object.id)
+    if (!currentInvoice) throw new HttpError(503, 'The invoice could not be retrieved from Stripe.')
+
+    const subscriptionId = typeof currentInvoice.subscription === 'string'
+      ? currentInvoice.subscription
+      : currentInvoice.parent?.subscription_details?.subscription
     if (typeof subscriptionId === 'string') {
+      const currentSubscription = await fetchCurrentStripeSubscription(subscriptionId)
       const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
-      if (!existing) {
-        store.subscriptions.push({
-          subscriptionId,
-          customerId: typeof object.customer === 'string' ? object.customer : null,
-          status: 'pending_subscription_event',
-          latestInvoiceStatus: event.type === 'invoice.paid' ? 'paid' : 'payment_failed',
-          lastInvoiceEventCreated: Number.isInteger(event.created) ? event.created : null,
-          updatedAt: new Date().toISOString(),
-        });
-      } else if (isNewerStripeEvent(existing, event.created, 'lastInvoiceEventCreated')) {
-        existing.latestInvoiceStatus = event.type === 'invoice.paid' ? 'paid' : 'payment_failed';
-        if (Number.isInteger(event.created)) existing.lastInvoiceEventCreated = event.created;
-        existing.updatedAt = new Date().toISOString();
+      if (!currentSubscription) {
+        throw new HttpError(503, 'The invoice subscription could not be retrieved from Stripe.')
+      }
+
+      upsertSubscription(store, currentSubscription, { email: existing?.email || null })
+      const latestInvoiceId = typeof currentSubscription.latest_invoice === 'string'
+        ? currentSubscription.latest_invoice
+        : currentSubscription.latest_invoice?.id
+      if (typeof latestInvoiceId === 'string') {
+        const latestInvoice = latestInvoiceId === currentInvoice.id
+          ? currentInvoice
+          : await fetchCurrentStripeInvoice(latestInvoiceId)
+        if (!latestInvoice) throw new HttpError(503, 'The current subscription invoice could not be retrieved from Stripe.')
+        const record = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
+        if (record) {
+          record.latestInvoiceId = latestInvoice.id
+          record.latestInvoiceStatus = latestInvoice.status || 'unknown'
+          record.updatedAt = new Date().toISOString()
+        }
       }
     }
   }
@@ -916,7 +963,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-export { server, accessToken, isNewerStripeEvent, retainProcessedWebhookEvents, upsertSubscription }
+export { server, accessToken, fetchStripeResource, fetchCurrentStripeSubscription, fetchCurrentStripeInvoice, retainProcessedWebhookEvents, upsertSubscription }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000)
