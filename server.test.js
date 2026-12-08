@@ -817,19 +817,38 @@ test('unsubscribe GET is read-only and explicit POST confirmation performs the u
     'HYPERFYA_CRM_SOURCE_ORIGIN'
   ];
   const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
   for (const name of envNames) delete process.env[name];
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfy.ai/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 'x'.repeat(40);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 's'.repeat(40);
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.com';
+  const crmRequests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ payload: JSON.parse(options.body), headers: options.headers });
+      return new Response(JSON.stringify({ leadId: '11111111-1111-4111-8111-111111111111' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return originalFetch(url, options);
+  };
 
   const email = `unsubscribe-confirm-${Date.now()}@example.com`;
   const token = accessToken(email);
   const leadPayload = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, consent: true })
+    body: JSON.stringify({ email, consent: true, marketingConsent: true, aiProcessingConsent: true })
   };
 
   try {
     const initial = await request('/api/leads', leadPayload);
     assert.equal(initial.response.status, 201);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(crmRequests[0].payload.marketingConsent, true);
+    assert.equal(crmRequests[0].payload.aiProcessingConsent, true);
 
     const confirmation = await fetch(new URL(
       '/api/unsubscribe?email=' + encodeURIComponent(email) + '&token=' + encodeURIComponent(token),
@@ -853,11 +872,19 @@ test('unsubscribe GET is read-only and explicit POST confirmation performs the u
     });
     assert.equal(confirmed.response.status, 200);
     assert.deepEqual(confirmed.data, { ok: true, message: 'You have been unsubscribed.' });
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].payload.marketingConsent, false);
+    assert.equal(crmRequests[1].payload.aiProcessingConsent, true);
+    assert.notEqual(
+      crmRequests[0].headers['Idempotency-Key'],
+      crmRequests[1].headers['Idempotency-Key']
+    );
 
     const afterUnsubscribe = await request('/api/leads', leadPayload);
     assert.equal(afterUnsubscribe.response.status, 409);
     assert.match(afterUnsubscribe.data.error, /unsubscribed/i);
   } finally {
+    globalThis.fetch = originalFetch;
     for (const name of envNames) {
       if (originalEnv[name] === undefined) delete process.env[name];
       else process.env[name] = originalEnv[name];
