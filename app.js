@@ -26,6 +26,7 @@ if (scorecardForm) {
       const result = await post('/api/leads', {
         email: form.get('email'),
         consent: form.get('consent') === 'on',
+        marketingConsent: form.get('marketingConsent') === 'on',
         source: 'hyperfya-scorecard'
       });
       setStatus(scorecardForm, result.message || 'Check your inbox for the scorecard and next steps.');
