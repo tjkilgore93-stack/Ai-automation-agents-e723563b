@@ -56,7 +56,7 @@ const scorecardOnlyPlaceholders = new Set([
 
 function qualificationText(value, names, maxLength) {
   const text = redactContactIdentifiers(value, names).trim().slice(0, maxLength)
-  const normalized = text.toLowerCase().replace(/\\s+/g, ' ').replace(/[.!?]+$/, '')
+  const normalized = text.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
   return scorecardOnlyPlaceholders.has(normalized) ? '' : text
 }
 
