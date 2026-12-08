@@ -401,6 +401,9 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.match(html, /name="marketingConsent"/);
   assert.match(html, /product and service updates \(optional\)/);
   assert.doesNotMatch(html.match(/<input type="checkbox" name="marketingConsent"[^>]*>/)?.[0] || '', /required/);
+  assert.match(html, /name="aiProcessingConsent"/);
+  assert.match(html, /AI service \\(OpenAI\\)/);
+  assert.doesNotMatch(html.match(/<input type="checkbox" name="aiProcessingConsent"[^>]*>/)?.[0] || '', /required/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
@@ -408,6 +411,7 @@ test('homepage serves one Hyperfya HVAC landing page with valid form hooks', asy
   assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
   assert.match(appScript, /marketingConsent: form\.get\('marketingConsent'\) === 'on'/);
+  assert.match(appScript, /aiProcessingConsent: form\.get\('aiProcessingConsent'\) === 'on'/);
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
   assert.ok(appScript.includes('/api/subscription/checkout'));
@@ -690,6 +694,7 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests[0].body.sourceToken, process.env.HYPERFYA_CRM_SOURCE_TOKEN);
     assert.equal(crmRequests[0].body.consent, true);
     assert.equal(crmRequests[0].body.marketingConsent, false);
+    assert.equal(crmRequests[0].body.aiProcessingConsent, false);
     assert.equal(crmRequests[0].body.workspaceId, undefined);
 
     const retry = await request('/api/leads', {
@@ -702,15 +707,16 @@ test('CRM forwarding is optional, consent-separated, idempotent, and fail-open f
     assert.equal(crmRequests.length, 2);
     assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
 
-    const optedInEmail = `crm-marketing-opt-in-${Date.now()}@example.com`;
+    const optedInEmail = `crm-ai-opt-in-${Date.now()}@example.com`;
     const optedIn = await request('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: optedInEmail, consent: true, marketingConsent: true })
+      body: JSON.stringify({ email: optedInEmail, consent: true, marketingConsent: true, aiProcessingConsent: true })
     });
     assert.equal(optedIn.response.status, 201);
     assert.equal(crmRequests.length, 3);
     assert.equal(crmRequests[2].body.marketingConsent, true);
+    assert.equal(crmRequests[2].body.aiProcessingConsent, true);
     assert.equal(resendCalls, 2);
   } finally {
     globalThis.fetch = originalFetch;
