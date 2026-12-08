@@ -1,5 +1,5 @@
 begin;
-select plan(50);
+select plan(54);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -222,6 +222,15 @@ values (
   'Approved draft', 'A test draft awaiting approval.', 'pending_approval',
   'delivery:' || :'automation_lead_id'
 );
+set local role service_role;
+insert into public.automation_executions (workspace_id, job_id, attempt_number, status)
+select workspace_id, id, 1, 'started'
+  from public.automation_jobs
+ where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+   and job_type='response_draft'
+ limit 1
+on conflict (workspace_id, job_id, attempt_number) do nothing;
+reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
@@ -308,12 +317,16 @@ select set_config('request.jwt.claim.role','authenticated',true);
 select is((select count(*)::integer from public.automation_workflows),0,'customer membership cannot read automation workflows');
 select is((select count(*)::integer from public.automation_jobs),0,'customer membership cannot read automation jobs');
 select is((select count(*)::integer from public.message_templates),0,'customer membership cannot read message templates');
+select is((select count(*)::integer from public.automation_executions),0,'customer membership cannot read automation executions');
+select is((select count(*)::integer from public.message_deliveries),0,'customer membership cannot read message deliveries');
 reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 select is((select count(*)::integer from public.automation_jobs),0,'tenant B cannot read tenant A automation jobs');
+select is((select count(*)::integer from public.automation_executions),0,'tenant B cannot read tenant A automation executions');
+select is((select count(*)::integer from public.message_deliveries),0,'tenant B cannot read tenant A message deliveries');
 reset role;
 
 select * from finish();
