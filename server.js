@@ -507,7 +507,8 @@ async function handleLead(request, response) {
     if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = false
     if (typeof lead.aiProcessingConsent !== 'boolean') lead.aiProcessingConsent = false
     // A checked box is a new explicit opt-in. An unchecked repeat submission
-    // never silently revokes an earlier grant; revocation uses the unsubscribe flow.
+    // never silently revokes an earlier grant; purpose-specific revocation must
+    // be recorded as a separate consent-ledger event.
     if (input.marketingConsent === true && lead.marketingConsent !== true) {
       lead.marketingConsent = true
       lead.marketingConsentAt = new Date().toISOString()
