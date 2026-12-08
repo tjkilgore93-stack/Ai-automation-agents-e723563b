@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { accessToken, server, upsertSubscription } from './server.js';
+import { accessToken, isNewerStripeEvent, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
 
@@ -67,6 +67,24 @@ test('subscription snapshots are inserted and updated without duplicating subscr
   assert.equal(store.subscriptions[0].status, 'canceled');
   assert.equal(store.subscriptions[0].priceId, 'price_monthly_test');
   assert.equal(store.subscriptions[0].cancelAtPeriodEnd, true);
+});
+
+test('Stripe subscription events cannot roll a subscription snapshot backward', () => {
+  const current = { lastSubscriptionEventCreated: 200 };
+  assert.equal(isNewerStripeEvent(current, 199, 'lastSubscriptionEventCreated'), false);
+  assert.equal(isNewerStripeEvent(current, 200, 'lastSubscriptionEventCreated'), true);
+  assert.equal(isNewerStripeEvent(current, 201, 'lastSubscriptionEventCreated'), true);
+  assert.equal(isNewerStripeEvent({}, 100, 'lastSubscriptionEventCreated'), true);
+});
+
+test('Stripe invoice events use an independent ordering watermark', () => {
+  const current = {
+    lastSubscriptionEventCreated: 300,
+    lastInvoiceEventCreated: 250,
+  };
+  assert.equal(isNewerStripeEvent(current, 240, 'lastInvoiceEventCreated'), false);
+  assert.equal(isNewerStripeEvent(current, 260, 'lastInvoiceEventCreated'), true);
+  assert.equal(isNewerStripeEvent(current, 260, 'lastSubscriptionEventCreated'), false);
 });
 
 test('malformed JSON returns a controlled 400 response', async () => {
