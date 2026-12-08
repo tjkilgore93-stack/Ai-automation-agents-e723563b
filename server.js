@@ -174,6 +174,12 @@ function isValidAccessToken(email, token) {
   }
 }
 
+function isNewerStripeEvent(existing, eventCreated, timestampField) {
+  if (!Number.isInteger(eventCreated) || eventCreated < 0) return true;
+  const previous = existing?.[timestampField];
+  return !Number.isInteger(previous) || eventCreated >= previous;
+}
+
 function upsertSubscription(store, subscription, extras = {}) {
   if (!subscription || typeof subscription.id !== 'string' || !subscription.id) return null
   if (!Array.isArray(store.subscriptions)) store.subscriptions = []
@@ -189,6 +195,9 @@ function upsertSubscription(store, subscription, extras = {}) {
     currentPeriodEnd: subscription.current_period_end ?? existing.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
     priceId: typeof firstPrice === 'string' ? firstPrice : existing.priceId || null,
+    lastSubscriptionEventCreated: Number.isInteger(extras.eventCreated)
+      ? extras.eventCreated
+      : existing.lastSubscriptionEventCreated ?? null,
     updatedAt: new Date().toISOString(),
   }
   if (index >= 0) store.subscriptions[index] = record
@@ -655,35 +664,40 @@ async function handleWebhook(request, response) {
     || event.type === 'customer.subscription.updated'
     || event.type === 'customer.subscription.deleted'
   ) {
-    upsertSubscription(store, object, {
-      email: store.subscriptions.find((item) => item.subscriptionId === object.id)?.email || null,
-    })
+    const existing = store.subscriptions.find((item) => item.subscriptionId === object.id);
+    if (isNewerStripeEvent(existing, event.created, 'lastSubscriptionEventCreated')) {
+      upsertSubscription(store, object, {
+        email: existing?.email || null,
+        eventCreated: event.created,
+      });
+    }
   } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
     const subscriptionId = typeof object.subscription === 'string'
       ? object.subscription
       : object.parent?.subscription_details?.subscription
     if (typeof subscriptionId === 'string') {
       const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
-      if (existing) {
-        existing.latestInvoiceStatus = event.type === 'invoice.paid' ? 'paid' : 'payment_failed'
-        existing.updatedAt = new Date().toISOString()
-      } else {
+      if (!existing) {
         store.subscriptions.push({
           subscriptionId,
           customerId: typeof object.customer === 'string' ? object.customer : null,
           status: 'pending_subscription_event',
           latestInvoiceStatus: event.type === 'invoice.paid' ? 'paid' : 'payment_failed',
+          lastInvoiceEventCreated: Number.isInteger(event.created) ? event.created : null,
           updatedAt: new Date().toISOString(),
-        })
+        });
+      } else if (isNewerStripeEvent(existing, event.created, 'lastInvoiceEventCreated')) {
+        existing.latestInvoiceStatus = event.type === 'invoice.paid' ? 'paid' : 'payment_failed';
+        if (Number.isInteger(event.created)) existing.lastInvoiceEventCreated = event.created;
+        existing.updatedAt = new Date().toISOString();
       }
     }
   }
 
   if (typeof event.id === 'string') {
+    // Keep the idempotency ledger durable: pruning IDs can allow an old
+    // Stripe retry or manual redelivery to apply a payment event twice.
     store.processedWebhookEvents.push(event.id)
-    if (store.processedWebhookEvents.length > 1000) {
-      store.processedWebhookEvents.splice(0, store.processedWebhookEvents.length - 1000)
-    }
   }
   await saveStore(store)
   return json(response, 200, { received: true })
