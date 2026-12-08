@@ -75,7 +75,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
 
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) throw new Error('AI_PROVIDER_NOT_CONFIGURED')
-  const model = process.env.HYPERFYA_AI_MODEL || 'gpt-6-luna'
+  const model = process.env.HYPERFYA_AI_MODEL || 'gpt-6.2-sol'
   const dailyLimit = Number(process.env.HYPERFYA_AI_DAILY_LIMIT || '50')
   if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 1000) {
     throw new Error('AI_DAILY_LIMIT_CONFIGURATION_INVALID')
