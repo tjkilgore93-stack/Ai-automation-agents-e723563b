@@ -484,7 +484,12 @@ async function handleLead(request, response) {
     lead.company ||= optionalLeadText(input.company, 160)
     lead.serviceRequested ||= optionalLeadText(input.serviceRequested, 160)
     lead.message ||= optionalLeadText(input.message, 5000)
-    if (typeof lead.marketingConsent !== 'boolean') lead.marketingConsent = input.marketingConsent === true
+    if (input.marketingConsent === true && lead.marketingConsent !== true) {
+      lead.marketingConsent = true
+      lead.marketingConsentAt = new Date().toISOString()
+    } else if (typeof lead.marketingConsent !== 'boolean') {
+      lead.marketingConsent = false
+    }
 
     await saveStore(store)
     // Start CRM forwarding alongside the existing scorecard delivery to avoid
