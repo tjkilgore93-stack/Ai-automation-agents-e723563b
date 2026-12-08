@@ -40,7 +40,7 @@ Cloudflare currently recommends **vinext** for Next.js 16+ on Workers. vinext is
 3. If the report is acceptable, initialize with explicit non-interactive options:
 
    ```bash
-   npx vinext init --platform=cloudflare --name hyperfya-auth --cdn-cache=none --data-cache=none --image-optimization=none
+   npx vinext init --platform=cloudflare --name hyperfya-auth-preview --cdn-cache=none --data-cache=none --image-optimization=none
    ```
 
    These cache/image choices match the current auth-app source, which has no `revalidatePath`, `revalidateTag`, `use cache`, or `next/image` usage. Reassess the options if those features are added. The non-interactive initializer requires all three cache/image options.
@@ -48,7 +48,7 @@ Cloudflare currently recommends **vinext** for Next.js 16+ on Workers. vinext is
 5. Ensure `.cloudflare/types` is included in the TypeScript config and `.cloudflare/**`, `.vinext/**`, and `dist/**` are ignored by ESLint. If the initializer adds `nodejs_compat` to compatibility flags, remove it; a compatibility date of `2026-08-04` or later enables Node.js compatibility by default.
 6. Preserve the existing `next dev`, `next build`, and Next.js app structure while validating vinext. Do not remove the existing runtime until the Worker preview passes the auth acceptance tests.
 7. Configure Cloudflare Workers Builds with **Root directory = `auth-app`**. Do not point this Worker at the repository root: the repository contains multiple applications and a separate Node.js funnel.
-8. Use the distinct Worker name `hyperfya-auth`; do not reuse or overwrite the existing `hyperfya` website Worker.
+8. Use the distinct preview Worker name `hyperfya-auth-preview`, which matches the Pages `AUTH_SERVICE` binding. Keep the production Auth Worker separately named `hyperfya-auth`; do not reuse or overwrite the existing `hyperfya` website Worker.
 9. Validate locally with `npm run dev:vinext`, `npm run build:vinext`, and `npm run start:vinext`. Test login, signup, callback, logout, founder/employee authorization, and suspended/unassigned access on the preview Worker.
 10. Keep deployment preview-only on a `workers.dev` address. Do not bind a custom domain, change DNS, or run a production deploy during compatibility testing.
 
@@ -63,6 +63,10 @@ Configure these as build-time environment variables for the preview Worker first
 - `NEXT_PUBLIC_SITE_URL=https://auth.hyperfya.com` only after that exact hostname is bound to the auth Worker and HTTPS is active
 
 Never add a Supabase service-role/secret key to this app, a browser bundle, or any `NEXT_PUBLIC_*` variable.
+
+The preview Pages project binds `AUTH_SERVICE` to the separate `hyperfya-auth-preview` Worker. Pages Functions proxy the Auth-owned routes `/login`, `/signup`, `/auth/*`, `/dashboard/*`, `/invite/*`, `/_next/*`, `/api/auth/*`, `/api/integrations/*`, and `/api/internal/*` to that Worker. Root-funnel API paths such as `/api/leads`, `/api/checkout`, and `/api/stripe/webhook` remain on the existing Pages API handler.
+
+The preview's D1 binding uses the separate `REPLACE_WITH_CLOUDFLARE_PREVIEW_D1_DATABASE_ID` placeholder; the top-level production D1 binding uses `REPLACE_WITH_CLOUDFLARE_PRODUCTION_D1_DATABASE_ID`. Replace those only with the matching database IDs in the intended Cloudflare environment. Never reuse the production D1 ID for preview.
 
 The existing root `hyperfya` Worker and public website must remain unchanged. Do not change DNS or bind `auth.hyperfya.com` until the domain's current DNS records, Worker preview, callback flow, and rollback plan have been reviewed.
 
