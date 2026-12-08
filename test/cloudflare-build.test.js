@@ -73,6 +73,13 @@ test("Auth-owned API namespaces are proxied to the Auth Worker", async () => {
   }
 });
 
+test("Auth-owned API endpoints fail closed when the preview binding is missing", async () => {
+  const request = new Request("https://branch.hyperfya-funnel-preview.pages.dev/api/auth/leads");
+  const response = await onApiRequest({ request, env: {} });
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
 test("root funnel health API remains on the Pages Function", async () => {
   const request = new Request("https://branch.hyperfya-funnel-preview.pages.dev/api/health");
   const response = await onApiRequest({ request, env: {} });
