@@ -254,18 +254,15 @@ begin
   insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from)
   values (v_workspace_id, v_lead_id, v_channel, 'service_response', true, 'website');
 
-  if p_marketing_consent is true then
-    insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from)
-    values (v_workspace_id, v_lead_id, v_channel, 'marketing', true, 'website');
-  end if;
-  if p_ai_processing_consent is true then
-    insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from)
-    values (v_workspace_id, v_lead_id, v_channel, 'ai_processing', true, 'website');
-  end if;
+  insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from)
+  values (v_workspace_id, v_lead_id, v_channel, 'marketing', coalesce(p_marketing_consent, false), 'website');
+
+  insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from)
+  values (v_workspace_id, v_lead_id, v_channel, 'ai_processing', coalesce(p_ai_processing_consent, false), 'website');
 
   return v_lead_id;
 end;
-$$;
+$;
 
 revoke all on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) from public, anon, authenticated;
 grant execute on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) to service_role;
