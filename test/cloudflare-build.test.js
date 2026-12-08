@@ -74,10 +74,10 @@ test("Auth-owned API namespaces are proxied to the Auth Worker", async () => {
 });
 
 test("root funnel health API remains on the Pages Function", async () => {
-  const request = new Request("https://branch.hyperfy-funnel-preview.pages.dev/api/health");
+  const request = new Request("https://branch.hyperfya-funnel-preview.pages.dev/api/health");
   const response = await onApiRequest({ request, env: {} });
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(body.ok, undefined);
+  assert.equal(body.ok, true);
   assert.equal(body.databaseConfigured, false);
 });
