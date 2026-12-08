@@ -244,6 +244,52 @@ test('Stripe webhook rejects payloads without an event ID after signature verifi
   }
 });
 
+test('Stripe webhook rejects live events when the configured API key is test mode', async () => {
+  const originals = {
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    apiKey: process.env.STRIPE_SECRET_KEY,
+  };
+  const originalFetch = globalThis.fetch;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  process.env.STRIPE_SECRET_KEY = 'sk_test_mode_guard';
+  const event = {
+    id: 'evt_live_mode_mismatch',
+    type: 'customer.subscription.updated',
+    livemode: true,
+    data: { object: { id: 'sub_mode_guard', status: 'active' } },
+  };
+  const raw = JSON.stringify(event);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+  let stripeApiCalls = 0;
+  globalThis.fetch = async () => {
+    stripeApiCalls += 1;
+    return new Response('{}', { status: 200 });
+  };
+
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`,
+      },
+      body: raw,
+    });
+    assert.equal(response.status, 503);
+    assert.match(data.error, /mode does not match/i);
+    assert.equal(stripeApiCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originals.webhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originals.webhookSecret;
+    if (originals.apiKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originals.apiKey;
+  }
+});
+
 test('missing Stripe signature headers return an invalid signature response', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
