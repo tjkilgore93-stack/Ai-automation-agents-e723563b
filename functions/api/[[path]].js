@@ -223,11 +223,12 @@ async function handleWebhook(request, env) {
     throw httpError(400, "Invalid Stripe event payload.");
   }
 
-  const priorEvent = await env.HYPERFYA_DB.prepare(
-    "SELECT event_id FROM processed_webhook_events WHERE event_id = ?"
-  ).bind(event.id).first();
-  if (priorEvent) return json({ received: true, duplicate: true });
+  const claim = await env.HYPERFYA_DB.prepare(
+    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at, status, event_created) VALUES (?, ?, ?, 'processing', ?)"
+  ).bind(event.id, event.type, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0).run();
+  if (!claim.meta?.changes) return json({ received: true, duplicate: true });
 
+  try {
   const statements = [];
   const object = event.data.object;
   let courseEmail = null;
@@ -245,24 +246,26 @@ async function handleWebhook(request, env) {
     }
   } else if (event.type === "checkout.session.completed" && object.mode === "subscription" && typeof object.subscription === "string") {
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at) VALUES (?, ?, ?, 'checkout_completed', ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
+      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) VALUES (?, ?, ?, 'checkout_completed', ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= COALESCE(subscriptions.last_event_created, 0)"
     ).bind(object.subscription, typeof object.customer === "string" ? object.customer : null,
       validEmail(String(object.customer_details?.email || object.customer_email || "").trim()) ? String(object.customer_details?.email || object.customer_email).trim().toLowerCase() : null,
-      object.id, new Date().toISOString()));
+      object.id, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0));
   } else if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const priceId = object.items?.data?.[0]?.price?.id || null;
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at"
+      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at, last_event_created) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= COALESCE(subscriptions.last_event_created, 0)"
     ).bind(object.id, typeof object.customer === "string" ? object.customer : object.customer?.id || null,
       object.status || "unknown", priceId,
       object.current_period_end ? new Date(object.current_period_end * 1000).toISOString() : null,
-      object.cancel_at_period_end ? 1 : 0, new Date().toISOString()));
+      object.cancel_at_period_end ? 1 : 0, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0));
   } else if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
     const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.parent?.subscription_details?.subscription;
     if (typeof subscriptionId === "string") {
       statements.push(env.HYPERFYA_DB.prepare(
-        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ? WHERE subscription_id = ?"
-      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", new Date().toISOString(), subscriptionId));
+        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ?, last_invoice_event_created = ? WHERE subscription_id = ? AND ? >= COALESCE(last_invoice_event_created, 0)"
+      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", new Date().toISOString(),
+        Number.isInteger(event.created) ? event.created : 0, subscriptionId,
+        Number.isInteger(event.created) ? event.created : 0));
     }
   }
 
@@ -286,9 +289,15 @@ async function handleWebhook(request, env) {
   }
 
   await env.HYPERFYA_DB.prepare(
-    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)"
-  ).bind(event.id, event.type, new Date().toISOString()).run();
+    "UPDATE processed_webhook_events SET status = 'processed', processed_at = ? WHERE event_id = ? AND status = 'processing'"
+  ).bind(new Date().toISOString(), event.id).run();
   return json({ received: true });
+  } catch (error) {
+    await env.HYPERFYA_DB.prepare(
+      "DELETE FROM processed_webhook_events WHERE event_id = ? AND status = 'processing'"
+    ).bind(event.id).run();
+    throw error;
+  }
 }
 
 async function handleCourseAccess(url, env) {
