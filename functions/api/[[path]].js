@@ -1,3 +1,5 @@
+import { proxyAuthRequest } from "../_lib/authProxy.mjs"
+
 const PRODUCT = {
   name: "AI Agent Automation Bootcamp",
   price: "$297"
@@ -312,8 +314,15 @@ async function handleUnsubscribe(url, env) {
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
-  if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
-    return new Response("Misrouted auth endpoint", { status: 502 });
+  // These namespaces belong to the Next.js Auth Worker. Keep the existing
+  // funnel API routes on this Pages Function, but forward Auth-owned API
+  // routes before the root funnel's catch-all /api handler can swallow them.
+  if (
+    url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/") ||
+    url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/") ||
+    url.pathname === "/api/internal" || url.pathname.startsWith("/api/internal/")
+  ) {
+    return proxyAuthRequest(context);
   }
   try {
     if (url.pathname === "/api/v1/health" && request.method === "GET") {
