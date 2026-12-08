@@ -707,11 +707,11 @@ async function handleWebhook(request, response) {
     const email = normalizeEmail(object.customer_details?.email || object.customer_email || '')
     if (object.mode === 'subscription' && typeof object.subscription === 'string') {
       const currentSubscription = await fetchCurrentStripeSubscription(object.subscription)
-      if (!currentSubscription) {
-        throw new HttpError(503, 'The completed checkout subscription could not be retrieved from Stripe.')
-      }
+      // A 404 means the resource was deleted or expired from Stripe's retained
+      // test data. Never resurrect it from an old checkout snapshot.
+      const subscriptionSnapshot = currentSubscription || { ...object, status: 'canceled' }
       const existing = store.subscriptions.find((item) => item.subscriptionId === object.subscription) || {}
-      upsertSubscription(store, currentSubscription, {
+      upsertSubscription(store, subscriptionSnapshot, {
         email: isEmail(email) ? email : existing.email || null,
       })
       const record = store.subscriptions.find((item) => item.subscriptionId === object.subscription)
@@ -733,39 +733,54 @@ async function handleWebhook(request, response) {
     // second-level precision. Reconcile against the current API resource rather
     // than comparing event timestamps or trusting an older snapshot payload.
     const currentSubscription = await fetchCurrentStripeSubscription(object.id)
-    if (!currentSubscription) {
-      throw new HttpError(503, 'The subscription no longer exists in Stripe; refusing to apply a stale event snapshot.')
-    }
+    // A missing resource is a tombstone, not permission to replay an older
+    // active/trialing snapshot from a delayed event.
+    const subscriptionSnapshot = currentSubscription || { ...object, status: 'canceled' }
     const existing = store.subscriptions.find((item) => item.subscriptionId === object.id)
-    upsertSubscription(store, currentSubscription, { email: existing?.email || null })
+    upsertSubscription(store, subscriptionSnapshot, { email: existing?.email || null })
   } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
     const currentInvoice = await fetchCurrentStripeInvoice(object.id)
-    if (!currentInvoice) throw new HttpError(503, 'The invoice could not be retrieved from Stripe.')
-
-    const subscriptionId = typeof currentInvoice.subscription === 'string'
-      ? currentInvoice.subscription
-      : currentInvoice.parent?.subscription_details?.subscription
-    if (typeof subscriptionId === 'string') {
-      const currentSubscription = await fetchCurrentStripeSubscription(subscriptionId)
-      const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
-      if (!currentSubscription) {
-        throw new HttpError(503, 'The invoice subscription could not be retrieved from Stripe.')
-      }
-
-      upsertSubscription(store, currentSubscription, { email: existing?.email || null })
-      const latestInvoiceId = typeof currentSubscription.latest_invoice === 'string'
-        ? currentSubscription.latest_invoice
-        : currentSubscription.latest_invoice?.id
-      if (typeof latestInvoiceId === 'string') {
-        const latestInvoice = latestInvoiceId === currentInvoice.id
-          ? currentInvoice
-          : await fetchCurrentStripeInvoice(latestInvoiceId)
-        if (!latestInvoice) throw new HttpError(503, 'The current subscription invoice could not be retrieved from Stripe.')
-        const record = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
-        if (record) {
-          record.latestInvoiceId = latestInvoice.id
-          record.latestInvoiceStatus = latestInvoice.status || 'unknown'
-          record.updatedAt = new Date().toISOString()
+    // Stripe can permanently remove old test-mode invoices after its retention
+    // period. A missing invoice has no current state to apply, so acknowledge
+    // the event without recreating deleted billing data.
+    if (currentInvoice) {
+      const subscriptionId = typeof currentInvoice.subscription === 'string'
+        ? currentInvoice.subscription
+        : currentInvoice.parent?.subscription_details?.subscription
+      if (typeof subscriptionId === 'string') {
+        const currentSubscription = await fetchCurrentStripeSubscription(subscriptionId)
+        const existing = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
+        if (!currentSubscription) {
+          const record = upsertSubscription(store, {
+            id: subscriptionId,
+            customer: typeof currentInvoice.customer === 'string' ? currentInvoice.customer : null,
+            status: 'canceled',
+          }, { email: existing?.email || null })
+          if (record) record.status = 'canceled'
+        } else {
+          upsertSubscription(store, currentSubscription, { email: existing?.email || null })
+          const latestInvoiceId = typeof currentSubscription.latest_invoice === 'string'
+            ? currentSubscription.latest_invoice
+            : currentSubscription.latest_invoice?.id
+          const latestInvoiceObject = currentSubscription.latest_invoice
+            && typeof currentSubscription.latest_invoice === 'object'
+            ? currentSubscription.latest_invoice
+            : null
+          if (typeof latestInvoiceId === 'string') {
+            const latestInvoice = latestInvoiceId === currentInvoice.id
+              ? currentInvoice
+              : latestInvoiceObject?.id === latestInvoiceId
+                ? latestInvoiceObject
+                : await fetchCurrentStripeInvoice(latestInvoiceId)
+            if (latestInvoice) {
+              const record = store.subscriptions.find((item) => item.subscriptionId === subscriptionId)
+              if (record) {
+                record.latestInvoiceId = latestInvoice.id
+                record.latestInvoiceStatus = latestInvoice.status || 'unknown'
+                record.updatedAt = new Date().toISOString()
+              }
+            }
+          }
         }
       }
     }
