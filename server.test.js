@@ -102,6 +102,48 @@ test('request bodies larger than 100 KB are rejected based on byte size', async 
   assert.deepEqual(data, { error: 'Request body is too large.' });
 });
 
+test('Stripe webhook returns retryable 503 when its signing secret is not configured', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  delete process.env.STRIPE_WEBHOOK_SECRET;
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'evt_unconfigured', type: 'checkout.session.completed', data: { object: {} } })
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(data, { error: 'Payment webhook is not configured.' });
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
+test('Stripe webhook rejects payloads without an event ID after signature verification', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  const raw = JSON.stringify({ type: 'checkout.session.completed', data: { object: {} } });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+  try {
+    const { response, data } = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`
+      },
+      body: raw
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(data, { error: 'Invalid Stripe event payload.' });
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
 test('missing Stripe signature headers return an invalid signature response', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
@@ -195,6 +237,13 @@ test('versioned API health endpoint returns stable service metadata', async () =
     service: 'hyperfya-api',
     apiVersion: 'v1'
   });
+});
+
+test('Render health check alias returns a healthy API response', async () => {
+  const { response, data } = await request('/api/health');
+  assert.equal(response.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.service, 'hyperfya-api');
 });
 
 test('unknown versioned API routes return JSON 404 instead of static files', async () => {
@@ -316,6 +365,8 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(captured.params.get('mode'), 'subscription');
     assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring_test');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
+    const successUrl = new URL(captured.params.get('success_url'));
+    assert.equal(successUrl.searchParams.get('type'), 'subscription');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
@@ -323,6 +374,15 @@ test('subscription checkout creates a Stripe subscription session using its own 
     if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
     else process.env.STRIPE_SUBSCRIPTION_PRICE_ID = originalPrice;
   }
+});
+
+test('subscription checkout success page does not promise course access', async () => {
+  const response = await fetch(new URL('/success.html?type=subscription', origin));
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /Your Managed Growth subscription is being confirmed/);
+  assert.match(html, /Stripe is confirming your subscription/);
+  assert.match(html, /checkoutType === 'subscription'/);
 });
 
 test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
@@ -355,6 +415,35 @@ test('HVAC call-handling scorecard is publicly served from the explicit asset al
   assert.match(html, /HVAC Call-Handling Scorecard/);
   assert.match(html, /10-point self-assessment/i);
   assert.doesNotMatch(html, /contact Hyperfya through the scorecard form/i);
+});
+
+test('lead validation accepts normal email addresses containing s and rejects whitespace', async () => {
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  try {
+    const valid = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `sales-${Date.now()}@service.example`, consent: true })
+    });
+    assert.equal(valid.response.status, 201);
+    assert.equal(valid.data.ok, true);
+
+    const invalid = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'sales team@example.com', consent: true })
+    });
+    assert.equal(invalid.response.status, 400);
+    assert.deepEqual(invalid.data, { error: 'Enter a valid email address.' });
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL;
+    else process.env.FROM_EMAIL = originalFrom;
+  }
 });
 
 test('lead capture does not claim email was sent when Resend is not configured', async () => {
@@ -523,4 +612,96 @@ test('path traversal attempts are rejected', async () => {
 
   assert.equal(response.status, 404);
   assert.deepEqual(data, { error: 'Not found' });
+});
+
+test('CRM forwarding is optional, consent-separated, idempotent, and fail-open for scorecard delivery', async () => {
+  const envNames = [
+    'HYPERFYA_CRM_INTAKE_URL',
+    'HYPERFYA_CRM_SOURCE_TOKEN',
+    'HYPERFYA_LEAD_INGEST_SECRET',
+    'HYPERFYA_CRM_SOURCE_ORIGIN',
+    'RESEND_API_KEY',
+    'FROM_EMAIL',
+    'BASE_URL',
+    'NODE_ENV'
+  ];
+  const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  const crmRequests = [];
+  let resendCalls = 0;
+  let firstCrmSettled = false;
+  let releaseFirstCrm;
+  const firstCrmResponse = new Promise((resolve) => {
+    releaseFirstCrm = (value) => {
+      firstCrmSettled = true;
+      resolve(value);
+    };
+  });
+  const email = `crm-sync-${Date.now()}@example.com`;
+
+  process.env.HYPERFYA_CRM_INTAKE_URL = 'https://auth.hyperfya.example/api/integrations/lead-intake';
+  process.env.HYPERFYA_CRM_SOURCE_TOKEN = 's'.repeat(43);
+  process.env.HYPERFYA_LEAD_INGEST_SECRET = 'test-ingest-secret-with-at-least-32-bytes';
+  process.env.HYPERFYA_CRM_SOURCE_ORIGIN = 'https://hyperfya.example';
+  process.env.RESEND_API_KEY = 're_test_hyperfya';
+  process.env.FROM_EMAIL = 'hello@example.com';
+  process.env.BASE_URL = 'https://hyperfya.example';
+  process.env.NODE_ENV = 'test';
+
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === process.env.HYPERFYA_CRM_INTAKE_URL) {
+      crmRequests.push({ url: String(url), options, body: JSON.parse(options.body) });
+      if (crmRequests.length === 1) return firstCrmResponse;
+      return new Response(JSON.stringify({ leadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), { status: 201 });
+    }
+    if (String(url) === 'https://api.resend.com/emails') {
+      resendCalls += 1;
+      if (crmRequests.length === 1) {
+        assert.equal(firstCrmSettled, false, 'scorecard delivery starts before CRM forwarding completes');
+        releaseFirstCrm(new Response(JSON.stringify({ error: 'temporary_unavailable' }), { status: 503 }));
+      }
+      return new Response(JSON.stringify({ id: 'email_crm_sync_test' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const payload = JSON.stringify({ email, consent: true });
+    const first = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+    assert.equal(first.response.status, 201);
+    assert.equal(first.data.ok, true);
+    assert.equal(crmRequests.length, 1);
+    assert.equal(resendCalls, 1);
+    assert.equal(crmRequests[0].options.headers.Authorization, `Bearer ${process.env.HYPERFYA_LEAD_INGEST_SECRET}`);
+    assert.equal(crmRequests[0].options.headers.Origin, process.env.HYPERFYA_CRM_SOURCE_ORIGIN);
+    assert.equal(crmRequests[0].options.headers['Idempotency-Key'].length >= 16, true);
+    assert.equal(crmRequests[0].body.sourceToken, process.env.HYPERFYA_CRM_SOURCE_TOKEN);
+    assert.equal(crmRequests[0].body.consent, true);
+    assert.equal(crmRequests[0].body.marketingConsent, false);
+    assert.equal(crmRequests[0].body.workspaceId, undefined);
+
+    const retry = await request('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+    assert.equal(retry.response.status, 200);
+    assert.match(retry.data.message, /already sent/i);
+    assert.equal(crmRequests.length, 2);
+    assert.equal(crmRequests[1].options.headers['Idempotency-Key'], crmRequests[0].options.headers['Idempotency-Key']);
+    assert.equal(resendCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) delete process.env[name];
+      else process.env[name] = originalEnv[name];
+    }
+  }
 });
