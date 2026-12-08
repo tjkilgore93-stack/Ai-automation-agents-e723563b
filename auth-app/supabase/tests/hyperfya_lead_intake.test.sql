@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(37);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select has_table('public','lead_intake_idempotency','lead intake idempotency ledger exists');
