@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { renderMessageTemplate } from '@/lib/automation/message-template.mjs'
 import { constantTimeSecretMatch } from '@/lib/intake/security.mjs'
+import { AI_QUALIFICATION_PROMPT_VERSION, buildQualificationInput, buildQualificationRequest, parseQualificationOutput } from '@/lib/ai/qualification.mjs'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,109 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
     p_result: result,
   })
   if (error || data !== true) throw new Error('AUTOMATION_JOB_COMPLETION_FAILED')
+}
+
+async function processQualificationSummary(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
+  const { data: lead, error: leadError } = await admin.from('leads')
+    .select('status,first_name,last_name,service_requested,message')
+    .eq('workspace_id', job.workspace_id)
+    .eq('id', job.lead_id)
+    .maybeSingle()
+  if (leadError) throw new Error('AI_LEAD_LOOKUP_FAILED')
+  if (!lead) {
+    await complete(admin, job, { status: 'skipped', reason: 'LEAD_NOT_FOUND' })
+    return 'skipped'
+  }
+  if (['booked', 'won', 'lost', 'disqualified'].includes(lead.status)) {
+    await complete(admin, job, { status: 'skipped', reason: 'LEAD_NO_LONGER_OPEN' })
+    return 'skipped'
+  }
+
+  const { data: consent, error: consentError } = await admin.from('lead_consents')
+    .select('granted,channel')
+    .eq('workspace_id', job.workspace_id)
+    .eq('lead_id', job.lead_id)
+    .eq('purpose', 'ai_processing')
+    .order('captured_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (consentError) throw new Error('AI_CONSENT_LOOKUP_FAILED')
+  if (!consent?.granted || !['email', 'phone', 'sms'].includes(consent.channel)) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
+    return 'skipped'
+  }
+
+  const qualificationInput = buildQualificationInput(lead)
+  if (!qualificationInput) {
+    await complete(admin, job, { status: 'skipped', reason: 'NO_QUALIFICATION_TEXT' })
+    return 'skipped'
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) throw new Error('AI_PROVIDER_NOT_CONFIGURED')
+  const model = process.env.HYPERFYA_AI_MODEL || 'gpt-6-luna'
+  const dailyLimit = Number(process.env.HYPERFYA_AI_DAILY_LIMIT || '50')
+  if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 1000) {
+    throw new Error('AI_DAILY_LIMIT_CONFIGURATION_INVALID')
+  }
+  const { data: usageSlot, error: usageError } = await admin.rpc('claim_lead_ai_usage_slot', {
+    p_workspace_id: job.workspace_id,
+    p_daily_limit: dailyLimit,
+  })
+  if (usageError) throw new Error('AI_DAILY_LIMIT_CHECK_FAILED')
+  if (usageSlot !== true) {
+    await complete(admin, job, { status: 'skipped', reason: 'AI_DAILY_LIMIT_REACHED', daily_limit: dailyLimit })
+    return 'skipped'
+  }
+
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    signal: AbortSignal.timeout(20000),
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(buildQualificationRequest(model, qualificationInput)),
+  })
+  if (!response.ok) throw new Error('AI_PROVIDER_REQUEST_FAILED')
+  const providerResponse = await response.json()
+  if (providerResponse?.status !== 'completed') throw new Error('AI_PROVIDER_RESPONSE_INCOMPLETE')
+  const assessment = parseQualificationOutput(providerResponse)
+
+  const { data: assessmentId, error: saveError } = await admin.rpc('save_lead_ai_assessment', {
+    p_workspace_id: job.workspace_id,
+    p_lead_id: job.lead_id,
+    p_channel: consent.channel,
+    p_model: model,
+    p_prompt_version: AI_QUALIFICATION_PROMPT_VERSION,
+    p_input_hash: qualificationInput.input_hash,
+    p_summary: assessment.summary,
+    p_service_category: assessment.service_category,
+    p_urgency: assessment.urgency,
+    p_confidence: assessment.confidence,
+    p_qualification_questions: assessment.qualification_questions,
+    p_recommended_next_action: assessment.recommended_next_action,
+    p_response_draft: assessment.response_draft,
+    p_safety_escalation: assessment.safety_escalation,
+  })
+  if (saveError) {
+    if (saveError.code === '42501') {
+      await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_REVOKED' })
+      return 'skipped'
+    }
+    throw new Error('AI_ASSESSMENT_SAVE_FAILED')
+  }
+  if (typeof assessmentId !== 'string') throw new Error('AI_ASSESSMENT_SAVE_FAILED')
+
+  await complete(admin, job, {
+    status: 'assessed',
+    assessment_id: assessmentId,
+    urgency: assessment.urgency,
+    safety_escalation: assessment.safety_escalation,
+    model,
+  })
+  return 'assessed'
 }
 
 async function processApprovedMessage(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
@@ -306,7 +410,7 @@ export async function POST(request: Request) {
   const limit = body && typeof body === 'object' && !Array.isArray(body) && 'limit' in body
     ? Number((body as { limit: unknown }).limit)
     : 10
-  if (!Number.isInteger(limit) || limit < 1 || limit > 10) return json(400, { error: 'invalid_limit' })
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2) return json(400, { error: 'invalid_limit' })
 
   let admin: ReturnType<typeof createAdminClient>
   try {
@@ -321,12 +425,18 @@ export async function POST(request: Request) {
     return json(503, { error: 'automation_queue_unavailable' })
   }
 
-  const result = { claimed: jobs?.length || 0, drafted: 0, sent: 0, skipped: 0, failed: 0 }
+  const result = { claimed: jobs?.length || 0, drafted: 0, assessed: 0, sent: 0, skipped: 0, failed: 0 }
   for (const job of jobs || []) {
     try {
       if (job.job_type === 'response_draft' || job.job_type === 'followup_draft') {
         const outcome = await processResponseDraft(admin, job)
         if (outcome === 'pending_approval') result.drafted += 1
+        else result.skipped += 1
+        continue
+      }
+      if (job.job_type === 'qualification_summary') {
+        const outcome = await processQualificationSummary(admin, job)
+        if (outcome === 'assessed') result.assessed += 1
         else result.skipped += 1
         continue
       }
