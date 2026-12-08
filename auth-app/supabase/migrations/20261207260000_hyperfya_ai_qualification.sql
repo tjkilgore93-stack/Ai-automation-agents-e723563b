@@ -360,6 +360,7 @@ $$;
 revoke all on function public.claim_lead_ai_usage_slot(uuid,integer) from public, anon, authenticated;
 grant execute on function public.claim_lead_ai_usage_slot(uuid,integer) to service_role;
 
+
 -- Record the authorization boundary immediately before a model request is sent.
 -- Revocation after this point is recorded; it cannot retract data already sent
 -- to an external provider, but it prevents the resulting assessment from saving.
