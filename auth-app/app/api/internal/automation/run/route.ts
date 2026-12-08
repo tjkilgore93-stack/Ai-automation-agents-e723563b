@@ -54,7 +54,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   }
 
   const { data: consent, error: consentError } = await admin.from('lead_consents')
-    .select('granted,channel')
+    .select('id,granted,channel')
     .eq('workspace_id', job.workspace_id)
     .eq('lead_id', job.lead_id)
     .eq('purpose', 'ai_processing')
