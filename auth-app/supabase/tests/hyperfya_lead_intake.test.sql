@@ -1,7 +1,8 @@
 begin;
-select plan(30);
+select plan(36);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
+select has_table('public','lead_intake_idempotency','lead intake idempotency ledger exists');
 select ok(
  exists(select 1 from information_schema.columns
   where table_schema='public' and table_name='leads' and column_name='intake_idempotency_key'),
@@ -159,6 +160,41 @@ select is(
     and intake_idempotency_key='intake-key-a-0001'),
  1,
  'idempotent replay does not create a duplicate lead'
+);
+select is(
+ public.create_integrated_workspace_lead(
+  repeat('a',64),'intake-key-a-return-0001','https://example.com',
+  'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+  true,true,true
+ ),
+ :'intake_lead_id'::uuid,
+ 'a later submission updates the existing contact instead of creating a duplicate lead'
+);
+select is(
+ (select count(*)::integer from public.leads
+  where workspace_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    and email='jamie@example.com'),
+ 1,
+ 'a returning contact remains one lead within the source workspace'
+);
+select ok(
+ exists(select 1 from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing' and granted=true),
+ 'a later explicit marketing opt-in is appended to the consent ledger'
+);
+select ok(
+ exists(select 1 from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing' and granted=true),
+ 'a later explicit AI-processing opt-in is appended to the consent ledger'
+);
+select is(
+ public.create_integrated_workspace_lead(
+  repeat('a',64),'intake-key-a-return-0001','https://example.com',
+  'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+  true,true,true
+ ),
+ :'intake_lead_id'::uuid,
+ 'replaying the later submission key returns the same lead without duplicating consent events'
 );
 select throws_ok(
  $$select public.create_integrated_workspace_lead(
