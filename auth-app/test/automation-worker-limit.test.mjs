@@ -12,8 +12,22 @@ test('worker uses the safe maximum batch when no limit is supplied', () => {
 test('worker accepts only integer batches within the configured bound', () => {
   assert.equal(parseAutomationJobLimit({ limit: 1 }), 1)
   assert.equal(parseAutomationJobLimit({ limit: 2 }), 2)
+  assert.equal(parseAutomationJobLimit({ limit: '1' }), 1)
   assert.equal(parseAutomationJobLimit({ limit: '2' }), 2)
-  for (const body of [{ limit: 0 }, { limit: 3 }, { limit: 1.5 }, { limit: 'invalid' }, [], { limit: null }]) {
+  for (const body of [
+    { limit: 0 },
+    { limit: 3 },
+    { limit: 1.5 },
+    { limit: 'invalid' },
+    { limit: null },
+    { limit: true },
+    { limit: false },
+    { limit: '' },
+    { limit: ' 2 ' },
+    [],
+    '2',
+    2,
+  ]) {
     assert.equal(parseAutomationJobLimit(body), null)
   }
 })
