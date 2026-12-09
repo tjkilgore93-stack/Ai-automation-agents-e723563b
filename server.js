@@ -139,7 +139,7 @@ function subscriptionEnvReady() {
 
 function isEmail(email) {
   if (typeof email !== 'string' || email.length > 254) return false;
-  return /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email);
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
 }
 
 function normalizeEmail(email) {
@@ -217,28 +217,51 @@ async function createCheckoutSession(email) {
 
 async function createSubscriptionCheckoutSession(email) {
   if (!subscriptionEnvReady()) throw new HttpError(503, 'Recurring checkout is not configured yet.');
+  const publicUrl = getPublicBaseUrl();
+  if (!publicUrl) throw new HttpError(503, 'Public checkout URL is not configured.');
+
   const params = new URLSearchParams({
     mode: 'subscription',
     'line_items[0][price]': process.env.STRIPE_SUBSCRIPTION_PRICE_ID,
     'line_items[0][quantity]': '1',
     customer_email: email,
-    success_url: `${baseUrl}/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans`,
-    cancel_url: `${baseUrl}/#plans`,
+    success_url: `${publicUrl}/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans`,
+    cancel_url: `${publicUrl}/#plans`,
     'metadata[product]': 'Hyperfya Managed AI Automation',
     'subscription_data[metadata][product]': 'Hyperfya Managed AI Automation'
   });
-  const result = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: params
-  });
-  if (!result.ok) throw new Error(`Stripe subscription checkout failed: ${result.status}`);
-  const session = await result.json();
-  if (typeof session.url !== 'string' || !session.url.startsWith('https://')) {
-    throw new Error('Stripe did not return a valid checkout URL.');
+
+  let result;
+  try {
+    result = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: params
+    });
+  } catch (error) {
+    console.error('Stripe subscription checkout request failed.', {
+      name: error?.name || 'Error',
+      message: error?.message || 'Unknown Stripe provider error'
+    });
+    throw new HttpError(502, 'Stripe checkout could not be created.');
+  }
+
+  if (!result.ok) {
+    const detail = await readStripeError(result);
+    console.error('Stripe subscription checkout rejected the request.', {
+      status: result.status,
+      detail
+    });
+    throw new HttpError(502, 'Stripe checkout could not be created.');
+  }
+
+  const session = await result.json().catch(() => null);
+  if (!session || typeof session.url !== 'string' || !session.url.startsWith('https://')) {
+    throw new HttpError(502, 'Stripe did not return a valid checkout URL.');
   }
   return session;
 }
@@ -487,7 +510,7 @@ async function handleLead(request, response) {
       await saveStore(store);
       return json(response, 201, {
         ok: true,
-        message: 'Your request was saved, but the scorecard email could not be sent automatically. Hyperfya will need to complete email setup.'
+        message: 'Your request was saved, but email delivery is not configured and the scorecard could not be sent automatically. Hyperfya will need to complete email setup.'
       });
     }
     if (!delivery.sent) {
