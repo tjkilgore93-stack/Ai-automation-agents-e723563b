@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { qualifyLead } from './lead-agent/qualification.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '.');
 const publicDir = join(root, 'public');
@@ -368,6 +369,66 @@ async function sendLeadEmail(email, idempotencyKey) {
   return { configured: true, sent: result.ok };
 }
 
+async function handleLeadAgentIntake(request, response) {
+  const input = await body(request);
+  let assessment;
+  try {
+    assessment = qualifyLead(input);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      return json(response, 400, { error: error.message });
+    }
+    throw error;
+  }
+
+  const leadInput = assessment.lead;
+  return withLeadDeliveryLock(leadInput.email, async () => {
+    const store = await loadStore();
+    let record = store.leads.find((item) => item.email === leadInput.email);
+    if (record?.unsubscribedAt) {
+      return json(response, 409, { error: 'This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.' });
+    }
+    if (!record) {
+      record = {
+        id: randomUUID(),
+        email: leadInput.email,
+        consentAt: new Date().toISOString(),
+        source: leadInput.source
+      };
+      store.leads.push(record);
+    }
+
+    record.consentPurpose = leadInput.consentPurpose;
+    record.businessProfile = {
+      businessName: leadInput.businessName,
+      businessType: leadInput.businessType,
+      problem: leadInput.problem,
+      desiredOutcome: leadInput.desiredOutcome,
+      timeline: leadInput.timeline,
+      role: leadInput.role,
+      requestedNextStep: leadInput.requestedNextStep
+    };
+    record.qualification = {
+      score: assessment.score,
+      scoring: assessment.scoring,
+      route: assessment.route,
+      missingFields: assessment.missingFields,
+      assessedAt: new Date().toISOString(),
+      requiresHumanApproval: true
+    };
+    await saveStore(store);
+
+    return json(response, 201, {
+      ok: true,
+      score: assessment.score,
+      route: assessment.route,
+      missingFields: assessment.missingFields,
+      requiresHumanApproval: true,
+      message: 'Your request has been recorded for Hyperfya review. No automated message or appointment has been sent.'
+    });
+  });
+}
+
 async function handleLead(request, response) {
   const input = await body(request);
   const email = String(input.email || '').trim().toLowerCase();
@@ -600,6 +661,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/v1' || url.pathname.startsWith('/api/v1/')) {
       return json(response, 404, { error: 'Not found.', code: 'NOT_FOUND' });
     }
+    if (request.method === 'POST' && url.pathname === '/api/lead-agent/intake') return await handleLeadAgentIntake(request, response);
     if (request.method === 'POST' && url.pathname === '/api/leads') return await handleLead(request, response);
     if (request.method === 'POST' && url.pathname === '/api/checkout') return await handleCheckout(request, response);
     if (request.method === 'POST' && url.pathname === '/api/subscription/checkout') return await handleSubscriptionCheckout(request, response);
