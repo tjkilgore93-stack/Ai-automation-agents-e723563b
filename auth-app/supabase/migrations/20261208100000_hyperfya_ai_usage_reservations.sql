@@ -47,7 +47,7 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(
-    hashtextextended(p_workspace_id::text || ':' || v_usage_date::text, 0)
+    hashtextextended(p_workspace_id::text, 0)
   );
 
   select reservation.usage_date into v_reserved_date
@@ -116,6 +116,10 @@ as $$
 declare
   v_usage_date date;
 begin
+  -- Serialize releases with claims for this workspace to prevent a concurrent
+  -- retry from observing a reservation while its usage count is being refunded.
+  perform pg_advisory_xact_lock(hashtextextended(p_workspace_id::text, 0));
+
   delete from public.lead_ai_usage_reservations
    where workspace_id = p_workspace_id
      and job_id = p_job_id
