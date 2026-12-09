@@ -42,29 +42,6 @@ export interface RuntimeResult {
   streaming: { requested: StreamingMode; used: false; downgraded: boolean };
 }
 
-export class RuntimeError extends Error {
-  code: string;
-  constructor(code: string, message: string);
-}
-
-export class BudgetLedger {
-  reserve(input: { tenantId: string; amountUsd: number; budgetUsd: number; idempotencyKey: string }): object;
-  reconcile(reservation: object, actualCostUsd: number): { reservedUsd: number; spentUsd: number };
-  release(reservation: object): boolean;
-  snapshot(tenantId: string): { limitUsd: number; reservedUsd: number; spentUsd: number; availableUsd: number };
-}
-
-export function transitionToolCall<T extends ToolCallRecord>(toolCall: T, nextState: ToolCallRecord["state"]): T;
-export function createFakeProvider(): RuntimeProvider;
-export function createFakeProviderLegacyType(): {
-  readonly capabilities: { streaming: boolean; structuredOutput: boolean; toolCalling: boolean; contextWindow: number };
-  readonly calls: number;
-  generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
-    output: string;
-    usage: { inputTokens: number; outputTokens: number };
-    providerRequestId: string;
-  }>;
-};
 export interface RuntimeModelProfile {
   id: string;
   provider: string;
@@ -83,6 +60,22 @@ export interface RuntimeProvider {
   }>;
 }
 
+export class RuntimeError extends Error {
+  code: string;
+  constructor(code: string, message: string);
+}
+
+export class BudgetLedger {
+  reserve(input: { tenantId: string; amountUsd: number; budgetUsd: number; idempotencyKey: string }): object;
+  reconcile(reservation: object, actualCostUsd: number): { reservedUsd: number; spentUsd: number };
+  release(reservation: object): boolean;
+  snapshot(tenantId: string): { limitUsd: number; reservedUsd: number; spentUsd: number; availableUsd: number };
+}
+
+export function transitionToolCall<T extends ToolCallRecord>(toolCall: T, nextState: ToolCallRecord["state"]): T;
+
+export function createFakeProvider(): RuntimeProvider & { readonly calls: number };
+
 export function createLangChainProvider(options: {
   model: { invoke(input: unknown, options?: { signal?: AbortSignal }): Promise<{ content: unknown; usage_metadata?: unknown; response_metadata?: unknown; id?: string }> };
   contextWindow: number;
@@ -94,7 +87,7 @@ export function createLocalRuntime(options?: {
   ledger?: BudgetLedger;
   profile?: RuntimeModelProfile;
 }): {
-  provider: ReturnType<typeof createFakeProvider>;
+  provider: RuntimeProvider;
   ledger: BudgetLedger;
   run(request: RuntimeRequest, options?: { signal?: AbortSignal }): Promise<RuntimeResult>;
 };
