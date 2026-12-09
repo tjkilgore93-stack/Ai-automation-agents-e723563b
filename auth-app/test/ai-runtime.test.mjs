@@ -165,3 +165,30 @@ test("LangChain adapter fails closed when usage metadata is absent", async () =>
   assert.equal(runtime.ledger.snapshot("tenant-a").reservedUsd, 0);
   assert.equal(runtime.ledger.snapshot("tenant-a").spentUsd, 0);
 });
+
+
+test("LangChain runtime rejects an output cap that differs from the configured model cap before dispatch", async () => {
+  const { createLangChainProvider } = await import("../lib/ai-runtime/langchain-provider.mjs");
+  let calls = 0;
+  const provider = createLangChainProvider({
+    contextWindow: 4096,
+    maxOutputTokens: 128,
+    model: { async invoke() { calls += 1; return { content: "Should not run.", usage_metadata: { input_tokens: 1, output_tokens: 2 } }; } },
+  });
+  const runtime = createLocalRuntime({
+    provider,
+    profile: {
+      id: "test-chat-model",
+      provider: "test",
+      model: "test-chat-model",
+      inputUsdPerMillionTokens: 1,
+      outputUsdPerMillionTokens: 2,
+      capabilities: provider.capabilities,
+    },
+  });
+  await assert.rejects(
+    runtime.run(request({ modelProfile: "test-chat-model" })),
+    { code: "OUTPUT_LIMIT_MISMATCH" },
+  );
+  assert.equal(calls, 0);
+});
