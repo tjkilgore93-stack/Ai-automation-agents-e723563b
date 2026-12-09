@@ -9,7 +9,7 @@ on:
       - 'auth-app/**'
       - '.github/workflows/hyperfya-auth-ci.yml'
 
-# This workflow builds and tests only; it does not deploy or need write access.
+# Build and test only. No deployment permissions or production credentials.
 permissions:
   contents: read
 
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: auth-app
@@ -30,13 +30,56 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-fund
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
       - name: Runtime contract tests
         run: npm run test:runtime
       - name: Workspace authorization tests
         run: npm run test:workspace
       - name: Auth failure classification tests
         run: npm run test:auth
+      - name: Migration contract tests
+        run: npm run test:migrations && npm run test:invitations
+      - name: Tenant authorization and bootstrap tests
+        run: npm run test:tenant && npm run test:slug && npm run test:bootstrap
+      - name: Start disposable Supabase-compatible PostgreSQL
+        run: |
+          docker run --detach --name hyperfya-pgtap \
+            --env POSTGRES_PASSWORD=postgres \
+            --env POSTGRES_DB=hyperfya_test \
+            --publish 5432:5432 \
+            supabase/postgres:17.12.0.006 \
+            postgres -c config_file=/etc/postgresql/postgresql.conf
+          for attempt in {1..60}; do
+            if docker exec hyperfya-pgtap pg_isready -U postgres -d hyperfya_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs hyperfya-pgtap
+          exit 1
+      - name: Apply disposable Supabase compatibility scaffold and migrations
+        run: |
+          docker cp supabase/tests/ci_supabase_compatibility_bootstrap.sql hyperfya-pgtap:/tmp/ci-bootstrap.sql
+          docker cp supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql hyperfya-pgtap:/tmp/001-foundation.sql
+          docker cp supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql hyperfya-pgtap:/tmp/002-invitations.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
+      - name: Execute tenant RLS and privilege pgTAP suite
+        run: |
+          docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
+          test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/tenant_workspace_rls.test.sql)"
+          printf '%s\n' "$test_output"
+          if grep -Eq '^not ok ' <<< "$test_output"; then
+            echo "pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Eq '^1\.\.43$' <<< "$test_output"; then
+            echo "pgTAP did not report the expected 43-test plan."
+            exit 1
+          fi
       - name: Type-check
         run: npm run typecheck
       - name: Build

@@ -25,7 +25,7 @@ Open http://localhost:3000. Routes: `/login`, `/signup`, and authenticated `/das
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: project publishable key (required)
 - `NEXT_PUBLIC_SITE_URL`: exact public base URL, with no trailing slash; use `https://hyperfya.com` only after the auth app is deployed at the root domain. Keep `http://localhost:3000` for local development.
 
-Never add a Supabase service-role/secret key to this app or any `NEXT_PUBLIC_*` variable.
+Never place a Supabase service-role/secret key in browser code or any `NEXT_PUBLIC_*` variable. `SUPABASE_SERVICE_ROLE_KEY`, if configured, is server-only.
 
 ## Production deployment (Cloudflare Workers)
 
@@ -98,21 +98,44 @@ Keep email confirmation enabled. Verify the template and redirect allowlist matc
 - Email/password sign-up and sign-in; email confirmation is exchanged in `/auth/confirm`; logout is a server action.
 - Redirect destinations are restricted to relative same-origin paths.
 - Profile rows are protected by RLS policies that bind each row to `auth.uid()`, including both `USING` and `WITH CHECK` for updates.
-- No service-role key is used by the app.
+- Workspace creation uses a server-only Supabase service-role client after checking the signed-in user's current active `founder` role. The secret is read only from `SUPABASE_SERVICE_ROLE_KEY` in server runtime code; it must never use a `NEXT_PUBLIC_*` name or enter browser bundles.
+- The database provisioning RPC is executable only by `service_role`; it atomically creates the workspace and its initial `owner` membership. No browser-facing role or user ID is trusted for authorization.
+- The service-role environment variable is optional for local auth-only development and must be configured as a server secret before founder workspace provisioning is enabled.
 
 The `profiles` table and row-level-security policies have been applied to project `yxrspvibmnfgnytijedd`. The SQL migration is included in `supabase/migrations/` for source control.
 
 ## Launch checklist
 
-1. Deploy the `auth-app/` Vercel project and confirm the selected domain is serving this app over HTTPS.
-2. Set the three Production environment variables and redeploy after changes.
-3. Configure Supabase Site URL, allowed redirect URLs, and the confirmation email template as above.
-4. Run `npm run typecheck` and `npm run build` locally or confirm the GitHub Actions workflow passes.
-5. Test a new account end-to-end: signup, receive email, click confirmation, reach dashboard, save profile, log out, and verify a logged-out browser is redirected away from `/dashboard`.
-6. Test login and logout again in production. Do not call the flow launch-ready until real email delivery and callback behavior have been confirmed.
+1. Complete the compatibility review and a preview-only Cloudflare Worker build from the `auth-app/` root directory using the distinct Worker name `hyperfya-auth`.
+2. Configure preview-only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `NEXT_PUBLIC_SITE_URL`; add `SUPABASE_SERVICE_ROLE_KEY` only as a server secret if founder provisioning is being tested.
+3. Configure the Supabase preview callback URL and confirmation email template for the exact preview origin. Do not broaden production redirect allowlists.
+4. Run `npm run test:all`, `npm run typecheck`, and `npm run build`; run the PostgreSQL/pgTAP suite in an isolated Supabase-compatible environment.
+5. Test signup, confirmation email delivery, callback, login, logout, profile update, founder bootstrap, workspace creation, tenant switching, suspended access, and cross-tenant denial with separate disposable accounts.
+6. Verify rollback and backup/restore procedures. Keep the preview on its `workers.dev` URL until the compatibility, security, email, and operational checks pass.
+7. Production environment variables, the `auth.hyperfya.com` custom domain, DNS changes, production migrations, and production deployment each require a separate explicit approval.
 
-The repository editing connection cannot itself configure DNS, create a Vercel project, set Supabase dashboard Auth URL settings, or verify live email delivery; those external steps require access to the respective dashboards.
+The repository editing connection cannot itself configure Cloudflare or Supabase dashboard settings, deliver test email, bind DNS, or verify a live preview Worker. Those steps require access to the respective services and must be verified in their dashboards.
 
+
+## Tenant workspace foundation (draft implementation)
+
+### First-founder bootstrap
+
+The first founder role is not self-assigned during signup. After the founder has completed email-confirmed signup, a trusted project operator must review and manually run `supabase/operations/bootstrap-founder.sql` in the intended Hyperfya Auth project after replacing its email placeholder. The script refuses to run if an active founder already exists or the matching auth user is missing. It is an operational seed, not a migration, and has not been executed. Do not put the founder's email into source control.
+
+The tenant workspace foundation is being developed in draft PR #53 and is not applied to any Supabase project.
+
+- A workspace has a unique normalized slug and active/suspended status.
+- Membership roles are `owner`, `employee`, and `customer`; only active memberships in active workspaces authorize workspace visibility.
+- Authenticated users receive read-only SELECT grants. RLS limits workspace rows to active members and membership rows to the signed-in user.
+- The dashboard resolves the current user's memberships server-side. A workspace query parameter selects from that authorized list; it does not grant access.
+- Workspace creation is exposed only to a signed-in user whose current database-backed global role is active `founder`.
+- The action calls a server-only service-role client. The database RPC independently checks the caller's supplied user ID against an active founder row in `workspace_roles`, then creates the workspace and initial `owner` membership in one transaction.
+- The RPC is executable only by `service_role`. The service-role key must be configured as a server secret and must never be exposed to the browser.
+- A service-role-only membership lifecycle RPC supports owner-authorized suspension/reactivation, locks the parent workspace to serialize owner changes, protects the last active owner, and appends an audit event in the same transaction. No browser-facing membership management action or roster UI is exposed yet.
+- Employee/customer invitations and onboarding are not implemented; those require workspace-bound single-use tokens, email delivery, rate limiting, enumeration resistance, and acceptance tests.
+
+Before enabling this feature, apply the reviewed migrations only to a disposable Supabase environment, run the pgTAP suite, and verify founder/non-founder provisioning behavior. Production migration and deployment remain separate approval gates.
 
 ## Workspace analytics access (implementation status)
 
@@ -129,4 +152,22 @@ The server verifies the Supabase session with `auth.getClaims()` and derives ide
 
 **Metrics are not connected yet.** The existing funnel persists leads, orders, and subscriptions in its own JSON store; the auth Supabase project has no conversion, attribution, or analytics tables. The new pages intentionally display no invented figures. A separate source-of-truth and metric RLS design is required before adding real metrics or employee comparisons.
 
-Run `npm run test:workspace`, `npm run test:auth`, `npm run typecheck`, and `npm run build` from `auth-app/`. CI includes both authorization and auth-failure tests. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
+Run `npm run test:all`, `npm run typecheck`, and `npm run build` from `auth-app/`. The tenant pgTAP suite is separate and must run against an isolated Supabase-compatible PostgreSQL environment. This work changes repository code only; it does not apply the migration, assign production roles, alter production data, or deploy the app.
+
+
+## Workspace invitations and owner controls
+
+The draft tenant foundation includes an owner-only team page at `/dashboard/team` for an active workspace owner. It lists the workspace membership roster, supports membership suspension/reactivation through the trusted RPC, creates employee/customer invitations, and allows pending invitations to be revoked.
+
+Invitation acceptance is available at `/invite/accept?token=...`. The server generates a 256-bit random token, stores only its SHA-256 hash, and emails the raw token link through Resend. Acceptance requires an authenticated account. The server uses the Supabase Auth Admin get-user-by-ID endpoint to verify the signed-in user's email and email-confirmed timestamp, then passes that verified email to the service-role RPC for matching. The RPC does not query the protected `auth.users` schema. The invited role is loaded from the database record; it is never accepted from the browser. Signup and email confirmation preserve the invitation return path.
+
+Required server-only configuration for sending invitations:
+
+- `SUPABASE_SERVICE_ROLE_KEY`: service-role key, never expose to browser code.
+- `RESEND_API_KEY`: Resend API key.
+- `RESEND_FROM_EMAIL`: sender identity from a domain verified with Resend.
+- `NEXT_PUBLIC_SITE_URL`: public base URL used to construct invitation links.
+
+Privileged service-role RPCs run as invoker with explicit server-only table grants; the two RLS predicate helpers that require SECURITY DEFINER bind access to auth.uid(). The database enforces a maximum of 20 invitation creations per owner per workspace per rolling hour. Email delivery failure triggers a best-effort transactional revocation of the pending invitation; verify the resulting status before retrying. Idempotent retries intentionally do not send a newly generated token for an existing invitation, because the original raw token is not stored and cannot be reconstructed.
+
+The invitation migration, RPCs, and UI are still draft code until the migration is executed on disposable PostgreSQL and the full auth, email, concurrency, RLS, rate-limit, and cross-tenant acceptance suites pass. Do not configure production email credentials or apply the migration to production as part of preview validation.
