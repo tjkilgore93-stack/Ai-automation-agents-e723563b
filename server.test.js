@@ -404,23 +404,23 @@ test('lead-agent intake asks for missing evidence instead of assigning a low-fit
   assert.equal(data.requiresHumanApproval, true);
 });
 
-test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
+test('homepage serves one Hyperfya business automation landing page with lead-agent form hooks', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /Turn missed calls into/);
+  assert.match(html, /Turn repetitive work into/);
   assert.match(html, /Managed Growth/);
   assert.match(html, /Discuss managed service/);
   assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
   assert.equal(html.split('</html>').length - 1, 1);
-  assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
+  assert.equal((html.match(/id="lead-agent-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
+  assert.ok(appScript.includes("document.querySelector('#lead-agent-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
