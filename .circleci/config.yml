@@ -153,7 +153,7 @@ jobs:
               exit 1
             fi
             if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
-              echo "Automation engine pgTAP did not report the expected 41-test plan."
+              echo "Automation engine pgTAP did not report the expected 50-test plan."
               exit 1
             fi
       - run:
@@ -198,7 +198,7 @@ jobs:
               exit 1
             fi
             if ! grep -Fxq '1..41' <<< "$ai_test_output"; then
-              echo "AI qualification pgTAP did not report the expected 50-test plan."
+              echo "AI qualification pgTAP did not report the expected 41-test plan."
               exit 1
             fi
       - run:
