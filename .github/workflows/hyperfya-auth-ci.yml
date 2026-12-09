@@ -43,6 +43,8 @@ jobs:
         run: npm run test:migrations && npm run test:invitations
       - name: Tenant authorization and bootstrap tests
         run: npm run test:tenant && npm run test:slug && npm run test:bootstrap
+      - name: CRM request validation tests
+        run: npm run test:crm-validation
       - name: Start disposable Supabase-compatible PostgreSQL
         run: |
           docker run --detach --name hyperfya-pgtap \
@@ -64,9 +66,11 @@ jobs:
           docker cp supabase/tests/ci_supabase_compatibility_bootstrap.sql hyperfya-pgtap:/tmp/ci-bootstrap.sql
           docker cp supabase/migrations/20261207100000_create_tenant_workspace_foundation.sql hyperfya-pgtap:/tmp/001-foundation.sql
           docker cp supabase/migrations/20261207120000_workspace_invitation_lifecycle.sql hyperfya-pgtap:/tmp/002-invitations.sql
+          docker cp supabase/migrations/20261207140000_hyperfya_crm_data_foundation.sql hyperfya-pgtap:/tmp/003-crm.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
+          docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/003-crm.sql
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
@@ -76,8 +80,21 @@ jobs:
             echo "pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Eq '^1\.\.43$' <<< "$test_output"; then
+          if ! grep -Fxq '1..43' <<< "$test_output"; then
             echo "pgTAP did not report the expected 43-test plan."
+            exit 1
+          fi
+      - name: Execute CRM tenant isolation pgTAP suite
+        run: |
+          docker cp supabase/tests/hyperfya_crm_rls.test.sql hyperfya-pgtap:/tmp/hyperfya_crm_rls.test.sql
+          crm_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_crm_rls.test.sql)"
+          printf '%s\n' "$crm_test_output"
+          if grep -Eq '^not ok ' <<< "$crm_test_output"; then
+            echo "CRM pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          if ! grep -Fxq '1..37' <<< "$crm_test_output"; then
+            echo "CRM pgTAP did not report the expected 33-test plan."
             exit 1
           fi
       - name: Type-check
