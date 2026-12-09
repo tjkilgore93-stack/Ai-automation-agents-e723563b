@@ -4,12 +4,13 @@ import { createLangChainProvider } from "../lib/ai-runtime/langchain-provider.mj
 
 test("requires an injected LangChain model and verified context window", () => {
   assert.throws(() => createLangChainProvider({}), /invoke\(\) method/);
-  assert.throws(() => createLangChainProvider({ model: { invoke() {} }, contextWindow: 0 }), /contextWindow/);
+  assert.throws(() => createLangChainProvider({ model: { invoke() {} }, contextWindow: 0, maxOutputTokens: 1 }), /contextWindow/);
 });
 
 test("converts text blocks and reads current token usage metadata", async () => {
   const provider = createLangChainProvider({
     contextWindow: 8192,
+    maxOutputTokens: 128,
     model: {
       async invoke(messages, options) {
         assert.deepEqual(messages, [["human", "Test"]]);
