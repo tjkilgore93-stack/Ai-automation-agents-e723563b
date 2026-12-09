@@ -18,7 +18,7 @@ export interface RuntimeRequest {
   actorId: string;
   agentId: string;
   idempotencyKey: string;
-  modelProfile: "fake-small";
+  modelProfile: string;
   messages: RuntimeMessage[];
   responseMode?: "text";
   streaming?: StreamingMode;
@@ -55,7 +55,8 @@ export class BudgetLedger {
 }
 
 export function transitionToolCall<T extends ToolCallRecord>(toolCall: T, nextState: ToolCallRecord["state"]): T;
-export function createFakeProvider(): {
+export function createFakeProvider(): RuntimeProvider;
+export function createFakeProviderLegacyType(): {
   readonly capabilities: { streaming: boolean; structuredOutput: boolean; toolCalling: boolean; contextWindow: number };
   readonly calls: number;
   generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
@@ -64,7 +65,35 @@ export function createFakeProvider(): {
     providerRequestId: string;
   }>;
 };
-export function createLocalRuntime(options?: { provider?: ReturnType<typeof createFakeProvider>; ledger?: BudgetLedger }): {
+export interface RuntimeModelProfile {
+  id: string;
+  provider: string;
+  model: string;
+  inputUsdPerMillionTokens: number;
+  outputUsdPerMillionTokens: number;
+  capabilities: { streaming: boolean; structuredOutput: boolean; toolCalling: boolean; contextWindow: number };
+}
+
+export interface RuntimeProvider {
+  readonly capabilities: RuntimeModelProfile["capabilities"];
+  generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
+    output: string;
+    usage: { inputTokens: number; outputTokens: number };
+    providerRequestId: string;
+  }>;
+}
+
+export function createLangChainProvider(options: {
+  model: { invoke(input: unknown, options?: { signal?: AbortSignal }): Promise<{ content: unknown; usage_metadata?: unknown; response_metadata?: unknown; id?: string }> };
+  contextWindow: number;
+  providerName?: string;
+}): RuntimeProvider;
+
+export function createLocalRuntime(options?: {
+  provider?: RuntimeProvider;
+  ledger?: BudgetLedger;
+  profile?: RuntimeModelProfile;
+}): {
   provider: ReturnType<typeof createFakeProvider>;
   ledger: BudgetLedger;
   run(request: RuntimeRequest, options?: { signal?: AbortSignal }): Promise<RuntimeResult>;
