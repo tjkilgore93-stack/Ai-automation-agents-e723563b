@@ -53,6 +53,7 @@ export interface RuntimeModelProfile {
 
 export interface RuntimeProvider {
   readonly capabilities: RuntimeModelProfile["capabilities"];
+  readonly maxOutputTokens?: number;
   generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
     output: string;
     usage: { inputTokens: number; outputTokens: number };
@@ -79,6 +80,7 @@ export function createFakeProvider(): RuntimeProvider & { readonly calls: number
 export function createLangChainProvider(options: {
   model: { invoke(input: unknown, options?: { signal?: AbortSignal }): Promise<{ content: unknown; usage_metadata?: unknown; response_metadata?: unknown; id?: string }> };
   contextWindow: number;
+  maxOutputTokens: number;
   providerName?: string;
 }): RuntimeProvider;
 
