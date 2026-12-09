@@ -145,7 +145,7 @@ begin
   end if;
 
   update public.lead_ai_usage_daily
-     set usage_count = pg_catalog.greatest(usage_count - 1, 0),
+     set usage_count = greatest(usage_count - 1, 0),
          updated_at = pg_catalog.now()
    where workspace_id = p_workspace_id
      and usage_date = v_usage_date;
