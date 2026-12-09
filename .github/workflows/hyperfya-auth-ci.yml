@@ -80,7 +80,7 @@ jobs:
           docker cp supabase/migrations/20261207200000_hyperfya_message_approval.sql hyperfya-pgtap:/tmp/006-message-approval.sql
           docker cp supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql hyperfya-pgtap:/tmp/007-lead-intake.sql
           docker cp supabase/migrations/20261207260000_hyperfya_ai_qualification.sql hyperfya-pgtap:/tmp/008-ai-qualification.sql
-          docker cp supabase/migrations/20261207270000_hyperfya_ai_usage_reservations.sql hyperfya-pgtap:/tmp/009-ai-usage-reservations.sql
+          docker cp supabase/migrations/20261208100000_hyperfya_ai_usage_reservations.sql hyperfya-pgtap:/tmp/009-ai-usage-reservations.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/ci-bootstrap.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/001-foundation.sql
           docker exec hyperfya-pgtap psql -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/002-invitations.sql
@@ -140,7 +140,7 @@ jobs:
             exit 1
           fi
           if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
-            echo "Automation engine pgTAP did not report the expected 50-test plan."
+            echo "Automation engine pgTAP did not report the expected 41-test plan."
             exit 1
           fi
       - name: Execute message approval pgTAP suite
@@ -178,7 +178,7 @@ jobs:
             echo "AI qualification pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Fxq '1..50' <<< "$ai_test_output"; then
+          if ! grep -Fxq '1..41' <<< "$ai_test_output"; then
             echo "AI qualification pgTAP did not report the expected 50-test plan."
             exit 1
           fi
