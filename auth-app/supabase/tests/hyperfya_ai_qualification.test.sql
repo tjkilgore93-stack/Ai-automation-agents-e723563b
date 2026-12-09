@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(41);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -31,6 +31,19 @@ select has_column('public','lead_ai_assessments','input_hash','AI assessment sto
 select has_column('public','lead_ai_assessments','response_draft','AI assessment stores a reviewable response suggestion');
 
 select has_table('public','lead_ai_usage_daily','AI usage counter table exists');
+select has_table('public','lead_ai_usage_reservations','AI usage reservation ledger exists');
+select ok(
+ not has_function_privilege('anon','public.claim_lead_ai_usage_slot_for_job(uuid,uuid,integer,integer)','EXECUTE')
+ and not has_function_privilege('authenticated','public.claim_lead_ai_usage_slot_for_job(uuid,uuid,integer,integer)','EXECUTE')
+ and has_function_privilege('service_role','public.claim_lead_ai_usage_slot_for_job(uuid,uuid,integer,integer)','EXECUTE'),
+ 'only the server role can reserve usage for a claimed AI job'
+);
+select ok(
+ not has_function_privilege('anon','public.release_lead_ai_usage_slot_for_job(uuid,uuid,integer)','EXECUTE')
+ and not has_function_privilege('authenticated','public.release_lead_ai_usage_slot_for_job(uuid,uuid,integer)','EXECUTE')
+ and has_function_privilege('service_role','public.release_lead_ai_usage_slot_for_job(uuid,uuid,integer)','EXECUTE'),
+ 'only the server role can release an unspent AI usage reservation'
+);
 select has_table('public','lead_ai_processing_runs','AI processing authorization audit table exists');
 select ok(
  (select relrowsecurity from pg_class where oid='public.lead_ai_processing_runs'::regclass)
