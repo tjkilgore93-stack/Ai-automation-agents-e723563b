@@ -114,7 +114,10 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
     .order('id', { ascending: false })
     .limit(1)
     .maybeSingle()
-  if (currentConsentError) throw new Error('AI_CONSENT_RECHECK_FAILED')
+  if (currentConsentError) {
+    await releaseAiUsageSlot(admin, job)
+    throw new Error('AI_CONSENT_RECHECK_FAILED')
+  }
   if (!currentConsent?.granted
     || currentConsent.id !== consent.id
     || !['email', 'phone', 'sms'].includes(currentConsent.channel)) {
@@ -136,6 +139,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
       await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
       return 'skipped'
     }
+    await releaseAiUsageSlot(admin, job)
     throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
   }
   const authorization = Array.isArray(authorizationRows) ? authorizationRows[0] : authorizationRows
