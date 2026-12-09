@@ -15,7 +15,7 @@ This directory contains the first local-only runtime contract and deterministic 
 From `auth-app/` on Node.js 22+:
 
 ```sh
-node --test ./test/ai-runtime.test.mjs
+npm run test:runtime
 npm run typecheck
 ```
 
