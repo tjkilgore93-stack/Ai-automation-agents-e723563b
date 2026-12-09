@@ -78,7 +78,7 @@ export function transitionToolCall<T extends ToolCallRecord>(toolCall: T, nextSt
 export function createFakeProvider(): RuntimeProvider & { readonly calls: number };
 
 export function createLangChainProvider(options: {
-  model: { invoke(input: unknown, options?: { signal?: AbortSignal }): Promise<{ content: unknown; usage_metadata?: unknown; response_metadata?: unknown; id?: string }> };
+  model: { invoke(input: any, options?: any): Promise<any> };
   contextWindow: number;
   maxOutputTokens: number;
   providerName?: string;
