@@ -325,6 +325,85 @@ test('subscription checkout creates a Stripe subscription session using its own 
   }
 });
 
+test('lead-agent intake stores a deterministic assessment without external calls', async () => {
+  const originalFetch = globalThis.fetch;
+  let externalCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://')) externalCalls += 1;
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/lead-agent/intake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `lead-agent-${Date.now()}@example.com`,
+        consent: true,
+        businessName: 'Northside Services',
+        businessType: 'Home services',
+        problem: 'New customer inquiries are being missed after business hours.',
+        desiredOutcome: 'Capture each inquiry and make the next action clear to our team.',
+        timeline: 'immediate',
+        role: 'decision_maker',
+        requestedNextStep: 'consultation',
+        source: 'hyperfya-automation-audit'
+      })
+    });
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.equal(data.score, 100);
+    assert.equal(data.route, 'priority_review');
+    assert.equal(data.requiresHumanApproval, true);
+    assert.deepEqual(data.missingFields, []);
+    assert.match(data.message, /No automated message or appointment has been sent/);
+    assert.equal(externalCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('lead-agent intake rejects missing consent and invalid choices', async () => {
+  const base = {
+    email: `lead-agent-invalid-${Date.now()}@example.com`,
+    businessType: 'Professional services',
+    problem: 'Manual intake is slowing down new customer requests.',
+    desiredOutcome: 'Route each request to the right person.',
+    timeline: 'within_30_days',
+    role: 'decision_maker',
+    requestedNextStep: 'audit'
+  };
+  const missingConsent = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, consent: false })
+  });
+  assert.equal(missingConsent.response.status, 400);
+  assert.match(missingConsent.data.error, /Explicit consent is required/);
+
+  const invalidChoice = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, consent: true, timeline: 'sometime' })
+  });
+  assert.equal(invalidChoice.response.status, 400);
+  assert.match(invalidChoice.data.error, /timeline/);
+});
+
+test('lead-agent intake asks for missing evidence instead of assigning a low-fit route', async () => {
+  const { response, data } = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: `lead-agent-incomplete-${Date.now()}@example.com`,
+      consent: true
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.equal(data.route, 'needs_more_information');
+  assert.deepEqual(data.missingFields, ['businessType', 'problem', 'desiredOutcome']);
+  assert.equal(data.requiresHumanApproval, true);
+});
+
 test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
