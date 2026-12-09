@@ -41,7 +41,7 @@ The email and consent fields are mandatory. Missing business type, problem, or d
 
 Initial routing bands are provisional: 75–100 priority review; 50–74 audit/consultation review; 25–49 nurture review; below 25 human review. Incomplete required details take precedence and route to `needs_more_information`.
 
-These are transparent operating hypotheses, not validated conversion predictors. Review real pilot outcomes before treating scores or thresholds as commercial truth.
+These are transparent operating hypotheses, not validated conversion predictors. Review real pilot outcomes before treating scores or thresholds as commercial truth. A `nurture_review` route is an internal review label only; it does not authorize marketing enrollment or automated follow-up. The form consent is limited to responding to the submitted audit request.
 
 ## Safety and privacy boundaries
 
