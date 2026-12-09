@@ -1,5 +1,6 @@
 const MODEL_PROFILES = Object.freeze({
   "fake-small": Object.freeze({
+    id: "fake-small",
     provider: "fake",
     model: "deterministic-test-model",
     inputUsdPerMillionTokens: 0.1,
@@ -150,7 +151,7 @@ function validateRequest(request, profile) {
     throw new RuntimeError("INVALID_STREAMING_MODE", "Streaming must be disabled, preferred, or required.");
   }
   if ((request.responseMode ?? "text") !== "text") {
-    throw new RuntimeError("UNSUPPORTED_RESPONSE_MODE", "The Phase A fake provider supports text responses only.");
+    throw new RuntimeError("UNSUPPORTED_RESPONSE_MODE", "The configured provider supports text responses only.");
   }
   return { inputTokens: estimateTokens(request.messages.map((m) => m.content).join("\n")) };
 }
