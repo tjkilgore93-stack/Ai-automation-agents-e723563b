@@ -37,6 +37,15 @@ async function complete(admin: ReturnType<typeof createAdminClient>, job: Record
   if (error || data !== true) throw new Error('AUTOMATION_JOB_COMPLETION_FAILED')
 }
 
+async function releaseAiUsageSlot(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
+  const { error } = await admin.rpc('release_lead_ai_usage_slot_for_job', {
+    p_workspace_id: job.workspace_id,
+    p_job_id: job.id,
+    p_attempt_number: job.attempts,
+  })
+  if (error) throw new Error('AI_USAGE_SLOT_RELEASE_FAILED')
+}
+
 async function processQualificationSummary(admin: ReturnType<typeof createAdminClient>, job: Record<string, any>) {
   const { data: lead, error: leadError } = await admin.from('leads')
     .select('status,first_name,last_name,service_requested,message')
@@ -54,7 +63,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   }
 
   const { data: consent, error: consentError } = await admin.from('lead_consents')
-    .select('granted,channel')
+    .select('id,granted,channel')
     .eq('workspace_id', job.workspace_id)
     .eq('lead_id', job.lead_id)
     .eq('purpose', 'ai_processing')
@@ -81,8 +90,10 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 1000) {
     throw new Error('AI_DAILY_LIMIT_CONFIGURATION_INVALID')
   }
-  const { data: usageSlot, error: usageError } = await admin.rpc('claim_lead_ai_usage_slot', {
+  const { data: usageSlot, error: usageError } = await admin.rpc('claim_lead_ai_usage_slot_for_job', {
     p_workspace_id: job.workspace_id,
+    p_job_id: job.id,
+    p_attempt_number: job.attempts,
     p_daily_limit: dailyLimit,
   })
   if (usageError) throw new Error('AI_DAILY_LIMIT_CHECK_FAILED')
@@ -107,6 +118,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   if (!currentConsent?.granted
     || currentConsent.id !== consent.id
     || !['email', 'phone', 'sms'].includes(currentConsent.channel)) {
+    await releaseAiUsageSlot(admin, job)
     await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_CHANGED_BEFORE_PROVIDER_REQUEST' })
     return 'skipped'
   }
@@ -120,6 +132,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   })
   if (authorizationError) {
     if (authorizationError.code === '42501') {
+      await releaseAiUsageSlot(admin, job)
       await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_NOT_GRANTED' })
       return 'skipped'
     }
@@ -127,6 +140,7 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   }
   const authorization = Array.isArray(authorizationRows) ? authorizationRows[0] : authorizationRows
   if (!authorization || !['email', 'phone', 'sms'].includes(authorization.authorized_channel)) {
+    await releaseAiUsageSlot(admin, job)
     throw new Error('AI_PROCESSING_AUTHORIZATION_FAILED')
   }
 
@@ -162,6 +176,13 @@ async function processQualificationSummary(admin: ReturnType<typeof createAdminC
   })
   if (saveError) {
     if (saveError.code === '42501') {
+      const { error: revokedRunError } = await admin.from('lead_ai_processing_runs')
+        .update({ status: 'revoked_during_processing', completed_at: new Date().toISOString() })
+        .eq('workspace_id', job.workspace_id)
+        .eq('job_id', job.id)
+        .eq('attempt_number', job.attempts)
+        .in('status', ['started', 'revoked_during_processing'])
+      if (revokedRunError) throw new Error('AI_PROCESSING_RUN_REVOCATION_FAILED')
       await complete(admin, job, { status: 'skipped', reason: 'AI_PROCESSING_CONSENT_REVOKED' })
       return 'skipped'
     }
