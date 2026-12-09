@@ -231,7 +231,8 @@ export function createLocalRuntime({
       try {
         throwIfAborted(signal);
         const result = await provider.generate({ messages: request.messages, signal });
-        throwIfAborted(signal);
+        // Once a provider returns a billable response, reconcile it even if cancellation
+        // was signalled while the provider was finishing.
         const actualCostUsd = (result.usage.inputTokens * profile.inputUsdPerMillionTokens +
           result.usage.outputTokens * profile.outputUsdPerMillionTokens) / 1_000_000;
         ledger.reconcile(reservation, actualCostUsd);
