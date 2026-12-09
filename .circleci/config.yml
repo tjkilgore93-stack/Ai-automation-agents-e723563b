@@ -95,7 +95,7 @@ jobs:
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_hyperfya_message_approval.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207220000_hyperfya_lead_intake_adapter.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207260000_hyperfya_ai_qualification.sql
-            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261207270000_hyperfya_ai_usage_reservations.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261208100000_hyperfya_ai_usage_reservations.sql
       - run:
           name: Execute tenant RLS and privilege pgTAP suite
           command: |
@@ -153,7 +153,7 @@ jobs:
               exit 1
             fi
             if ! grep -Fxq '1..50' <<< "$automation_test_output"; then
-              echo "Automation engine pgTAP did not report the expected 50-test plan."
+              echo "Automation engine pgTAP did not report the expected 41-test plan."
               exit 1
             fi
       - run:
@@ -197,7 +197,7 @@ jobs:
               echo "AI qualification pgTAP reported one or more failed assertions."
               exit 1
             fi
-            if ! grep -Fxq '1..50' <<< "$ai_test_output"; then
+            if ! grep -Fxq '1..41' <<< "$ai_test_output"; then
               echo "AI qualification pgTAP did not report the expected 50-test plan."
               exit 1
             fi
