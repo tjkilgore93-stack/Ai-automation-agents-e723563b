@@ -114,7 +114,7 @@ function estimateTokens(text) {
   return Math.ceil(text.length / 4);
 }
 
-function validateRequest(request) {
+function validateRequest(request, profile) {
   if (!request || typeof request !== "object") {
     throw new RuntimeError("INVALID_REQUEST", "A runtime request object is required.");
   }
@@ -123,8 +123,8 @@ function validateRequest(request) {
       throw new RuntimeError("INVALID_REQUEST", `${field} is required and must be a non-empty string.`);
     }
   }
-  if (request.modelProfile !== "fake-small") {
-    throw new RuntimeError("UNKNOWN_MODEL_PROFILE", "Only the deterministic fake-small profile is available in Phase A.");
+  if (request.modelProfile !== profile.id) {
+    throw new RuntimeError("UNKNOWN_MODEL_PROFILE", "The requested model profile does not match the server-configured runtime profile.");
   }
   if (!Array.isArray(request.messages) || request.messages.length === 0 || request.messages.length > 100) {
     throw new RuntimeError("INVALID_MESSAGES", "Provide between 1 and 100 messages.");
@@ -189,13 +189,22 @@ export function createFakeProvider() {
   };
 }
 
-export function createLocalRuntime({ provider = createFakeProvider(), ledger = new BudgetLedger() } = {}) {
+export function createLocalRuntime({
+  provider = createFakeProvider(),
+  ledger = new BudgetLedger(),
+  profile = MODEL_PROFILES["fake-small"],
+} = {}) {
+  if (!profile || typeof profile.id !== "string" || !profile.id ||
+      !Number.isFinite(profile.inputUsdPerMillionTokens) || profile.inputUsdPerMillionTokens < 0 ||
+      !Number.isFinite(profile.outputUsdPerMillionTokens) || profile.outputUsdPerMillionTokens < 0 ||
+      !Number.isInteger(profile.capabilities?.contextWindow) || profile.capabilities.contextWindow < 1) {
+    throw new RuntimeError("INVALID_MODEL_PROFILE", "A server-configured model profile with verified pricing and context limits is required.");
+  }
   return {
     provider,
     ledger,
     async run(request, { signal } = {}) {
-      const { inputTokens } = validateRequest(request);
-      const profile = MODEL_PROFILES[request.modelProfile];
+      const { inputTokens } = validateRequest(request, profile);
       if (inputTokens + request.limits.maxOutputTokens > profile.capabilities.contextWindow) {
         throw new RuntimeError("CONTEXT_LIMIT", "The request exceeds the selected model profile context window.");
       }
