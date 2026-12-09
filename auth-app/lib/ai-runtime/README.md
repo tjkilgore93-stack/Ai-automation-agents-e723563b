@@ -43,6 +43,7 @@ import { createLocalRuntime, createLangChainProvider } from "./runtime.mjs";
 const provider = createLangChainProvider({
   model: injectedLangChainChatModel,
   contextWindow: verifiedContextWindow,
+  maxOutputTokens: 256,
 });
 const runtime = createLocalRuntime({
   provider,
