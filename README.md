@@ -39,7 +39,8 @@ npm test
 - `/api/subscription/checkout` creates a recurring Stripe Checkout session using `STRIPE_SUBSCRIPTION_PRICE_ID`; it fails closed with HTTP 503 until configured and never returns a demo payment URL.
 - Configure the Stripe webhook endpoint at `/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
 - Subscription records are currently written to the root funnel's JSON store on its configured persistent disk. This is a first billing-integration step, not yet a Supabase user-entitlement system or a multi-instance billing database.
-- Lead capture sends the public HVAC Call-Handling Scorecard link. Production email delivery fails closed unless `BASE_URL` is a valid public HTTPS origin.
+- The legacy `/api/leads` endpoint sends the public HVAC Call-Handling Scorecard link. Production email delivery fails closed unless `BASE_URL` is a valid public HTTPS origin.
+- The isolated `/api/lead-agent/intake` endpoint stores structured lead context and a deterministic, explainable qualification result. It does not call an AI provider or send messages, and every result requires human approval. See [the Lead Conversion Agent MVP notes](docs/LEAD_CONVERSION_AGENT_MVP.md).
 - Resend requests use an 8-second timeout, provider diagnostics, and a stable per-lead idempotency key to prevent duplicate scorecards after retries. Delivery state is stored with the lead record; unresolved sends are not blindly retried beyond Resend's 24-hour idempotency window.
 - When Resend is not configured, the lead is retained but the API returns HTTP 503 instead of claiming an email was sent.
 

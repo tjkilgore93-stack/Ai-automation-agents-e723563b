@@ -14,24 +14,31 @@ function setStatus(form, message) {
   if (status) status.textContent = message;
 }
 
-const scorecardForm = document.querySelector('#scorecard-form');
-if (scorecardForm) {
-  scorecardForm.addEventListener('submit', async (event) => {
+const leadAgentForm = document.querySelector('#lead-agent-form');
+if (leadAgentForm) {
+  leadAgentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const form = new FormData(scorecardForm);
-    setStatus(scorecardForm, 'Sending your free scorecard...');
-    const button = scorecardForm.querySelector('button[type="submit"]');
+    const form = new FormData(leadAgentForm);
+    setStatus(leadAgentForm, 'Submitting your audit request...');
+    const button = leadAgentForm.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const result = await post('/api/leads', {
+      const result = await post('/api/lead-agent/intake', {
         email: form.get('email'),
         consent: form.get('consent') === 'on',
-        source: 'hyperfya-scorecard'
+        businessName: form.get('businessName'),
+        businessType: form.get('businessType'),
+        problem: form.get('problem'),
+        desiredOutcome: form.get('desiredOutcome'),
+        timeline: form.get('timeline'),
+        role: form.get('role'),
+        requestedNextStep: form.get('requestedNextStep'),
+        source: 'hyperfya-automation-audit'
       });
-      setStatus(scorecardForm, result.message || 'Check your inbox for the scorecard and next steps.');
-      scorecardForm.reset();
+      setStatus(leadAgentForm, result.message || 'Your request has been saved for Hyperfya review.');
+      leadAgentForm.reset();
     } catch (error) {
-      setStatus(scorecardForm, error.message || 'We could not send the scorecard. Please try again.');
+      setStatus(leadAgentForm, error.message || 'We could not submit your request. Please try again.');
     } finally {
       if (button) button.disabled = false;
     }
