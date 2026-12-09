@@ -1,0 +1,49 @@
+name: Hyperfya Runtime CI
+
+# Manual-only until GitHub Actions billing and runner availability are confirmed.
+# This workflow is deliberately isolated from deployment, databases, and paid model APIs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-runtime-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime-contract:
+    name: Runtime and decision adapter tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: auth-app
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.16.0
+          package-manager-cache: false
+
+      - name: Verify toolchain
+        run: |
+          node --version
+          npm --version
+          node -e "if (Number(process.versions.node.split('.')[0]) !== 22) process.exit(1)"
+
+      - name: Syntax-check isolated runtime modules
+        run: |
+          node --check lib/ai-runtime/runtime.mjs
+          node --check lib/ai-runtime/langchain-provider.mjs
+          node --check lib/ai-runtime/decision-adapter.mjs
+
+      - name: Run runtime, LangChain, and decision adapter tests
+        run: npm run test:runtime
