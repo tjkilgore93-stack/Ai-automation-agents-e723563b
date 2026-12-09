@@ -66,4 +66,4 @@ Run the full repository suite with:
 npm test
 ```
 
-The new module is not yet wired into the public `/api/leads` route or homepage. That integration is the next development step and must preserve the existing lead store, unsubscribe behavior, delivery idempotency, and current production service. No production deploy or data migration is part of this MVP.
+The module is wired to the new `/api/lead-agent/intake` endpoint and the business-automation homepage form. The legacy `/api/leads` scorecard endpoint remains in place for compatibility. The new intake route stores structured business context and a deterministic assessment, but sends no email or customer message and makes no appointment or payment. The existing lead store and unsubscribe behavior are preserved. No production deploy or data migration is part of this MVP.
