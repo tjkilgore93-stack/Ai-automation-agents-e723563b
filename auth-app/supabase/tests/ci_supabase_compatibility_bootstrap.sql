@@ -15,7 +15,7 @@ begin
     create role service_role nologin bypassrls;
   end if;
 end
-$;
+$$;
 
 alter role service_role bypassrls;
 
