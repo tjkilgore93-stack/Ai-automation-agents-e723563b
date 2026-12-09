@@ -209,6 +209,10 @@ export function createLocalRuntime({
       if (inputTokens + request.limits.maxOutputTokens > profile.capabilities.contextWindow) {
         throw new RuntimeError("CONTEXT_LIMIT", "The request exceeds the selected model profile context window.");
       }
+      if (Number.isInteger(provider.maxOutputTokens) &&
+          request.limits.maxOutputTokens !== provider.maxOutputTokens) {
+        throw new RuntimeError("OUTPUT_LIMIT_MISMATCH", "The request output limit must exactly match the configured provider model cap.");
+      }
       if (request.streaming === "required" && !provider.capabilities.streaming) {
         throw new RuntimeError("CAPABILITY_UNAVAILABLE", "Streaming is required but unavailable; no provider request was dispatched.");
       }
