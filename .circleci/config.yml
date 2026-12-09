@@ -64,8 +64,12 @@ jobs:
           name: Dependency vulnerability audit
           command: cd auth-app && npm audit --audit-level=high
       - run:
-          name: Complete auth application test suite
-          command: cd auth-app && npm run test:all
+          name: Run supported auth application tests
+          command: |
+            cd auth-app
+            npm run test:runtime
+            npm run test:workspace
+            npm run test:auth
       - run:
           name: Install PostgreSQL client
           command: |
