@@ -46,4 +46,4 @@ jobs:
           node --check lib/ai-runtime/decision-adapter.mjs
 
       - name: Run runtime, LangChain, and decision adapter tests
-        run: npm run test:runtime
+        run: node --test ./test/ai-runtime.test.mjs ./test/langchain-provider.test.mjs ./test/decision-adapter.test.mjs
