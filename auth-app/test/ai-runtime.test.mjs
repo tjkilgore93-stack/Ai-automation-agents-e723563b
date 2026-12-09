@@ -98,6 +98,7 @@ test("LangChain adapter maps roles, invokes an injected model, and reconciles re
   let invocation;
   const provider = createLangChainProvider({
     contextWindow: 4096,
+    maxOutputTokens: 256,
     model: {
       async invoke(messages, options) {
         invocation = { messages, options };
