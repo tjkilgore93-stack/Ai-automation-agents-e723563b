@@ -238,7 +238,7 @@ test('one-time checkout fails closed when the course access secret is missing', 
   const originalFetch = globalThis.fetch;
   let stripeCalls = 0;
   process.env.STRIPE_SECRET_KEY = 'sk_test_course_access';
-  process.env.STRIPE_PRICE_ID = 'price_one_time_test';
+  process.env.STRIPE_PRICE_ID = 'price_onetime123';
   delete process.env.COURSE_ACCESS_SECRET;
   globalThis.fetch = async (url, options) => {
     if (String(url) === 'https://api.stripe.com/v1/checkout/sessions') stripeCalls += 1;
@@ -292,7 +292,7 @@ test('subscription checkout creates a Stripe subscription session using its own 
   const originalFetch = globalThis.fetch;
   let captured;
   process.env.STRIPE_SECRET_KEY = 'sk_test_subscription';
-  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurring_test';
+  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurring123';
   globalThis.fetch = async (url, options) => {
     if (String(url) !== 'https://api.stripe.com/v1/checkout/sessions') {
       return originalFetch(url, options);
@@ -314,10 +314,46 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(data.url, 'https://checkout.stripe.com/c/pay/cs_test_subscription');
     assert.equal(captured.url, 'https://api.stripe.com/v1/checkout/sessions');
     assert.equal(captured.params.get('mode'), 'subscription');
-    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring_test');
+    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring123');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
+    assert.ok(captured.options.signal instanceof AbortSignal);
+    assert.equal(captured.options.signal.aborted, false);
+    assert.match(captured.params.get('success_url'), /^http:\/\/localhost:3000\/\?subscription=success/);
   } finally {
     globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+    if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+    else process.env.STRIPE_SUBSCRIPTION_PRICE_ID = originalPrice;
+  }
+});
+
+test('subscription checkout returns a controlled error when Stripe is unavailable', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalPrice = process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_subscription';
+  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurring123';
+  globalThis.fetch = async (url, options) => {
+    if (String(url) !== 'https://api.stripe.com/v1/checkout/sessions') {
+      return originalFetch(url, options);
+    }
+    throw new Error('provider connection details');
+  };
+  console.error = () => {};
+
+  try {
+    const { response, data } = await request('/api/subscription/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'owner@example.com' })
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(data, { error: 'Stripe checkout could not be created.' });
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
     if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = originalSecret;
     if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
