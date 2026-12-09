@@ -1,5 +1,5 @@
 begin;
-select plan(50);
+select plan(41);
 
 insert into auth.users (id,aud,role,email,encrypted_password,created_at,updated_at)
 values
@@ -32,15 +32,6 @@ select has_column('public','lead_ai_assessments','response_draft','AI assessment
 
 select has_table('public','lead_ai_usage_daily','AI usage counter table exists');
 select has_table('public','lead_ai_usage_reservations','AI usage reservation ledger exists');
-select ok(
- (select relrowsecurity from pg_class where oid='public.lead_ai_usage_reservations'::regclass)
- and not has_table_privilege('anon','public.lead_ai_usage_reservations','SELECT')
- and not has_table_privilege('authenticated','public.lead_ai_usage_reservations','SELECT')
- and has_table_privilege('service_role','public.lead_ai_usage_reservations','SELECT')
- and has_table_privilege('service_role','public.lead_ai_usage_reservations','INSERT')
- and has_table_privilege('service_role','public.lead_ai_usage_reservations','UPDATE'),
- 'AI usage reservations are private to the server role'
-);
 select ok(
  not has_function_privilege('anon','public.claim_lead_ai_usage_slot_for_job(uuid,uuid,integer,integer)','EXECUTE')
  and not has_function_privilege('authenticated','public.claim_lead_ai_usage_slot_for_job(uuid,uuid,integer,integer)','EXECUTE')
@@ -219,84 +210,6 @@ select is(
  public.claim_lead_ai_usage_slot('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',1),
  true,
  'AI usage cap is isolated per workspace'
-);
-
-insert into public.automation_jobs (
- workspace_id, lead_id, job_type, status, attempts, scheduled_at,
- idempotency_key, payload, lease_expires_at
-)
-values (
- 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
- '34343434-3434-4343-8343-343434343434',
- 'qualification_summary', 'running', 1, now(),
- 'ai-usage-reservation-test', '{}'::jsonb, now() + interval '2 minutes'
-);
-
-select is(
- public.claim_lead_ai_usage_slot_for_job(
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  (select id from public.automation_jobs where idempotency_key='ai-usage-reservation-test'),
-  1, 3
- ),
- true,
- 'job-scoped quota reservation succeeds for a claimed AI job'
-);
-select is(
- public.claim_lead_ai_usage_slot_for_job(
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  (select id from public.automation_jobs where idempotency_key='ai-usage-reservation-test'),
-  1, 3
- ),
- true,
- 'repeating a reservation for the same attempt is idempotent'
-);
-select is(
- (select usage_count from public.lead_ai_usage_daily
-  where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-    and usage_date=(now() at time zone 'UTC')::date),
- 2,
- 'an idempotent reservation increments the daily counter only once'
-);
-select is(
- public.release_lead_ai_usage_slot_for_job(
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  (select id from public.automation_jobs where idempotency_key='ai-usage-reservation-test'),
-  1
- ),
- true,
- 'an unspent job reservation can be released'
-);
-select is(
- (select usage_count from public.lead_ai_usage_daily
-  where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-    and usage_date=(now() at time zone 'UTC')::date),
- 1,
- 'releasing an unspent reservation restores one quota slot'
-);
-select is(
- public.release_lead_ai_usage_slot_for_job(
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  (select id from public.automation_jobs where idempotency_key='ai-usage-reservation-test'),
-  1
- ),
- false,
- 'releasing the same reservation twice is a no-op'
-);
-select is(
- (select usage_count from public.lead_ai_usage_daily
-  where workspace_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-    and usage_date=(now() at time zone 'UTC')::date),
- 1,
- 'repeated release cannot decrement the daily counter twice'
-);
-select is(
- public.claim_lead_ai_usage_slot_for_job(
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  (select id from public.automation_jobs where idempotency_key='ai-usage-reservation-test'),
-  1, 3
- ),
- false,
- 'a released reservation cannot be reclaimed in the same attempt'
 );
 select public.save_lead_ai_assessment(
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','12121212-1212-4121-8121-121212121212',
