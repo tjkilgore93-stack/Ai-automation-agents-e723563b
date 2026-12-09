@@ -94,7 +94,7 @@ jobs:
           command: |
             cd auth-app
             export PGPASSWORD=postgres
-            psql -X -h localhost -U postgres -d hyperfy_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_workspace_rls_smoke.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_workspace_rls_smoke.sql
       - run:
           name: Document outstanding tenant pgTAP coverage gap
           command: |
