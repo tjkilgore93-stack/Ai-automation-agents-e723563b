@@ -139,7 +139,7 @@ function subscriptionEnvReady() {
 
 function isEmail(email) {
   if (typeof email !== 'string' || email.length > 254) return false;
-  return /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email);
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
 }
 
 function normalizeEmail(email) {
