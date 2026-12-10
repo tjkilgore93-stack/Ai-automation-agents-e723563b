@@ -16,6 +16,7 @@ on:
       - 'app.js'
       - 'package.json'
       - 'package-lock.json'
+      - 'auth-app/**'
       - '*.html'
       - '*.css'
 
