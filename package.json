@@ -10,7 +10,7 @@
     "validate:release": "node scripts/validate-release-registry.mjs",
     "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js lead-agent/qualification.test.js test/release-registry.test.mjs",
     "dev:pages": "npx --yes wrangler@4.171.1 pages dev --config wrangler.local.jsonc",
-    "db:migrate:local": "npx --yes wrangler@4.171.1 d1 migrations apply hyperfy a-funnel --local --config wrangler.local.jsonc"
+    "db:migrate:local": "npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc"
   },
   "engines": {
     "node": ">=22"
