@@ -12,6 +12,6 @@
     "db:migrate:local": "npx wrangler d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.5.0"
   }
 }
