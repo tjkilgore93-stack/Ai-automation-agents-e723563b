@@ -17,7 +17,7 @@ The migration is deliberately separate from the Supabase authentication applicat
 
 ## Local build
 
-Requires Node.js 20+.
+Requires Node.js 22 or newer, matching the root package engine and CI configuration.
 
 ```sh
 npm ci
@@ -38,14 +38,14 @@ npm run dev:pages
 
 Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
-The commands use `npx wrangler`; the first run may download Wrangler. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the production configuration.
+The root npm scripts invoke Wrangler 4.171.1 explicitly, so local preview and migration commands do not silently float to whichever Wrangler version is newest.
 
-## D1 setup (manual, not performed)
+## D1 environment separation (manual setup, not performed)\n\nThe root `wrangler.jsonc` uses the top-level D1 binding for Production and an explicit `env.preview.d1_databases` override for Pages Preview. Production and Preview use separate named databases and separate placeholder IDs. The local configuration remains isolated in `wrangler.local.jsonc`.\n\nReplace each placeholder only after the corresponding database has been created and its ID verified in the intended Cloudflare account. No remote D1 database is created or migrated by this branch. Do not run a remote migration until the target account, database name, and ID have been independently confirmed.\n\n## D1 setup (manual, not performed)
 
 Create a D1 database named `hyperfya-funnel` in the intended Cloudflare account. Apply:
 
 ```sh
-npx wrangler d1 migrations apply hyperfya-funnel --remote
+npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --remote --config wrangler.jsonc
 ```
 
 Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by Cloudflare. Do not run the command until the account and database target have been confirmed.
@@ -90,6 +90,6 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 ## Known implementation boundaries
 
 - This migration does not import Render's JSON store. No data export has been verified.
-- The Pages configuration contains a placeholder D1 database ID and is not deploy-ready.
+- The root Wrangler configuration remains intentionally non-deployable until both D1 placeholders are replaced with independently verified IDs.
 - A successful source build is not proof that a Pages deployment, D1 binding, Stripe webhook, or Resend sender is configured.
 - Do not merge or deploy until the verification gates pass.
