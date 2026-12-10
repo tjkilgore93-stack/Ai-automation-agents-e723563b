@@ -231,6 +231,16 @@ test('repository-root application and configuration files are not publicly serve
 });
 
 
+test('email validation accepts a standard address before consent checks', async () => {
+  const { response, data } = await request('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'valid@example.com', consent: false })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(data, { error: 'Consent is required to receive the scorecard.' });
+});
+
 test('one-time checkout fails closed when the course access secret is missing', async () => {
   const originalSecret = process.env.COURSE_ACCESS_SECRET;
   const originalStripeSecret = process.env.STRIPE_SECRET_KEY;
