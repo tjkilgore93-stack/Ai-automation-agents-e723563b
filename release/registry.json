@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "name": "hyperfya-release-registry",
+  "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+  "defaultRef": "main",
+  "policy": {
+    "productionDeploymentEnabled": false,
+    "productionMigrationsEnabled": false,
+    "customerDataAccessEnabled": false,
+    "requireFounderApproval": true
+  },
+  "excludedResources": [
+    "tjkilgore93-stack/Ingestion-engine",
+    "Render persistent disk srv-dajs25h42hec73fn6nkg"
+  ],
+  "applications": [
+    {
+      "id": "root-funnel",
+      "name": "Hyperfya / AI Agent Automation Funnel API",
+      "status": "discovered",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": ".",
+        "lockfile": "package-lock.json"
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm"
+      },
+      "commands": {
+        "install": "npm ci",
+        "test": "npm test",
+        "build": null,
+        "start": "npm start"
+      },
+      "target": {
+        "provider": "render",
+        "serviceId": "srv-dajs25h42hec73fn6nkg",
+        "environment": "production",
+        "readiness": "blocked",
+        "deployEnabled": false
+      },
+      "preview": {
+        "enabled": false,
+        "provider": null,
+        "target": null
+      },
+      "requiredEnvironmentVariableNames": [
+        "BASE_URL",
+        "COURSE_ACCESS_SECRET",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "STRIPE_PRICE_ID",
+        "STRIPE_SUBSCRIPTION_PRICE_ID",
+        "RESEND_API_KEY",
+        "FROM_EMAIL"
+      ],
+      "migrationMode": "none",
+      "blockers": [
+        "Render's configured GitHub source URL returned 404 in the connected GitHub context; source-to-service provenance is unresolved.",
+        "Render service is billing-suspended; no resume or configuration change is authorized.",
+        "The persistent disk may contain business-critical records and must remain untouched."
+      ]
+    },
+    {
+      "id": "landing-pages",
+      "name": "Hyperfya static landing pages",
+      "status": "discovered",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": ".",
+        "lockfile": "package-lock.json"
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm"
+      },
+      "commands": {
+        "install": "npm ci",
+        "test": "node --test test/cloudflare-build.test.js",
+        "build": "npm run build",
+        "start": null
+      },
+      "target": {
+        "provider": "cloudflare-pages",
+        "projectName": "hyperfya-funnel-preview",
+        "environment": "preview",
+        "readiness": "blocked",
+        "deployEnabled": false
+      },
+      "preview": {
+        "enabled": false,
+        "provider": "cloudflare-pages",
+        "target": "hyperfya-funnel-preview"
+      },
+      "requiredEnvironmentVariableNames": [],
+      "migrationMode": "none",
+      "blockers": [
+        "wrangler.jsonc still contains a placeholder D1 database ID.",
+        "The existing Pages workflow applies remote D1 migrations before deployment; this controller must not call that workflow."
+      ]
+    },
+    {
+      "id": "auth-app",
+      "name": "Hyperfya Auth",
+      "status": "discovered",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": "auth-app",
+        "lockfile": null
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm"
+      },
+      "commands": {
+        "install": "npm install --no-audit --no-fund",
+        "test": "npm run test:runtime && npm run test:workspace && npm run test:auth",
+        "build": "npm run typecheck && npm run build",
+        "start": "npm start"
+      },
+      "target": {
+        "provider": "cloudflare-workers",
+        "workerName": "hyperfya-auth",
+        "environment": "preview",
+        "readiness": "blocked",
+        "deployEnabled": false
+      },
+      "preview": {
+        "enabled": false,
+        "provider": "cloudflare-workers",
+        "target": "hyperfya-auth"
+      },
+      "requiredEnvironmentVariableNames": [
+        "NEXT_PUBLIC_SUPABASE_URL",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_SITE_URL"
+      ],
+      "migrationMode": "none",
+      "blockers": [
+        "auth-app/package-lock.json is absent; dependency installation is not currently reproducible with npm ci.",
+        "Cloudflare Workers compatibility has not been validated; vinext remains a beta candidate.",
+        "No isolated preview Worker deployment has passed auth acceptance tests."
+      ]
+    }
+  ]
+}

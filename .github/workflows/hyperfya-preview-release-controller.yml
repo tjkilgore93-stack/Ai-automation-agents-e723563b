@@ -1,0 +1,171 @@
+name: Hyperfya Preview Release Controller
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/hyperfya-preview-release-controller.yml'
+      - 'release/**'
+      - 'scripts/validate-release-registry.mjs'
+      - 'scripts/build-pages.mjs'
+      - 'test/**'
+      - 'lead-agent/**'
+      - 'server.js'
+      - 'server.test.js'
+      - 'app.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'auth-app/**'
+      - '*.html'
+      - '*.css'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-preview-release-controller
+  cancel-in-progress: false
+
+jobs:
+  root-build:
+    name: Validate and build root funnel / static pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install from the root lockfile
+        run: npm ci
+
+      - name: Validate release registry
+        run: npm run validate:release
+
+      - name: Run root application and release safety tests
+        run: npm test
+
+      - name: Build static landing assets
+        run: npm run build
+
+      - name: Preserve build output as a review artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hyperfya-static-build-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  auth-preflight:
+    name: Reproducible Auth install, tests, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: auth-app
+    outputs:
+      readiness: ${{ steps.inspect.outputs.readiness }}
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Generate a candidate lockfile from exact package versions
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Install from the generated lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Runtime contract tests
+        run: npm run test:runtime
+
+      - name: Workspace authorization tests
+        run: npm run test:workspace
+
+      - name: Auth failure classification tests
+        run: npm run test:auth
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Build Auth app
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+
+      - name: Mark Auth preflight ready
+        id: inspect
+        run: echo "readiness=preflight-passed" >> "$GITHUB_OUTPUT"
+
+      - name: Preserve generated lockfile for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hyperfya-auth-lockfile-candidate-${{ github.sha }}
+          path: auth-app/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
+  release-record:
+    name: Produce release evidence
+    if: always()
+    needs: [root-build, auth-preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create immutable release record
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          ROOT_RESULT: ${{ needs.root-build.result }}
+          AUTH_RESULT: ${{ needs.auth-preflight.result }}
+          AUTH_READINESS: ${{ needs.auth-preflight.outputs.readiness }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const record = {
+            schemaVersion: 1,
+            repository: process.env.GITHUB_REPOSITORY,
+            sourceCommit: process.env.SOURCE_SHA,
+            workflowRunId: process.env.RUN_ID,
+            generatedAt: new Date().toISOString(),
+            checks: {
+              rootBuildAndTests: process.env.ROOT_RESULT,
+              authPreflight: process.env.AUTH_RESULT,
+              authReadiness: process.env.AUTH_READINESS || "unknown"
+            },
+            previewDeployment: "not-run; preview targets remain blocked",
+            productionDeployment: "disabled",
+            productionMigrations: "disabled",
+            customerDataAccess: "disabled",
+            founderApprovalRequired: true
+          };
+          writeFileSync("release-manifest.json", JSON.stringify(record, null, 2) + "\n");
+          NODE
+
+      - name: Upload release record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hyperfya-release-record-${{ github.sha }}
+          path: release-manifest.json
+          if-no-files-found: error
+          retention-days: 30

@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "build": "node scripts/build-pages.mjs",
-    "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js lead-agent/qualification.test.js",
+    "validate:release": "node scripts/validate-release-registry.mjs",
+    "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js lead-agent/qualification.test.js test/release-registry.test.mjs",
     "dev:pages": "npx wrangler pages dev --config wrangler.local.jsonc",
     "db:migrate:local": "npx wrangler d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc"
   },

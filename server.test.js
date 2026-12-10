@@ -231,6 +231,16 @@ test('repository-root application and configuration files are not publicly serve
 });
 
 
+test('email validation accepts a standard address before consent checks', async () => {
+  const { response, data } = await request('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'valid@example.com', consent: false })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(data, { error: 'Consent is required to receive the scorecard.' });
+});
+
 test('one-time checkout fails closed when the course access secret is missing', async () => {
   const originalSecret = process.env.COURSE_ACCESS_SECRET;
   const originalStripeSecret = process.env.STRIPE_SECRET_KEY;
@@ -238,7 +248,7 @@ test('one-time checkout fails closed when the course access secret is missing', 
   const originalFetch = globalThis.fetch;
   let stripeCalls = 0;
   process.env.STRIPE_SECRET_KEY = 'sk_test_course_access';
-  process.env.STRIPE_PRICE_ID = 'price_one_time_test';
+  process.env.STRIPE_PRICE_ID = 'price_onetimeTest';
   delete process.env.COURSE_ACCESS_SECRET;
   globalThis.fetch = async (url, options) => {
     if (String(url) === 'https://api.stripe.com/v1/checkout/sessions') stripeCalls += 1;
@@ -292,7 +302,7 @@ test('subscription checkout creates a Stripe subscription session using its own 
   const originalFetch = globalThis.fetch;
   let captured;
   process.env.STRIPE_SECRET_KEY = 'sk_test_subscription';
-  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurring_test';
+  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurringTest';
   globalThis.fetch = async (url, options) => {
     if (String(url) !== 'https://api.stripe.com/v1/checkout/sessions') {
       return originalFetch(url, options);
@@ -314,7 +324,7 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(data.url, 'https://checkout.stripe.com/c/pay/cs_test_subscription');
     assert.equal(captured.url, 'https://api.stripe.com/v1/checkout/sessions');
     assert.equal(captured.params.get('mode'), 'subscription');
-    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring_test');
+    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurringTest');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
   } finally {
     globalThis.fetch = originalFetch;
@@ -449,7 +459,7 @@ test('lead capture does not claim email was sent when Resend is not configured',
     });
     assert.equal(response.status, 201);
     assert.equal(data.ok, true);
-    assert.match(data.message, /email delivery is not configured/i);
+    assert.match(data.message, /email could not be sent automatically/i);
     assert.doesNotMatch(data.message, /check your inbox/i);
   } finally {
     if (originalKey === undefined) delete process.env.RESEND_API_KEY;
