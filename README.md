@@ -50,6 +50,10 @@ npm test
 - GitHub JavaScript actions use the Node.js 24-compatible major releases.
 - The release workflow runs verification and attempts `npm publish` only when the package is not marked `private`. Private repositories therefore verify successfully without publishing to npm.
 
+## Cloudflare Pages deployment
+
+Run the **Deploy Cloudflare Pages** workflow manually from the `main` branch to deploy the `hyperfya-funnel-preview` Pages project. It runs the Pages-specific build and route tests, builds `dist`, downloads the current Pages configuration, applies remote D1 migrations, and deploys the site. Configure the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the API token needs permission to manage Pages deployments and D1. Keep runtime secrets such as Stripe and Resend credentials in Cloudflare Pages settings, not in GitHub or this repository.
+
 ## Browser form handling
 
 The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite is run with `npm test`.

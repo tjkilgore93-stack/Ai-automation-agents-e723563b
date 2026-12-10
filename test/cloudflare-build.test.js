@@ -11,7 +11,7 @@ test("Cloudflare Pages build copies the complete public funnel", async () => {
   }
   const homepage = await readFile("dist/index.html", "utf8");
   assert.match(homepage, /HYPERFYA/);
-  assert.match(homepage, /scorecard-form/);
+  assert.match(homepage, /lead-agent-form/);
 });
 
 test("Pages Functions route and D1 migration cover the existing API and records", async () => {
@@ -25,9 +25,9 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   }
   assert.match(handler, /safeEqual/);
   assert.match(handler, /stripe-signature/);
-  assert.match(handler, /5 \* 60 \* 1000/, "stale lead claims must be recoverable");
-  assert.match(handler, /delivery\.sent/, "failed course email delivery must remain retryable");
+  assert.match(handler, /5 \\* 60 \\* 1000/, "stale lead claims must be recoverable");
+  assert.match(handler, /delivery\\.sent/, "failed course email delivery must remain retryable");
   assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events/);
-  assert.match(handler, /request\.method === "POST"\) \{\s*const form = await request\.formData\(\)/,
+  assert.match(handler, /request\\.method === "POST"\\) \\{\\s*const form = await request\\.formData\\(\\)/,
     "unsubscribe must require an explicit POST confirmation");
 });
