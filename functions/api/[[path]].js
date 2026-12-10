@@ -352,11 +352,12 @@ async function handleWebhook(request, env) {
         : object.parent?.subscription_details?.subscription;
       if (typeof subscriptionId === "string") {
         const rank = event.type === "invoice.paid" ? 20 : 10;
+        const invoiceStatus = event.type === "invoice.paid" ? "paid" : "payment_failed";
+        const customerId = typeof object.customer === "string" ? object.customer : object.customer?.id || null;
         await db.prepare(
-          "UPDATE subscriptions SET latest_invoice_status = ?, last_inv_event_created = ?, last_inv_event_rank = ?, last_inv_event_id = ?, updated_at = ? WHERE subscription_id = ? AND status != 'canceled' AND EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing' AND claim_token = ?) AND (last_inv_event_created IS NULL OR last_inv_event_created < ? OR (last_inv_event_created = ? AND COALESCE(last_inv_event_rank, 0) < ?) OR (last_inv_event_created = ? AND COALESCE(last_inv_event_rank, 0) = ? AND COALESCE(last_inv_event_id, '') < ?))"
-        ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed",
-          eventCreated, rank, event.id, updatedAt, subscriptionId, event.id, claimToken,
-          eventCreated, eventCreated, rank, eventCreated, rank, event.id).run();
+          "INSERT INTO subscriptions (subscription_id, customer_id, status, latest_invoice_status, last_inv_event_created, last_inv_event_rank, last_inv_event_id, updated_at) SELECT ?, ?, 'pending_subscription_event', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing' AND claim_token = ?) ON CONFLICT(subscription_id) DO UPDATE SET latest_invoice_status = excluded.latest_invoice_status, last_inv_event_created = excluded.last_inv_event_created, last_inv_event_rank = excluded.last_inv_event_rank, last_inv_event_id = excluded.last_inv_event_id, updated_at = excluded.updated_at WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing' AND claim_token = ?) AND subscriptions.status != 'canceled' AND (subscriptions.last_inv_event_created IS NULL OR subscriptions.last_inv_event_created < excluded.last_inv_event_created OR (subscriptions.last_inv_event_created = excluded.last_inv_event_created AND COALESCE(subscriptions.last_inv_event_rank, 0) < excluded.last_inv_event_rank) OR (subscriptions.last_inv_event_created = excluded.last_inv_event_created AND COALESCE(subscriptions.last_inv_event_rank, 0) = excluded.last_inv_event_rank AND COALESCE(subscriptions.last_inv_event_id, '') < excluded.last_inv_event_id))"
+        ).bind(subscriptionId, customerId, invoiceStatus, eventCreated, rank, event.id, updatedAt,
+          event.id, claimToken, event.id, claimToken).run();
       }
     }
 
