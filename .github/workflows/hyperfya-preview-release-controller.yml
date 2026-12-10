@@ -2,6 +2,22 @@ name: Hyperfya Preview Release Controller
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/hyperfya-preview-release-controller.yml'
+      - 'release/**'
+      - 'scripts/validate-release-registry.mjs'
+      - 'scripts/build-pages.mjs'
+      - 'test/**'
+      - 'lead-agent/**'
+      - 'server.js'
+      - 'server.test.js'
+      - 'app.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '*.html'
+      - '*.css'
 
 permissions:
   contents: read
