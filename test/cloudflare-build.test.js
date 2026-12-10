@@ -33,6 +33,8 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.match(handler, /status = 'processed'/);
   assert.ok(handler.includes("DELETE FROM processed_webhook_events WHERE event_id = ? AND status = 'processing'"));
   assert.match(handler, /last_event_created/);
+  assert.ok(handler.includes("status, checkout_session_id, updated_at) VALUES (?, ?, ?, 'checkout_completed', ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id"),
+    "checkout completion must not advance the subscription lifecycle event watermark or overwrite a newer subscription status");
   assert.match(handler, /last_invoice_event_created/);
   assert.match(webhookMigration, /ADD COLUMN status TEXT NOT NULL DEFAULT 'processed'/);
   assert.match(webhookMigration, /ADD COLUMN event_created INTEGER/);
