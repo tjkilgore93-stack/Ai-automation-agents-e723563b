@@ -30,6 +30,7 @@ test("converts text blocks and reads current token usage metadata", async () => 
 test("rejects missing usage rather than guessing cost", async () => {
   const provider = createLangChainProvider({
     contextWindow: 8192,
+    maxOutputTokens: 128,
     model: { async invoke() { return { content: "Hello" }; } },
   });
   await assert.rejects(
