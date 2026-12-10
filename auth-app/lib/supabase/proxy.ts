@@ -2,6 +2,25 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isInvalidSessionError, logAuthVerificationFailure } from './auth-errors.mjs'
 
+function redirectWithSessionCookies(response: NextResponse, destination: URL) {
+  const redirectResponse = NextResponse.redirect(destination)
+
+  // Supabase may refresh or clear auth cookies while getClaims() runs.
+  // Preserve those cookies when returning a redirect instead of the
+  // original response, or the browser can retain a stale session.
+  for (const cookie of response.cookies.getAll()) {
+    redirectResponse.cookies.set(cookie)
+  }
+
+  for (const header of ['cache-control', 'expires', 'pragma']) {
+    const value = response.headers.get(header)
+    if (value) redirectResponse.headers.set(header, value)
+  }
+
+  redirectResponse.headers.set('Cache-Control', 'private, no-store, max-age=0')
+  return redirectResponse
+}
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -17,6 +36,7 @@ export async function updateSession(request: NextRequest) {
         { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } },
       )
     }
+    response.headers.set('Cache-Control', 'private, no-store, max-age=0')
     return response
   }
 
@@ -40,6 +60,7 @@ export async function updateSession(request: NextRequest) {
         { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } },
       )
     }
+    response.headers.set('Cache-Control', 'private, no-store, max-age=0')
     return response
   }
 
@@ -47,11 +68,11 @@ export async function updateSession(request: NextRequest) {
   if (!hasUser && isProtected) {
     const destination = new URL('/login', request.url)
     if (path.startsWith('/dashboard')) destination.searchParams.set('next', path)
-    return NextResponse.redirect(destination)
+    return redirectWithSessionCookies(response, destination)
   }
 
   if (hasUser && (path === '/login' || path === '/signup')) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+    return redirectWithSessionCookies(response, new URL('/dashboard', request.url))
   }
 
   response.headers.set('Cache-Control', 'private, no-store, max-age=0')
