@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { validateRegistry } from "../scripts/validate-release-registry.mjs";
+
+const registry = JSON.parse(
+  readFileSync(new URL("../release/registry.json", import.meta.url), "utf8")
+);
+
+test("accepts the current fail-closed application registry", () => {
+  const result = validateRegistry(registry);
+  assert.deepEqual(result.errors, []);
+  assert.equal(registry.policy.productionDeploymentEnabled, false);
+  assert.equal(registry.policy.productionMigrationsEnabled, false);
+  assert.equal(registry.policy.customerDataAccessEnabled, false);
+});
+
+test("rejects enabling production deployment", () => {
+  const candidate = structuredClone(registry);
+  candidate.policy.productionDeploymentEnabled = true;
+  assert.match(validateRegistry(candidate).errors.join("\n"), /Production deployment must remain disabled/);
+});
+
+test("rejects preview deployment for an unverified application", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[0].preview = {
+    enabled: true,
+    provider: "render",
+    target: "preview-service"
+  };
+  candidate.applications[0].target.environment = "preview";
+  assert.match(validateRegistry(candidate).errors.join("\n"), /preview deployment requires verified status/);
+});
+
+test("rejects remote or production commands", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[1].commands.migrate = "wrangler d1 migrations apply --remote";
+  assert.match(validateRegistry(candidate).errors.join("\n"), /prohibited remote\/production\/deploy operation/);
+});
+
+test("rejects environment values where names are expected", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[0].requiredEnvironmentVariableNames[0] = "STRIPE_SECRET_KEY=sk_live_example";
+  assert.match(validateRegistry(candidate).errors.join("\n"), /uppercase names only/);
+});
+
+test("rejects duplicate app identifiers and unsafe root paths", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[1].id = candidate.applications[0].id;
+  candidate.applications[2].source.rootDir = "../outside";
+  const errors = validateRegistry(candidate).errors.join("\n");
+  assert.match(errors, /duplicate application id/);
+  assert.match(errors, /safe repository-relative path/);
+});
+
+test("rejects attempts to register the protected Ingestion Engine repository", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[0].source.repository = "tjkilgore93-stack/Ingestion-engine";
+  assert.match(validateRegistry(candidate).errors.join("\n"), /source repository must match/);
+});
