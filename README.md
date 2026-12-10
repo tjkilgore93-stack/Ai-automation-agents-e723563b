@@ -52,7 +52,7 @@ npm test
 
 ## Hyperfya preview release controller
 
-Run **Hyperfya Preview Release Controller** manually from the Actions tab on the branch/commit you want to inspect. This workflow is intentionally build-and-evidence only:
+Run **Hyperfya Preview Release Controller** manually from the Actions tab or let it run on a matching pull request targeting `main`. It is intentionally build-and-evidence only:
 
 - validates `release/registry.json` and the fail-closed safety rules;
 - installs from the root npm lockfile, runs root tests, and builds static landing assets;
