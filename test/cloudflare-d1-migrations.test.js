@@ -50,6 +50,7 @@ function applySubscription(db, event) {
       last_sub_event_id=excluded.last_sub_event_id,
       updated_at=excluded.updated_at
     WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id=? AND status='processing' AND claim_token=?)
+      AND NOT (subscriptions.status='canceled' AND excluded.status!='canceled')
       AND (
         subscriptions.last_sub_event_created IS NULL
         OR subscriptions.last_sub_event_created < excluded.last_sub_event_created
@@ -142,6 +143,7 @@ test("6. Competing lease reclaimers: only the first replacement token wins", () 
   db.prepare("INSERT INTO processed_webhook_events(event_id,event_type,status,claim_token,claimed_at) VALUES('evt_1','checkout.session.completed','processing','T0',unixepoch()-301)").run();
   assert.equal(reclaim(db,"evt_1","T1"),1);
   assert.equal(reclaim(db,"evt_1","T2"),0);
+  assert.throws(() => db.prepare("UPDATE processed_webhook_events SET status='processed' WHERE event_id='evt_1'").run(), /CHECK constraint failed/);
   assert.equal(db.prepare("SELECT claim_token FROM processed_webhook_events WHERE event_id='evt_1'").get().claim_token,"T1");
   db.close();
 });
@@ -179,7 +181,11 @@ test("9. Older subscription lifecycle event cannot overwrite deletion", () => {
   complete(db,"evt_deleted","TD");
   claim(db,"evt_old","customer.subscription.updated","TO");
   assert.equal(applySubscription(db,{id:"evt_old",token:"TO",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:990,updatedAt:"later"}),0);
+  complete(db,"evt_old","TO");
+  claim(db,"evt_newer","customer.subscription.updated","TN");
+  assert.equal(applySubscription(db,{id:"evt_newer",token:"TN",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:1010,updatedAt:"later"}),0);
   assert.equal(db.prepare("SELECT status,last_sub_event_created FROM subscriptions WHERE subscription_id='sub_1'").get().status,"canceled");
+  assert.equal(db.prepare("SELECT last_sub_event_created FROM subscriptions WHERE subscription_id='sub_1'").get().last_sub_event_created,1000);
   db.close();
 });
 
@@ -196,6 +202,9 @@ test("10. Lifecycle and invoice watermarks are independent; same-second rank win
   claim(db,"evt_sub_same","customer.subscription.updated","TS2");
   assert.equal(applySubscription(db,{id:"evt_sub_same",token:"TS2",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:1000,updatedAt:"now"}),0);
   complete(db,"evt_sub_same","TS2");
+  claim(db,"evt_sub_lower_rank","customer.subscription.created","TS3");
+  assert.equal(applySubscription(db,{id:"evt_sub_lower_rank",token:"TS3",type:"customer.subscription.created",subscriptionId:"sub_1",status:"incomplete",created:1002,updatedAt:"now"}),0);
+  complete(db,"evt_sub_lower_rank","TS3");
   assert.equal(db.prepare("SELECT latest_invoice_status FROM subscriptions WHERE subscription_id='sub_1'").get().latest_invoice_status,"paid");
   db.close();
 });
