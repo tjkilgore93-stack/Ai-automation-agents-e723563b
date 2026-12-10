@@ -145,6 +145,7 @@ test("LangChain adapter fails closed when usage metadata is absent", async () =>
   const { createLangChainProvider } = await import("../lib/ai-runtime/langchain-provider.mjs");
   const provider = createLangChainProvider({
     contextWindow: 4096,
+    maxOutputTokens: 256,
     model: { async invoke() { return { content: "No usage data." }; } },
   });
   const runtime = createLocalRuntime({
