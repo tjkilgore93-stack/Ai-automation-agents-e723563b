@@ -11,7 +11,7 @@
 - `scripts/validate-release-registry.mjs` enforces disabled production deployment, disabled production migrations, disabled customer-data access, founder approval, approved repository, branch, app-root, provider, and environment allowlists, protected-resource exclusions, environment-variable name format, and preview verification gates.
 - `test/release-registry.test.mjs` tests the core safety invariants and is included in the root `npm test` command.
 - Corrects a double-escaped email-validation regex in the root API and adds a regression test. It also corrects two Stripe test price IDs that did not match the API's accepted format and updates one stale email-delivery assertion.
-- `.github/workflows/hyperfya-preview-release-controller.yml` runs manually or on matching pull requests targeting `main` and is build/evidence only. It validates the registry, installs from the root lockfile, runs root tests, builds static landing assets, checks Auth prerequisites without installing dependencies, and uploads a commit-bound release record and static build artifact. All third-party actions are pinned to full commit SHAs.
+- `.github/workflows/hyperfya-preview-release-controller.yml` runs manually or on matching pull requests targeting `main` and is build/evidence only. It validates the registry, installs from the root lockfile, runs root tests, builds static landing assets, generates a candidate Auth lockfile from exact pinned versions, installs with `npm ci`, runs Auth runtime/workspace/error tests, type-checks and builds with placeholder public configuration, and uploads the candidate lockfile as a review artifact, and uploads a commit-bound release record and static build artifact. All third-party actions are pinned to full commit SHAs.
 
 ## Deliberate limits
 
@@ -22,7 +22,7 @@ Passing registry validation proves only that the safety metadata is internally c
 ## Remaining blockers
 
 1. Root Render source provenance is unresolved; the configured source URL returned 404 in the connected GitHub context.
-2. `auth-app/package-lock.json` is absent, so Auth does not yet have a reproducible lockfile-based install.
+2. `auth-app/package-lock.json` is not yet committed. The workflow now generates and tests a candidate lockfile and uploads it for review; committing that artifact remains a separate review step.
 3. The Pages configuration contains a placeholder D1 database ID, and its separate deployment workflow applies remote migrations.
 4. Auth hosting compatibility and an isolated Worker preview remain unverified.
 5. The Render service is billing-suspended; its persistent disk remains protected and untouched.
