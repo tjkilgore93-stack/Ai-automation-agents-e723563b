@@ -226,6 +226,13 @@ async function handleLeadAgentIntake(request, env) {
   }
 
   const lead = assessment.lead;
+  const existing = await env.HYPERFYA_DB.prepare(
+    "SELECT unsubscribed_at FROM leads WHERE email = ?"
+  ).bind(lead.email).first();
+  if (existing?.unsubscribed_at) {
+    throw httpError(409, "This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.");
+  }
+
   const assessedAt = new Date().toISOString();
   const businessProfile = {
     businessName: lead.businessName,
@@ -252,13 +259,6 @@ async function handleLeadAgentIntake(request, env) {
     assessment.route, assessedAt, 1, JSON.stringify(businessProfile),
     JSON.stringify(qualification.scoring), JSON.stringify(assessment.missingFields)
   ).run();
-
-  const existing = await env.HYPERFYA_DB.prepare(
-    "SELECT unsubscribed_at FROM leads WHERE email = ?"
-  ).bind(lead.email).first();
-  if (existing?.unsubscribed_at) {
-    throw httpError(409, "This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.");
-  }
 
   return json({
     ok: true,
