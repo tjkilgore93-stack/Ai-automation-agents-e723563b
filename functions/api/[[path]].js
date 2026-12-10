@@ -248,10 +248,10 @@ async function handleWebhook(request, env) {
     }
   } else if (event.type === "checkout.session.completed" && object.mode === "subscription" && typeof object.subscription === "string") {
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) VALUES (?, ?, ?, 'checkout_completed', ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= COALESCE(subscriptions.last_event_created, 0)"
+      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at) VALUES (?, ?, ?, 'checkout_completed', ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
     ).bind(object.subscription, typeof object.customer === "string" ? object.customer : null,
       validEmail(String(object.customer_details?.email || object.customer_email || "").trim()) ? String(object.customer_details?.email || object.customer_email).trim().toLowerCase() : null,
-      object.id, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0));
+      object.id, new Date().toISOString()));
   } else if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const priceId = object.items?.data?.[0]?.price?.id || null;
     statements.push(env.HYPERFYA_DB.prepare(
