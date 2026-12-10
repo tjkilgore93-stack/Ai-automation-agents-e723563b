@@ -50,7 +50,7 @@ test("rejects duplicate app identifiers and unsafe root paths", () => {
   candidate.applications[2].source.rootDir = "../outside";
   const errors = validateRegistry(candidate).errors.join("\n");
   assert.match(errors, /duplicate application id/);
-  assert.match(errors, /safe repository-relative path/);
+  assert.match(errors, /approved app-root allowlist/);
 });
 
 test("rejects lockfile paths that escape the repository", () => {
@@ -62,8 +62,25 @@ test("rejects lockfile paths that escape the repository", () => {
   );
 });
 
+test("rejects unknown repositories, refs, providers, and environments", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[0].source.ref = "unreviewed-branch";
+  candidate.applications[1].target.provider = "unknown-host";
+  candidate.applications[2].target.environment = "staging";
+  const errors = validateRegistry(candidate).errors.join("\n");
+  assert.match(errors, /approved branch allowlist/);
+  assert.match(errors, /approved provider allowlist/);
+  assert.match(errors, /approved environment/);
+});
+
+test("requires protected resources to remain excluded", () => {
+  const candidate = structuredClone(registry);
+  candidate.excludedResources = [];
+  assert.match(validateRegistry(candidate).errors.join("\n"), /Required protected resource exclusion is missing/);
+});
+
 test("rejects attempts to register the protected Ingestion Engine repository", () => {
   const candidate = structuredClone(registry);
   candidate.applications[0].source.repository = "tjkilgore93-stack/Ingestion-engine";
-  assert.match(validateRegistry(candidate).errors.join("\n"), /source repository must match/);
+  assert.match(validateRegistry(candidate).errors.join("\n"), /source repository must match the approved repository/);
 });
