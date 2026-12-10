@@ -50,9 +50,20 @@ npm test
 - GitHub JavaScript actions use the Node.js 24-compatible major releases.
 - The release workflow runs verification and attempts `npm publish` only when the package is not marked `private`. Private repositories therefore verify successfully without publishing to npm.
 
+## Hyperfya preview release controller
+
+Run **Hyperfya Preview Release Controller** manually from the Actions tab on the branch/commit you want to inspect. This workflow is intentionally build-and-evidence only:
+
+- validates `release/registry.json` and the fail-closed safety rules;
+- installs from the root npm lockfile, runs root tests, and builds static landing assets;
+- checks Auth app prerequisites without installing dependencies when its lockfile is absent;
+- uploads the static build and a release manifest tied to the exact source commit.
+
+It does **not** deploy a preview, run D1 migrations, access customer data, read secret values, resume Render, change DNS, or deploy to production. Auth and Pages targets remain blocked until their documented prerequisites are resolved. Production deployment and migrations are disabled in the registry.
+
 ## Cloudflare Pages deployment
 
-Run the **Deploy Cloudflare Pages** workflow manually from the `main` branch to deploy the `hyperfya-funnel-preview` Pages project. It runs the Pages-specific build and route tests, builds `dist`, downloads the current Pages configuration, applies remote D1 migrations, and deploys the site. Configure the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the API token needs permission to manage Pages deployments and D1. Keep runtime secrets such as Stripe and Resend credentials in Cloudflare Pages settings, not in GitHub or this repository.
+The separate **Deploy Cloudflare Pages** workflow currently downloads the Pages configuration, applies remote D1 migrations, and deploys the `hyperfya-funnel-preview` project. It is **not** called by the Hyperfya Preview Release Controller. Do not treat it as a safe build-only workflow: the remote migration step and placeholder D1 database ID must be resolved in a separately reviewed change before using it as part of an automated release path. Keep runtime secrets such as Stripe and Resend credentials in provider secret stores, not in GitHub or this repository.
 
 ## Browser form handling
 
