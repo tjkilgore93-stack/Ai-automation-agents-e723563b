@@ -10,7 +10,7 @@
 - The registry contains environment-variable names only; it contains no secret values.
 - `scripts/validate-release-registry.mjs` enforces disabled production deployment, disabled production migrations, disabled customer-data access, founder approval, approved repository, branch, app-root, provider, and environment allowlists, protected-resource exclusions, environment-variable name format, and preview verification gates.
 - `test/release-registry.test.mjs` tests the core safety invariants and is included in the root `npm test` command.
-- Corrects a double-escaped email-validation regex in the root API and adds a regression test; this was the common cause of seven existing checkout/lead tests returning HTTP 400.
+- Corrects a double-escaped email-validation regex in the root API and adds a regression test. It also corrects two Stripe test price IDs that did not match the API's accepted format and updates one stale email-delivery assertion.
 - `.github/workflows/hyperfya-preview-release-controller.yml` runs manually or on matching pull requests targeting `main` and is build/evidence only. It validates the registry, installs from the root lockfile, runs root tests, builds static landing assets, checks Auth prerequisites without installing dependencies, and uploads a commit-bound release record and static build artifact. All third-party actions are pinned to full commit SHAs.
 
 ## Deliberate limits
