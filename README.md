@@ -67,7 +67,7 @@ The separate **Deploy Cloudflare Pages** workflow currently downloads the Pages 
 
 ## Browser form handling
 
-The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite is run with `npm test`.
+The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite, including release-registry safety and email-validation regression coverage, is run with `npm test`.
 
 ## Hyperfy product architecture (planned)
 
