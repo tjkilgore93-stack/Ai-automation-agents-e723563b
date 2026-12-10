@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REGISTRY_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../release/registry.json");
@@ -115,9 +115,11 @@ export function validateRegistry(registry, options = {}) {
     } else if (typeof app.source?.lockfile !== "string" || !app.source.lockfile.trim()) {
       errors.push(`${prefix}: source.lockfile must be a repository-relative path or null.`);
     } else if (repoRoot) {
-      const lockPath = resolve(repoRoot, app.source.lockfile);
-      if (!lockPath.startsWith(resolve(repoRoot) + "/") && lockPath !== resolve(repoRoot, app.source.lockfile)) {
-        errors.push(`${prefix}: lockfile path escapes the repository.`);
+      const rootPath = resolve(repoRoot);
+      const lockPath = resolve(rootPath, app.source.lockfile);
+      const relativeLockPath = relative(rootPath, lockPath);
+      if (!relativeLockPath || relativeLockPath === ".." || relativeLockPath.startsWith(`..${sep}`) || isAbsolute(relativeLockPath)) {
+        errors.push(`${prefix}: lockfile path must remain inside the repository.`);
       } else if (!existsSync(lockPath)) {
         warnings.push(`${prefix}: registered lockfile is missing from the working tree.`);
       }
