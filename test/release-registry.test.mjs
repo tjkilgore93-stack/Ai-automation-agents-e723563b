@@ -53,6 +53,15 @@ test("rejects duplicate app identifiers and unsafe root paths", () => {
   assert.match(errors, /safe repository-relative path/);
 });
 
+test("rejects lockfile paths that escape the repository", () => {
+  const candidate = structuredClone(registry);
+  candidate.applications[0].source.lockfile = "../outside/package-lock.json";
+  assert.match(
+    validateRegistry(candidate, { repoRoot: "/tmp/hyperfya-repo" }).errors.join("\n"),
+    /lockfile path must remain inside the repository/
+  );
+});
+
 test("rejects attempts to register the protected Ingestion Engine repository", () => {
   const candidate = structuredClone(registry);
   candidate.applications[0].source.repository = "tjkilgore93-stack/Ingestion-engine";
