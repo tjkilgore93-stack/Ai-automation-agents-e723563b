@@ -28,10 +28,10 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.match(handler, /stripe-signature/);
   assert.ok(handler.includes("5 * 60 * 1000"), "stale lead claims must be recoverable");
   assert.ok(handler.includes("delivery.sent"), "failed course email delivery must remain retryable");
-  assert.match(handler, /INSERT INTO processed_webhook_events .*ON CONFLICT\\(event_id\\) DO UPDATE/);
-  assert.match(handler, /status = 'processing' AND processed_webhook_events\\.processed_at <= \\?/);
+  assert.ok(handler.includes("INSERT INTO processed_webhook_events") && handler.includes("ON CONFLICT(event_id) DO UPDATE"));
+  assert.ok(handler.includes("status = 'processing' AND processed_webhook_events.processed_at <= ?"));
   assert.match(handler, /status = 'processed'/);
-  assert.match(handler, /DELETE FROM processed_webhook_events WHERE event_id = \\? AND status = 'processing'/);
+  assert.ok(handler.includes("DELETE FROM processed_webhook_events WHERE event_id = ? AND status = 'processing'"));
   assert.match(handler, /last_event_created/);
   assert.match(handler, /last_invoice_event_created/);
   assert.match(webhookMigration, /ADD COLUMN status TEXT NOT NULL DEFAULT 'processed'/);
@@ -64,7 +64,7 @@ test("Cloudflare Pages config separates local, preview, and production D1 target
 
 test("local Pages scripts use a fixed Wrangler CLI version", async () => {
   const pkg = JSON.parse(await readFile("package.json", "utf8"));
-  assert.match(pkg.scripts["dev:pages"], /wrangler@4\\.171\\.1/);
-  assert.match(pkg.scripts["db:migrate:local"], /wrangler@4\\.171\\.1/);
+  assert.ok(pkg.scripts["dev:pages"].includes("wrangler@4.171.1"));
+  assert.ok(pkg.scripts["db:migrate:local"].includes("wrangler@4.171.1"));
   assert.equal(pkg.engines.node, ">=22");
 });
