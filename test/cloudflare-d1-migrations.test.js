@@ -62,18 +62,29 @@ function applySubscription(db, event) {
 
 function applyInvoice(db, event) {
   const rank = event.type === "invoice.paid" ? 20 : 10;
+  const status = event.type === "invoice.paid" ? "paid" : "payment_failed";
   return db.prepare(`
-    UPDATE subscriptions
-    SET latest_invoice_status=?,last_inv_event_created=?,last_inv_event_rank=?,last_inv_event_id=?,updated_at=?
-    WHERE subscription_id=? AND status!='canceled'
-      AND EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id=? AND status='processing' AND claim_token=?)
+    INSERT INTO subscriptions (
+      subscription_id, customer_id, status, latest_invoice_status,
+      last_inv_event_created, last_inv_event_rank, last_inv_event_id, updated_at
+    )
+    SELECT ?, ?, 'pending_subscription_event', ?, ?, ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id=? AND status='processing' AND claim_token=?)
+    ON CONFLICT(subscription_id) DO UPDATE SET
+      latest_invoice_status=excluded.latest_invoice_status,
+      last_inv_event_created=excluded.last_inv_event_created,
+      last_inv_event_rank=excluded.last_inv_event_rank,
+      last_inv_event_id=excluded.last_inv_event_id,
+      updated_at=excluded.updated_at
+    WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id=? AND status='processing' AND claim_token=?)
+      AND subscriptions.status!='canceled'
       AND (
-        last_inv_event_created IS NULL
-        OR last_inv_event_created < ?
-        OR (last_inv_event_created=? AND COALESCE(last_inv_event_rank,0) < ?)
-        OR (last_inv_event_created=? AND COALESCE(last_inv_event_rank,0)=? AND COALESCE(last_inv_event_id,'') < ?)
+        subscriptions.last_inv_event_created IS NULL
+        OR subscriptions.last_inv_event_created < excluded.last_inv_event_created
+        OR (subscriptions.last_inv_event_created=excluded.last_inv_event_created AND COALESCE(subscriptions.last_inv_event_rank,0) < excluded.last_inv_event_rank)
+        OR (subscriptions.last_inv_event_created=excluded.last_inv_event_created AND COALESCE(subscriptions.last_inv_event_rank,0)=excluded.last_inv_event_rank AND COALESCE(subscriptions.last_inv_event_id,'') < excluded.last_inv_event_id)
       )
-  `).run(event.type==="invoice.paid"?"paid":"payment_failed",event.created,rank,event.id,event.updatedAt,event.subscriptionId,event.id,event.token,event.created,event.created,rank,event.created,rank,event.id).changes;
+  `).run(event.subscriptionId,event.customerId||null,status,event.created,rank,event.id,event.updatedAt,event.id,event.token,event.id,event.token).changes;
 }
 
 test("1. Existing leads, orders, subscriptions, and event IDs survive migrations", () => {
@@ -191,21 +202,24 @@ test("9. Older subscription lifecycle event cannot overwrite deletion", () => {
 
 test("10. Lifecycle and invoice watermarks are independent; same-second rank wins", () => {
   const db=makeDb();
+  // An invoice may arrive before the corresponding subscription lifecycle event.
+  claim(db,"evt_inv","invoice.paid","TI");
+  assert.equal(applyInvoice(db,{id:"evt_inv",token:"TI",type:"invoice.paid",subscriptionId:"sub_1",customerId:"cus_1",created:1000,updatedAt:"now"}),1);
+  complete(db,"evt_inv","TI");
   claim(db,"evt_sub","customer.subscription.updated","TS");
   assert.equal(applySubscription(db,{id:"evt_sub",token:"TS",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:1002,updatedAt:"now"}),1);
   complete(db,"evt_sub","TS");
-  claim(db,"evt_inv","invoice.paid","TI");
-  assert.equal(applyInvoice(db,{id:"evt_inv",token:"TI",type:"invoice.paid",subscriptionId:"sub_1",created:1000,updatedAt:"now"}),1);
-  complete(db,"evt_inv","TI");
-  assert.equal(db.prepare("SELECT last_sub_event_created,last_inv_event_created,latest_invoice_status FROM subscriptions WHERE subscription_id='sub_1'").get().last_sub_event_created,1002);
+  const streams=db.prepare("SELECT last_sub_event_created,last_inv_event_created,latest_invoice_status FROM subscriptions WHERE subscription_id='sub_1'").get();
+  assert.equal(streams.last_sub_event_created,1002);
+  assert.equal(streams.last_inv_event_created,1000);
+  assert.equal(streams.latest_invoice_status,"paid");
 
   claim(db,"evt_sub_same","customer.subscription.updated","TS2");
-  assert.equal(applySubscription(db,{id:"evt_sub_same",token:"TS2",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:1000,updatedAt:"now"}),0);
+  assert.equal(applySubscription(db,{id:"evt_sub_same",token:"TS2",type:"customer.subscription.updated",subscriptionId:"sub_1",status:"active",created:1002,updatedAt:"now"}),0);
   complete(db,"evt_sub_same","TS2");
   claim(db,"evt_sub_lower_rank","customer.subscription.created","TS3");
   assert.equal(applySubscription(db,{id:"evt_sub_lower_rank",token:"TS3",type:"customer.subscription.created",subscriptionId:"sub_1",status:"incomplete",created:1002,updatedAt:"now"}),0);
   complete(db,"evt_sub_lower_rank","TS3");
-  assert.equal(db.prepare("SELECT latest_invoice_status FROM subscriptions WHERE subscription_id='sub_1'").get().latest_invoice_status,"paid");
   db.close();
 });
 
