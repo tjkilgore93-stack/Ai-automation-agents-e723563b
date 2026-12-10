@@ -1,0 +1,134 @@
+name: Hyperfya Preview Release Controller
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-preview-release-controller
+  cancel-in-progress: false
+
+jobs:
+  root-build:
+    name: Validate and build root funnel / static pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install from the root lockfile
+        run: npm ci
+
+      - name: Validate release registry
+        run: npm run validate:release
+
+      - name: Run root application and release safety tests
+        run: npm test
+
+      - name: Build static landing assets
+        run: npm run build
+
+      - name: Preserve build output as a review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperfya-static-build-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  auth-preflight:
+    name: Auth app dependency and target preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      readiness: ${{ steps.inspect.outputs.readiness }}
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Inspect Auth app without installing dependencies
+        id: inspect
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync } from "node:fs";
+          const manifest = JSON.parse(readFileSync("auth-app/package.json", "utf8"));
+          const lockfilePresent = existsSync("auth-app/package-lock.json");
+          const requiredScripts = ["test:runtime", "test:workspace", "test:auth", "typecheck", "build"];
+          const missingScripts = requiredScripts.filter((name) => !manifest.scripts?.[name]);
+          if (missingScripts.length) {
+            throw new Error(`Auth app is missing expected scripts: ${missingScripts.join(", ")}`);
+          }
+          if (!lockfilePresent) {
+            coreWarning("auth-app/package-lock.json is absent; reproducible install/build is blocked.");
+            console.log("readiness=blocked");
+            process.stdout.write("readiness=blocked\n");
+          } else {
+            process.stdout.write("readiness=preflight-passed\n");
+          }
+          function coreWarning(message) {
+            process.stdout.write(`::warning::${message}\n`);
+          }
+          NODE
+
+  release-record:
+    name: Produce release evidence
+    if: always()
+    needs: [root-build, auth-preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create immutable release record
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          ROOT_RESULT: ${{ needs.root-build.result }}
+          AUTH_RESULT: ${{ needs.auth-preflight.result }}
+          AUTH_READINESS: ${{ needs.auth-preflight.outputs.readiness }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const record = {
+            schemaVersion: 1,
+            repository: process.env.GITHUB_REPOSITORY,
+            sourceCommit: process.env.SOURCE_SHA,
+            workflowRunId: process.env.RUN_ID,
+            generatedAt: new Date().toISOString(),
+            checks: {
+              rootBuildAndTests: process.env.ROOT_RESULT,
+              authPreflight: process.env.AUTH_RESULT,
+              authReadiness: process.env.AUTH_READINESS || "unknown"
+            },
+            previewDeployment: "not-run; preview targets remain blocked",
+            productionDeployment: "disabled",
+            productionMigrations: "disabled",
+            customerDataAccess: "disabled",
+            founderApprovalRequired: true
+          };
+          writeFileSync("release-manifest.json", JSON.stringify(record, null, 2) + "\n");
+          NODE
+
+      - name: Upload release record
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperfya-release-record-${{ github.sha }}
+          path: release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
