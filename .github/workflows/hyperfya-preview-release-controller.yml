@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           node --input-type=module <<'NODE'
-          import { existsSync, readFileSync } from "node:fs";
+          import { appendFileSync, existsSync, readFileSync } from "node:fs";
           const manifest = JSON.parse(readFileSync("auth-app/package.json", "utf8"));
           const lockfilePresent = existsSync("auth-app/package-lock.json");
           const requiredScripts = ["test:runtime", "test:workspace", "test:auth", "typecheck", "build"];
@@ -72,16 +72,11 @@ jobs:
           if (missingScripts.length) {
             throw new Error(`Auth app is missing expected scripts: ${missingScripts.join(", ")}`);
           }
+          const readiness = lockfilePresent ? "preflight-passed" : "blocked";
           if (!lockfilePresent) {
-            coreWarning("auth-app/package-lock.json is absent; reproducible install/build is blocked.");
-            console.log("readiness=blocked");
-            process.stdout.write("readiness=blocked\n");
-          } else {
-            process.stdout.write("readiness=preflight-passed\n");
+            process.stdout.write("::warning::auth-app/package-lock.json is absent; reproducible install/build is blocked.\n");
           }
-          function coreWarning(message) {
-            process.stdout.write(`::warning::${message}\n`);
-          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `readiness=${readiness}\n`);
           NODE
 
   release-record:
