@@ -375,9 +375,9 @@ async function handleWebhook(request, env) {
       }
       const delivery = await sendEmail(env, {
         to: [courseEmail.email],
-        subject: \`Your \${PRODUCT.name} access\`,
-        html: \`<p>Welcome to \${PRODUCT.name}.</p><p><a href="\${origin}/course.html?email=\${encodeURIComponent(courseEmail.email)}&token=\${token}">Start the course</a></p><p>Keep this email for access.</p>\`
-      }, \`course-access/\${courseEmail.sessionId}\`);
+        subject: `Your ${PRODUCT.name} access`,
+        html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(courseEmail.email)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
+      }, `course-access/${courseEmail.sessionId}`);
       if (!delivery.sent) throw httpError(503, "Course access email delivery could not be confirmed.");
     }
 
