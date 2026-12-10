@@ -4,6 +4,15 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REGISTRY_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../release/registry.json");
+const APPROVED_REPOSITORY = "tjkilgore93-stack/Ai-automation-agents-e723563b";
+const APPROVED_REFS = new Set(["main"]);
+const APPROVED_ROOT_DIRS = new Set([".", "auth-app"]);
+const APPROVED_PROVIDERS = new Set(["render", "cloudflare-pages", "cloudflare-workers"]);
+const APPROVED_ENVIRONMENTS = new Set(["production", "preview"]);
+const REQUIRED_EXCLUSIONS = [
+  "tjkilgore93-stack/Ingestion-engine",
+  "Render persistent disk srv-dajs25h42hec73fn6nkg"
+];
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 
 export function validateRegistry(registry, options = {}) {
@@ -16,9 +25,10 @@ export function validateRegistry(registry, options = {}) {
   }
 
   if (registry.schemaVersion !== 1) errors.push("schemaVersion must be 1.");
-  if (typeof registry.repository !== "string" || !registry.repository.includes("/")) {
-    errors.push("repository must be an owner/name string.");
+  if (registry.repository !== APPROVED_REPOSITORY) {
+    errors.push("repository is not on the approved repository allowlist.");
   }
+  if (registry.defaultRef !== "main") errors.push("defaultRef must be the approved main branch.");
   if (registry.policy?.productionDeploymentEnabled !== false) {
     errors.push("Production deployment must remain disabled.");
   }
@@ -33,6 +43,12 @@ export function validateRegistry(registry, options = {}) {
   }
   if (!Array.isArray(registry.excludedResources)) {
     errors.push("excludedResources must be an array.");
+  } else {
+    for (const resource of REQUIRED_EXCLUSIONS) {
+      if (!registry.excludedResources.includes(resource)) {
+        errors.push(`Required protected resource exclusion is missing: ${resource}.`);
+      }
+    }
   }
   if (!Array.isArray(registry.applications) || registry.applications.length === 0) {
     errors.push("applications must be a non-empty array.");
@@ -57,15 +73,15 @@ export function validateRegistry(registry, options = {}) {
     if (!["discovered", "verified", "blocked"].includes(app.status)) {
       errors.push(`${prefix}: status must be discovered, verified, or blocked.`);
     }
-    if (app.source?.repository !== registry.repository) {
-      errors.push(`${prefix}: source repository must match the approved registry repository.`);
+    if (app.source?.repository !== registry.repository || app.source?.repository !== APPROVED_REPOSITORY) {
+      errors.push(`${prefix}: source repository must match the approved repository.`);
     }
-    if (typeof app.source?.ref !== "string" || !app.source.ref.trim()) {
-      errors.push(`${prefix}: source ref is required.`);
+    if (typeof app.source?.ref !== "string" || !APPROVED_REFS.has(app.source.ref)) {
+      errors.push(`${prefix}: source ref is not on the approved branch allowlist.`);
     }
     const rootDir = app.source?.rootDir;
-    if (typeof rootDir !== "string" || rootDir.startsWith("/") || rootDir.split("/").includes("..")) {
-      errors.push(`${prefix}: source rootDir must be a safe repository-relative path.`);
+    if (typeof rootDir !== "string" || !APPROVED_ROOT_DIRS.has(rootDir)) {
+      errors.push(`${prefix}: source rootDir is not on the approved app-root allowlist.`);
     }
     if (!app.runtime || app.runtime.name !== "node" || !/^\d+$/.test(String(app.runtime.version))) {
       errors.push(`${prefix}: a pinned Node.js major version is required.`);
@@ -83,11 +99,17 @@ export function validateRegistry(registry, options = {}) {
       }
     }
 
+    if (!APPROVED_PROVIDERS.has(app.target?.provider)) {
+      errors.push(`${prefix}: target provider is not on the approved provider allowlist.`);
+    }
+    if (!APPROVED_ENVIRONMENTS.has(app.target?.environment)) {
+      errors.push(`${prefix}: target environment is not an approved environment.`);
+    }
+    if (!["blocked", "verified"].includes(app.target?.readiness)) {
+      errors.push(`${prefix}: target readiness must be blocked or verified.`);
+    }
     if (app.target?.deployEnabled !== false) {
       errors.push(`${prefix}: target deployment must remain disabled in this phase.`);
-    }
-    if (app.target?.environment === "production" && app.target?.deployEnabled !== false) {
-      errors.push(`${prefix}: production target cannot be enabled.`);
     }
     if (app.preview?.enabled === true) {
       if (app.status !== "verified") errors.push(`${prefix}: preview deployment requires verified status.`);
@@ -108,6 +130,8 @@ export function validateRegistry(registry, options = {}) {
     }
     if (!Array.isArray(app.blockers)) {
       errors.push(`${prefix}: blockers must be an array.`);
+    } else if (app.status === "verified" && app.blockers.length > 0) {
+      errors.push(`${prefix}: verified applications cannot retain unresolved blockers.`);
     }
 
     if (app.source?.lockfile === null) {
