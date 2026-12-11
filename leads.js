@@ -6,6 +6,7 @@
   const dashboard = document.querySelector("#dashboard");
   const leadsList = document.querySelector("#leads-list");
   const refreshButton = document.querySelector("#refresh-leads");
+  const lockButton = document.querySelector("#lock-inbox");
   const statusValues = ["new", "contacted", "qualified", "booked", "won", "lost"];
 
   function element(tag, className, value) {
@@ -184,9 +185,12 @@
       document.querySelector("#metric-cash").textContent = currency(cash);
       if (!leads.length) leadsList.append(element("div", "inbox-empty", "No audit requests yet. Share /hvac.html to start collecting qualified HVAC inquiries."));
       dashboard.hidden = false;
+      lockButton.hidden = false;
       statusElement.textContent = leads.length + " lead(s) loaded.";
+
     } catch (error) {
       dashboard.hidden = true;
+      lockButton.hidden = true;
       statusElement.textContent = error.message;
     }
   }
@@ -203,4 +207,12 @@
   });
 
   refreshButton.addEventListener("click", loadLeads);
+  lockButton.addEventListener("click", () => {
+    adminToken = "";
+    tokenInput.value = "";
+    leadsList.replaceChildren();
+    dashboard.hidden = true;
+    lockButton.hidden = true;
+    statusElement.textContent = "Inbox locked. Enter the founder token to unlock it again.";
+  });
 })();
