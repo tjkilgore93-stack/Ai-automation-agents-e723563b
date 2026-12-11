@@ -400,6 +400,9 @@ async function handleLeadAgentIntake(request, response) {
 
     record.consentPurpose = leadInput.consentPurpose;
     record.businessProfile = {
+      contactName: leadInput.contactName,
+      phone: leadInput.phone,
+      serviceArea: leadInput.serviceArea,
       businessName: leadInput.businessName,
       businessType: leadInput.businessType,
       problem: leadInput.problem,
