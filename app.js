@@ -26,6 +26,9 @@ if (leadAgentForm) {
       const result = await post('/api/lead-agent/intake', {
         email: form.get('email'),
         consent: form.get('consent') === 'on',
+        contactName: form.get('contactName'),
+        phone: form.get('phone'),
+        serviceArea: form.get('serviceArea'),
         businessName: form.get('businessName'),
         businessType: form.get('businessType'),
         problem: form.get('problem'),
