@@ -24,6 +24,9 @@ test("founder inbox page does not persist the access token in browser storage", 
   assert.doesNotMatch(script, /localStorage|sessionStorage/);
   assert.match(script, /Authorization/);
   assert.match(script, /textContent/);
+  assert.match(html, /id="lock-inbox"/);
+  assert.match(script, /adminToken = ""/);
+  assert.match(script, /Inbox locked/);
 });
 
 test("Pages build includes the HVAC sales page and founder inbox assets", async () => {
