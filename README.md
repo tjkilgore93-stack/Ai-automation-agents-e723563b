@@ -63,7 +63,7 @@ It does **not** deploy a preview, run D1 migrations, access customer data, read 
 
 ## Cloudflare Pages deployment
 
-The separate **Deploy Cloudflare Pages** workflow currently downloads the Pages configuration, applies remote D1 migrations, and deploys the `hyperfya-funnel-preview` project. It is **not** called by the Hyperfya Preview Release Controller. Do not treat it as a safe build-only workflow: the remote migration step and placeholder D1 database ID must be resolved in a separately reviewed change before using it as part of an automated release path. Keep runtime secrets such as Stripe and Resend credentials in provider secret stores, not in GitHub or this repository.
+The separate **Deploy Cloudflare Pages** workflow downloads the Pages configuration and deploys the `hyperfya-funnel-preview` project. Remote D1 migrations are intentionally excluded from that workflow and must be handled as a separate, explicitly reviewed operation. The Wrangler config still contains a placeholder D1 database ID, and the preview database identity, schema, admin secret, and Cloudflare Access path coverage must be verified before deployment. It is **not** called by the Hyperfya Preview Release Controller. Keep runtime secrets such as Stripe, Resend, and `HYPERFYA_ADMIN_TOKEN` in provider secret stores, not in GitHub or this repository.
 
 ## Browser form handling
 
