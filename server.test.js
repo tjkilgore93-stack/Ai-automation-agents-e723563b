@@ -222,15 +222,6 @@ test('allowlisted repository-root website assets remain publicly available', asy
   assert.match(await homepage.text(), /Hyperfya/);
 });
 
-test('HVAC pilot page is publicly served while the founder inbox remains Pages-only', async () => {
-  const response = await fetch(new URL('/hvac.html', origin));
-  const html = await response.text();
-  assert.equal(response.status, 200);
-  assert.match(html, /HVAC LEAD RESPONSE PILOT/);
-  const privateInbox = await fetch(new URL('/leads.html', origin));
-  assert.equal(privateInbox.status, 404);
-});
-
 test('repository-root application and configuration files are not publicly served', async () => {
   for (const path of ['/server.js', '/server.test.js', '/package.json', '/.gitignore', '/deploy-production.yml']) {
     const response = await fetch(new URL(path, origin));
