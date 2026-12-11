@@ -17,7 +17,8 @@ const ROOT_PUBLIC_FILES = new Set([
   'app.js',
   'success.html',
   'course.html',
-  'hvac-call-handling-scorecard.html'
+  'hvac-call-handling-scorecard.html',
+  'hvac.html'
 ]);
 const port = Number(process.env.PORT || 3000);
 const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
