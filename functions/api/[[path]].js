@@ -1,3 +1,5 @@
+import { qualifyLead } from "../../lead-agent/qualification.js";
+
 const PRODUCT = {
   name: "AI Agent Automation Bootcamp",
   price: "$297"
@@ -126,6 +128,69 @@ async function createCheckout(env, email, mode) {
     throw httpError(502, "Stripe could not create a secure checkout session.");
   }
   return { url: result.url };
+}
+
+
+async function handleLeadAgentIntake(request, env) {
+  if (!env.HYPERFYA_DB) throw httpError(503, "Lead storage is not configured.");
+  const input = await readJson(request);
+  let assessment;
+  try {
+    assessment = qualifyLead(input);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      throw httpError(400, error.message);
+    }
+    throw error;
+  }
+
+  const lead = assessment.lead;
+  const existingLead = await env.HYPERFYA_DB.prepare(
+    "SELECT unsubscribed_at FROM leads WHERE email = ?"
+  ).bind(lead.email).first();
+  if (existingLead?.unsubscribed_at) {
+    throw httpError(409, "This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.");
+  }
+
+  const now = new Date().toISOString();
+  const businessProfile = {
+    businessName: lead.businessName,
+    businessType: lead.businessType,
+    problem: lead.problem,
+    desiredOutcome: lead.desiredOutcome,
+    timeline: lead.timeline,
+    role: lead.role,
+    requestedNextStep: lead.requestedNextStep
+  };
+  const qualification = {
+    score: assessment.score,
+    scoring: assessment.scoring,
+    route: assessment.route,
+    missingFields: assessment.missingFields,
+    assessedAt: now,
+    requiresHumanApproval: true
+  };
+
+  await env.HYPERFYA_DB.prepare(
+    "INSERT INTO lead_agent_intakes (email, consent_at, source, business_profile_json, qualification_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET consent_at = excluded.consent_at, source = excluded.source, business_profile_json = excluded.business_profile_json, qualification_json = excluded.qualification_json, updated_at = excluded.updated_at"
+  ).bind(
+    lead.email,
+    now,
+    lead.source,
+    JSON.stringify(businessProfile),
+    JSON.stringify(qualification),
+    now,
+    now
+  ).run();
+
+  return json({
+    ok: true,
+    score: assessment.score,
+    route: assessment.route,
+    missingFields: assessment.missingFields,
+    requiresHumanApproval: true,
+    message: "Your request has been recorded for Hyperfya review. No automated message or appointment has been sent."
+  }, 201);
 }
 
 async function handleLead(request, env) {
@@ -325,6 +390,7 @@ export async function onRequest(context) {
         databaseConfigured: Boolean(env.HYPERFYA_DB)
       });
     }
+    if (url.pathname === "/api/lead-agent/intake" && request.method === "POST") return await handleLeadAgentIntake(request, env);
     if (url.pathname === "/api/leads" && request.method === "POST") return await handleLead(request, env);
     if (url.pathname === "/api/checkout" && request.method === "POST") {
       const input = await readJson(request);
