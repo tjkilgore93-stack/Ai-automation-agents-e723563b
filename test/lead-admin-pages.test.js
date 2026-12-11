@@ -129,8 +129,8 @@ test("founder can update pipeline status, proposed quote, settled cash, and inte
   assert.equal(result.data.lead.status, "qualified");
   assert.equal(result.data.lead.quoteValueCents, 49900);
   assert.equal(result.data.lead.cashCollectedCents, 25000);
-  assert.equal(result.data.lead.activity.length, 3);
-  assert.equal(result.data.lead.activity[2].text, "Owner asked for a follow-up call.");
+  assert.equal(result.data.lead.activity.length, 4);
+  assert.equal(result.data.lead.activity[3].text, "Owner asked for a follow-up call.");
 });
 
 test("founder inbox rejects invalid statuses, negative amounts, and oversized notes", async () => {
