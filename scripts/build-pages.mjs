@@ -6,7 +6,10 @@ const files = [
   "app.js",
   "success.html",
   "course.html",
-  "hvac-call-handling-scorecard.html"
+  "hvac-call-handling-scorecard.html",
+  "hvac.html",
+  "leads.html",
+  "leads.js"
 ];
 
 await rm("dist", { recursive: true, force: true });
