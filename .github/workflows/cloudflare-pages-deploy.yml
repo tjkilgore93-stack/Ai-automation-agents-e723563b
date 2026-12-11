@@ -1,4 +1,4 @@
-name: Deploy Cloudflare Pages
+name: Deploy Cloudflare Pages Preview
 
 on:
   workflow_dispatch:
@@ -8,15 +8,24 @@ permissions:
   deployments: write
 
 concurrency:
-  group: cloudflare-pages-${{ github.ref }}
+  group: cloudflare-pages-preview
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Build and deploy Pages site
+    name: Build and deploy the isolated Preview Pages site
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require the reviewed main branch
+        env:
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "Preview deployment must be dispatched from main."
+            exit 1
+          }
+
       - name: Check out source
         uses: actions/checkout@v7
         with:
@@ -37,7 +46,7 @@ jobs:
       - name: Build static site
         run: npm run build
 
-      - name: Download Pages project configuration
+      - name: Download Preview Pages project configuration
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -45,18 +54,14 @@ jobs:
           command: pages download config hyperfya-funnel-preview --force
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Apply remote D1 migrations
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply hyperfya-funnel --remote
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      # Remote D1 migrations are intentionally excluded. Preview and Production
+      # database IDs must be independently verified and migrated as a separate,
+      # explicitly reviewed operation before any application release.
 
-      - name: Deploy Cloudflare Pages
+      - name: Deploy only to the isolated Preview Pages project
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=hyperfya-funnel-preview --branch=${{ github.ref_name }}
+          command: pages deploy dist --project-name=hyperfya-funnel-preview --branch=main
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
