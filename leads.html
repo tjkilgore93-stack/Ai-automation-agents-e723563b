@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090806">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Hyperfya | Founder Lead Inbox</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .inbox-shell{max-width:1120px;margin:0 auto;padding:26px clamp(16px,4vw,48px) 64px}
+    .inbox-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:30px}
+    .inbox-header a{color:#d8b56c;text-decoration:none}
+    .inbox-intro{max-width:760px;margin-bottom:22px}
+    .inbox-intro h1{font:700 clamp(2rem,5vw,3rem)/1.05 "Space Grotesk",sans-serif;margin:10px 0}
+    .inbox-intro p,.inbox-help{color:#aaa396;line-height:1.6}
+    .inbox-panel{border:1px solid #453b2c;background:#12110f;border-radius:15px;padding:20px;margin:20px 0}
+    .inbox-connect{display:flex;gap:10px;flex-wrap:wrap}
+    .inbox-connect input{flex:1;min-width:220px;background:#090807;color:#f5f0e6;border:1px solid #514a3e;border-radius:9px;padding:12px;font:inherit}
+    .inbox-status{min-height:24px;color:#d8b56c;font-size:.9rem}
+    .inbox-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+    .inbox-metric{border:1px solid #39342b;background:#12110f;border-radius:12px;padding:16px}
+    .inbox-metric span{display:block;color:#a69f92;font-size:.78rem;text-transform:uppercase;letter-spacing:.08em}
+    .inbox-metric strong{display:block;color:#f4e9d2;font:600 1.6rem "Space Grotesk",sans-serif;margin-top:6px}
+    .inbox-list{display:grid;gap:14px}
+    .lead-card{border:1px solid #39342b;background:#12110f;border-radius:14px;padding:18px}
+    .lead-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+    .lead-head h2{font:600 1.15rem "Space Grotesk",sans-serif;margin:0 0 5px;color:#f3ead9}
+    .lead-meta,.lead-detail{color:#aaa396;font-size:.9rem;line-height:1.55;overflow-wrap:anywhere}
+    .lead-score{color:#e2c17c;font-weight:700}
+    .lead-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+    .lead-field{border:1px solid #302b23;border-radius:9px;padding:11px}
+    .lead-field small{display:block;color:#918a7e;text-transform:uppercase;letter-spacing:.07em;font-size:.68rem;margin-bottom:4px}
+    .lead-field p{margin:0;color:#d5cdbf;white-space:pre-wrap;overflow-wrap:anywhere}
+    .lead-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+    .lead-controls label{display:grid;gap:5px;color:#bcb4a6;font-size:.8rem}
+    .lead-controls input,.lead-controls select,.lead-controls textarea{width:100%;background:#090807;color:#f5f0e6;border:1px solid #494238;border-radius:8px;padding:10px;font:inherit;min-width:0}
+    .lead-controls textarea{grid-column:1/-1;min-height:70px}
+    .lead-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+    .lead-activity{margin-top:14px;border-top:1px solid #302b23;padding-top:10px;color:#928b7f;font-size:.8rem;line-height:1.5}
+    .lead-activity p{margin:5px 0}
+    .inbox-empty{border:1px dashed #514a3e;border-radius:12px;padding:24px;text-align:center;color:#aaa396}
+    @media(max-width:680px){.inbox-summary{grid-template-columns:1fr 1fr}.lead-grid{grid-template-columns:1fr}.lead-controls{grid-template-columns:1fr 1fr}.lead-controls textarea{grid-column:1/-1}.inbox-header{margin-bottom:20px}}
+  </style>
+</head>
+<body>
+  <main class="inbox-shell">
+    <header class="inbox-header">
+      <a class="hf-brand" href="/" aria-label="Hyperfya home"><span class="hf-mark">H</span><span>HYPERFYA</span></a>
+      <a href="/hvac.html">Public HVAC pilot page ↗</a>
+    </header>
+    <section class="inbox-intro">
+      <p class="hf-eyebrow">FOUNDER WORKSPACE · PRIVATE</p>
+      <h1>Lead inbox</h1>
+      <p>Review new audit requests, track the next step, record proposed quotes, and separate quoted value from money actually collected.</p>
+    </section>
+    <section class="inbox-panel" aria-label="Owner authentication">
+      <h2>Founder access</h2>
+      <p class="inbox-help">Enter the HYPERFYA_ADMIN_TOKEN configured in the Cloudflare Pages environment. The token is held only in this page's memory and is not saved in browser storage.</p>
+      <form id="connect-form" class="inbox-connect">
+        <input id="admin-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Founder access token" aria-label="Founder access token">
+        <button class="hf-button hf-button-primary" type="submit">Unlock inbox</button>
+      </form>
+      <p id="inbox-status" class="inbox-status" role="status" aria-live="polite"></p>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="inbox-summary">
+        <div class="inbox-metric"><span>Open leads</span><strong id="metric-open">0</strong></div>
+        <div class="inbox-metric"><span>Quoted value</span><strong id="metric-quoted">$0</strong></div>
+        <div class="inbox-metric"><span>Cash collected · settled</span><strong id="metric-cash">$0</strong></div>
+      </div>
+      <div class="lead-actions">
+        <button id="refresh-leads" class="hf-button hf-button-quiet" type="button">Refresh leads</button>
+      </div>
+      <div id="leads-list" class="inbox-list" aria-live="polite"></div>
+    </section>
+    <p class="inbox-help">Customer-facing messages, appointments, and payment actions are not sent from this inbox. Record cash only after funds have settled.</p>
+  </main>
+  <script src="/leads.js" defer></script>
+</body>
+</html>
