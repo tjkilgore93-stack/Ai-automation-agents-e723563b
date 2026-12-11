@@ -36,7 +36,7 @@ if (leadAgentForm) {
         timeline: form.get('timeline'),
         role: form.get('role'),
         requestedNextStep: form.get('requestedNextStep'),
-        source: 'hyperfya-automation-audit'
+        source: form.get('source') || 'hyperfya-automation-audit'
       });
       setStatus(leadAgentForm, result.message || 'Your request has been saved for Hyperfya review.');
       leadAgentForm.reset();
