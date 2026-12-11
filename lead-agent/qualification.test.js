@@ -23,6 +23,26 @@ test('normalizes a consented lead without losing the consent purpose', () => {
   assert.equal(lead.source, 'website');
 });
 
+test('captures optional HVAC contact, phone, and service area details', () => {
+  const lead = normalizeLeadSubmission({
+    ...completeLead,
+    contactName: 'Jordan Owner',
+    phone: '+1 (205) 555-0100',
+    serviceArea: 'Birmingham, AL'
+  });
+  assert.equal(lead.contactName, 'Jordan Owner');
+  assert.equal(lead.phone, '+1 (205) 555-0100');
+  assert.equal(lead.serviceArea, 'Birmingham, AL');
+});
+
+test('rejects malformed optional phone numbers without rejecting a blank phone', () => {
+  assert.throws(
+    () => normalizeLeadSubmission({ ...completeLead, phone: 'call me maybe' }),
+    /valid phone number/
+  );
+  assert.equal(normalizeLeadSubmission({ ...completeLead, phone: '' }).phone, '');
+});
+
 test('rejects missing consent before a lead can enter the follow-up workflow', () => {
   assert.throws(
     () => normalizeLeadSubmission({ ...completeLead, consent: false }),
