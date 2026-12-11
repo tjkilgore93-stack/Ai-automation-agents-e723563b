@@ -68,6 +68,7 @@ test("lead-agent intake stores the full qualification and never triggers automat
   const profile = JSON.parse(db.calls[1].values[3]);
   const qualification = JSON.parse(db.calls[1].values[4]);
   assert.equal(profile.businessName, "Example HVAC");
+  assert.equal(profile.consentPurpose, "requested_hyperfya_follow_up");
   assert.equal(profile.contactName, "Jordan Owner");
   assert.equal(profile.phone, "205-555-0100");
   assert.equal(profile.serviceArea, "Birmingham, AL");
