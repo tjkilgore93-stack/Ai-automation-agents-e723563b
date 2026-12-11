@@ -154,6 +154,7 @@ async function handleLeadAgentIntake(request, env) {
 
   const now = new Date().toISOString();
   const businessProfile = {
+    consentPurpose: lead.consentPurpose,
     contactName: lead.contactName,
     phone: lead.phone,
     serviceArea: lead.serviceArea,
