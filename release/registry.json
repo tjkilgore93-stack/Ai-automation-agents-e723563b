@@ -97,11 +97,16 @@
         "provider": "cloudflare-pages",
         "target": "hyperfya-funnel-preview"
       },
-      "requiredEnvironmentVariableNames": [],
+      "requiredEnvironmentVariableNames": [
+        "HYPERFYA_ADMIN_TOKEN"
+      ],
       "migrationMode": "none",
       "blockers": [
         "wrangler.jsonc still contains a placeholder D1 database ID.",
-        "The existing Pages workflow applies remote D1 migrations before deployment; this controller must not call that workflow."
+        "The Pages deploy workflow can publish to the named preview project but does not apply D1 migrations; preview deployment remains blocked until the database identity, schema, and secrets are independently verified.",
+        "The HVAC revenue inbox requires migrations/0005_lead_agent_sales_pipeline.sql on an isolated preview D1 database before use.",
+        "HYPERFYA_ADMIN_TOKEN must be configured as a Cloudflare Pages secret; no token value belongs in the repository.",
+        "The founder inbox requires independent security review and successful automated test execution before release."
       ]
     },
     {

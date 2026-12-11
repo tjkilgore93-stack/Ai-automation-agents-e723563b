@@ -26,6 +26,9 @@ function makeDatabase({ unsubscribedAt = null } = {}) {
 const validPayload = {
   email: "Owner@Example.com",
   consent: true,
+  contactName: "Jordan Owner",
+  phone: "205-555-0100",
+  serviceArea: "Birmingham, AL",
   businessName: "Example HVAC",
   businessType: "HVAC",
   problem: "We miss calls after hours and lose qualified service requests.",
@@ -65,6 +68,10 @@ test("lead-agent intake stores the full qualification and never triggers automat
   const profile = JSON.parse(db.calls[1].values[3]);
   const qualification = JSON.parse(db.calls[1].values[4]);
   assert.equal(profile.businessName, "Example HVAC");
+  assert.equal(profile.consentPurpose, "requested_hyperfya_follow_up");
+  assert.equal(profile.contactName, "Jordan Owner");
+  assert.equal(profile.phone, "205-555-0100");
+  assert.equal(profile.serviceArea, "Birmingham, AL");
   assert.equal(profile.problem, validPayload.problem);
   assert.equal(qualification.requiresHumanApproval, true);
   assert.equal(qualification.route, "priority_review");

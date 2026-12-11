@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 test("Cloudflare Pages build copies the complete public funnel", async () => {
   const result = spawnSync(process.execPath, ["scripts/build-pages.mjs"], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  for (const file of ["index.html", "styles.css", "app.js", "success.html", "course.html", "hvac-call-handling-scorecard.html"]) {
+  for (const file of ["index.html", "styles.css", "app.js", "success.html", "course.html", "hvac-call-handling-scorecard.html", "hvac.html", "leads.html", "leads.js"]) {
     await access(`dist/${file}`);
   }
   const homepage = await readFile("dist/index.html", "utf8");

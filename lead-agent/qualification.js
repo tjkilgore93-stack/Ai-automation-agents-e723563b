@@ -1,4 +1,7 @@
 const LIMITS = Object.freeze({
+  contactName: 100,
+  phone: 40,
+  serviceArea: 120,
   businessName: 120,
   businessType: 80,
   problem: 1200,
@@ -78,10 +81,21 @@ export function normalizeLeadSubmission(input) {
     'unsure'
   );
 
+  const contactName = cleanText(input.contactName, 'contactName', LIMITS.contactName);
+  const phone = cleanText(input.phone, 'phone', LIMITS.phone);
+  const serviceArea = cleanText(input.serviceArea, 'serviceArea', LIMITS.serviceArea);
+  const phoneDigits = phone.replace(/\D/g, '');
+  if (phone && (!/^[+0-9().\-\s]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15)) {
+    throw new TypeError('phone must be a valid phone number when provided.');
+  }
+
   return Object.freeze({
     email,
     consent: true,
     consentPurpose: 'requested_hyperfya_follow_up',
+    contactName,
+    phone,
+    serviceArea,
     businessName: cleanText(input.businessName, 'businessName', LIMITS.businessName),
     businessType: cleanText(input.businessType, 'businessType', LIMITS.businessType),
     problem: cleanText(input.problem, 'problem', LIMITS.problem),

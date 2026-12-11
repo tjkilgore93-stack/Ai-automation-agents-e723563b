@@ -159,12 +159,7 @@ async function createCheckoutSession(email) {
   if (!isEmail(normalizedEmail)) throw new HttpError(400, 'Enter a valid email address.');
 
   if (!envReady()) {
-    const publicUrl = getPublicBaseUrl();
-    if (!publicUrl) throw new HttpError(503, 'Public checkout URL is not configured.');
-    return {
-      demo: true,
-      url: `${publicUrl}/success.html?demo=1&email=${encodeURIComponent(normalizedEmail)}`
-    };
+    throw new HttpError(503, 'Secure checkout is not configured yet.');
   }
   if (!courseAccessSecretReady()) {
     throw new HttpError(503, 'Course access is not configured yet.');
@@ -400,6 +395,9 @@ async function handleLeadAgentIntake(request, response) {
 
     record.consentPurpose = leadInput.consentPurpose;
     record.businessProfile = {
+      contactName: leadInput.contactName,
+      phone: leadInput.phone,
+      serviceArea: leadInput.serviceArea,
       businessName: leadInput.businessName,
       businessType: leadInput.businessType,
       problem: leadInput.problem,
@@ -509,7 +507,6 @@ async function handleCheckout(request, response) {
   const email = String(input.email || '').trim().toLowerCase();
   if (!isEmail(email)) return json(response, 400, { error: 'Enter a valid email address.' });
   const session = await createCheckoutSession(email);
-  if (session.demo) return json(response, 200, session);
   return json(response, 200, { url: session.url });
 }
 

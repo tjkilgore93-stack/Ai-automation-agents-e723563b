@@ -241,6 +241,28 @@ test('email validation accepts a standard address before consent checks', async 
   assert.deepEqual(data, { error: 'Consent is required to receive the scorecard.' });
 });
 
+test('one-time checkout fails closed when Stripe is not configured and never returns a demo success URL', async () => {
+  const originalSecret = process.env.STRIPE_SECRET_KEY;
+  const originalPrice = process.env.STRIPE_PRICE_ID;
+  delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_PRICE_ID;
+  try {
+    const { response, data } = await request('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com' })
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(data, { error: 'Secure checkout is not configured yet.' });
+    assert.doesNotMatch(JSON.stringify(data), /demo=1|success\.html/);
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = originalSecret;
+    if (originalPrice === undefined) delete process.env.STRIPE_PRICE_ID;
+    else process.env.STRIPE_PRICE_ID = originalPrice;
+  }
+});
+
 test('one-time checkout fails closed when the course access secret is missing', async () => {
   const originalSecret = process.env.COURSE_ACCESS_SECRET;
   const originalStripeSecret = process.env.STRIPE_SECRET_KEY;

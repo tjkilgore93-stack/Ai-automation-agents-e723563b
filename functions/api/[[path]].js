@@ -154,6 +154,10 @@ async function handleLeadAgentIntake(request, env) {
 
   const now = new Date().toISOString();
   const businessProfile = {
+    consentPurpose: lead.consentPurpose,
+    contactName: lead.contactName,
+    phone: lead.phone,
+    serviceArea: lead.serviceArea,
     businessName: lead.businessName,
     businessType: lead.businessType,
     problem: lead.problem,
@@ -374,6 +378,133 @@ async function handleUnsubscribe(url, env) {
   return json({ ok: true, message: "You have been unsubscribed." });
 }
 
+const LEAD_STATUSES = new Set(["new", "contacted", "qualified", "booked", "won", "lost"]);
+const MAX_ADMIN_AMOUNT_CENTS = 100000000000;
+
+function parseJsonColumn(value, fallback) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed === null || parsed === undefined ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
+
+function adminLead(row) {
+  return {
+    email: row.email,
+    source: row.source,
+    businessProfile: parseJsonColumn(row.business_profile_json, {}),
+    qualification: parseJsonColumn(row.qualification_json, {}),
+    status: row.status || "new",
+    quoteValueCents: row.quote_value_cents === null || row.quote_value_cents === undefined
+      ? null
+      : Number(row.quote_value_cents),
+    cashCollectedCents: Number(row.cash_collected_cents || 0),
+    activity: parseJsonColumn(row.activity_json, []),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function requireAdmin(request, env) {
+  const expected = env.HYPERFYA_ADMIN_TOKEN;
+  if (typeof expected !== "string" || encoder.encode(expected).length < 32) {
+    throw httpError(503, "Founder inbox is not configured.");
+  }
+  const authorization = request.headers.get("authorization") || "";
+  const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!safeEqual(expected, supplied)) throw httpError(401, "Founder access is required.");
+}
+
+async function handleAdminLeadList(request, env) {
+  requireAdmin(request, env);
+  if (!env.HYPERFYA_DB) throw httpError(503, "Lead storage is not configured.");
+  const result = await env.HYPERFYA_DB.prepare(
+    "SELECT email, source, business_profile_json, qualification_json, status, quote_value_cents, cash_collected_cents, activity_json, created_at, updated_at FROM lead_agent_intakes ORDER BY updated_at DESC LIMIT 200"
+  ).all();
+  return json({ leads: (result.results || []).map(adminLead) });
+}
+
+async function handleAdminLeadUpdate(request, env, rawEmail) {
+  requireAdmin(request, env);
+  if (!env.HYPERFYA_DB) throw httpError(503, "Lead storage is not configured.");
+  let email;
+  try {
+    email = decodeURIComponent(rawEmail).trim().toLowerCase();
+  } catch {
+    throw httpError(400, "Invalid lead identifier.");
+  }
+  if (!validEmail(email)) throw httpError(400, "Invalid lead identifier.");
+
+  const input = await readJson(request);
+  const hasStatus = Object.hasOwn(input, "status");
+  const hasQuote = Object.hasOwn(input, "quoteValueCents");
+  const hasCash = Object.hasOwn(input, "cashCollectedCents");
+  const hasNote = Object.hasOwn(input, "note");
+  if (!hasStatus && !hasQuote && !hasCash && !hasNote) {
+    throw httpError(400, "Provide at least one lead update.");
+  }
+  if (hasStatus && !LEAD_STATUSES.has(input.status)) throw httpError(400, "Invalid pipeline status.");
+  if (hasQuote && input.quoteValueCents !== null
+    && (!Number.isSafeInteger(input.quoteValueCents) || input.quoteValueCents < 0 || input.quoteValueCents > MAX_ADMIN_AMOUNT_CENTS)) {
+    throw httpError(400, "Quoted value must be a valid non-negative amount in cents.");
+  }
+  if (hasCash && (!Number.isSafeInteger(input.cashCollectedCents)
+    || input.cashCollectedCents < 0 || input.cashCollectedCents > MAX_ADMIN_AMOUNT_CENTS)) {
+    throw httpError(400, "Cash collected must be a valid non-negative amount in cents.");
+  }
+  if (hasNote && (typeof input.note !== "string" || input.note.trim().length > 1000)) {
+    throw httpError(400, "Internal notes must be 1,000 characters or fewer.");
+  }
+
+  const row = await env.HYPERFYA_DB.prepare(
+    "SELECT email, source, business_profile_json, qualification_json, status, quote_value_cents, cash_collected_cents, activity_json, created_at, updated_at FROM lead_agent_intakes WHERE email = ?"
+  ).bind(email).first();
+  if (!row) throw httpError(404, "Lead not found.");
+
+  const now = new Date().toISOString();
+  const activity = parseJsonColumn(row.activity_json, []);
+  const safeActivity = Array.isArray(activity) ? activity : [];
+  let status = row.status || "new";
+  let quoteValueCents = row.quote_value_cents === null || row.quote_value_cents === undefined
+    ? null : Number(row.quote_value_cents);
+  let cashCollectedCents = Number(row.cash_collected_cents || 0);
+
+  if (hasStatus && input.status !== status) {
+    safeActivity.push({ type: "status", from: status, to: input.status, at: now });
+    status = input.status;
+  }
+  if (hasQuote && input.quoteValueCents !== quoteValueCents) {
+    safeActivity.push({ type: "quote", valueCents: input.quoteValueCents, at: now });
+    quoteValueCents = input.quoteValueCents;
+  }
+  if (hasCash && input.cashCollectedCents !== cashCollectedCents) {
+    safeActivity.push({ type: "cash", valueCents: input.cashCollectedCents, at: now });
+    cashCollectedCents = input.cashCollectedCents;
+  }
+  if (hasNote && input.note.trim()) {
+    safeActivity.push({ type: "note", text: input.note.trim(), at: now });
+  }
+  if (safeActivity.length > 100) safeActivity.splice(0, safeActivity.length - 100);
+
+  await env.HYPERFYA_DB.prepare(
+    "UPDATE lead_agent_intakes SET status = ?, quote_value_cents = ?, cash_collected_cents = ?, activity_json = ?, updated_at = ? WHERE email = ?"
+  ).bind(status, quoteValueCents, cashCollectedCents, JSON.stringify(safeActivity), now, email).run();
+
+  return json({
+    ok: true,
+    lead: adminLead({
+      ...row,
+      status,
+      quote_value_cents: quoteValueCents,
+      cash_collected_cents: cashCollectedCents,
+      activity_json: JSON.stringify(safeActivity),
+      updated_at: now
+    })
+  });
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -389,6 +520,10 @@ export async function onRequest(context) {
         emailConfigured: configured(env, "RESEND_API_KEY", "FROM_EMAIL"),
         databaseConfigured: Boolean(env.HYPERFYA_DB)
       });
+    }
+    if (url.pathname === "/api/admin/leads" && request.method === "GET") return await handleAdminLeadList(request, env);
+    if (url.pathname.startsWith("/api/admin/leads/") && request.method === "PATCH") {
+      return await handleAdminLeadUpdate(request, env, url.pathname.slice("/api/admin/leads/".length));
     }
     if (url.pathname === "/api/lead-agent/intake" && request.method === "POST") return await handleLeadAgentIntake(request, env);
     if (url.pathname === "/api/leads" && request.method === "POST") return await handleLead(request, env);
