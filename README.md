@@ -76,3 +76,22 @@ The repository also contains a Hyperfy landing page and a Supabase/Next.js auth 
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE).
+
+## HVAC lead-response revenue MVP
+
+The first commercial wedge is a founder-led HVAC lead-response pilot. The public page is `/hvac.html`; the private founder inbox is `/leads.html`.
+
+- The intake captures a contact, company, service area, problem, desired outcome, timeline, and requested next step.
+- Qualification is deterministic and explainable. It does not call an AI provider.
+- The founder inbox supports a simple pipeline (new, contacted, qualified, booked, won, lost), internal notes, proposed quote value, and settled cash collected.
+- Quoted value and cash collected are separate fields. Record cash only after funds have settled.
+- The inbox does not send customer messages, book appointments, create payment sessions, or activate automations.
+
+### Preview configuration
+
+1. Apply `migrations/0005_lead_agent_sales_pipeline.sql` to the isolated preview D1 database after the existing lead-intake migrations.
+2. Configure `HYPERFYA_ADMIN_TOKEN` as a Cloudflare Pages environment secret. Generate a random value of at least 32 bytes (for example, `openssl rand -hex 32`). Do not commit the value or place it in `wrangler.jsonc`.
+3. Keep the owner inbox behind the existing Cloudflare Access policy as an additional layer. The API independently requires the bearer token.
+4. Build and test the Pages output before any preview or production release.
+
+This is a single-founder sales inbox, not the multi-tenant customer CRM. It is a reviewable MVP and is not approved for production release until the D1 migration, token configuration, independent security review, and automated tests have been verified. The existing Render service, persistent disk, production D1, Stripe settings, DNS, and customer records are not changed by this code branch.
