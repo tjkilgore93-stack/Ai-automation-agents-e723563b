@@ -84,8 +84,8 @@ export function normalizeLeadSubmission(input) {
   const contactName = cleanText(input.contactName, 'contactName', LIMITS.contactName);
   const phone = cleanText(input.phone, 'phone', LIMITS.phone);
   const serviceArea = cleanText(input.serviceArea, 'serviceArea', LIMITS.serviceArea);
-  const phoneDigits = phone.replace(/\\D/g, '');
-  if (phone && (!/^[+0-9().\\-\\s]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15)) {
+  const phoneDigits = phone.replace(/\D/g, '');
+  if (phone && (!/^[+0-9().\-\s]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15)) {
     throw new TypeError('phone must be a valid phone number when provided.');
   }
 
