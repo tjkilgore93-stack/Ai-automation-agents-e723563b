@@ -23,6 +23,10 @@ INSERT INTO backfill_counts VALUES ('before',
 INSERT INTO public.organizations(name,slug,created_by)
 SELECT 'Personal Workspace','personal-'||replace(u.id::text,'-',''),u.id
 FROM auth.users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.organization_memberships existing_membership
+  WHERE existing_membership.user_id=u.id
+)
 ON CONFLICT(slug) DO NOTHING;
 INSERT INTO public.organization_memberships(organization_id,user_id,role,status)
 SELECT o.id,o.created_by,'owner','active'
@@ -37,6 +41,10 @@ INSERT INTO backfill_counts VALUES ('after_pass_1',
 INSERT INTO public.organizations(name,slug,created_by)
 SELECT 'Personal Workspace','personal-'||replace(u.id::text,'-',''),u.id
 FROM auth.users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.organization_memberships existing_membership
+  WHERE existing_membership.user_id=u.id
+)
 ON CONFLICT(slug) DO NOTHING;
 INSERT INTO public.organization_memberships(organization_id,user_id,role,status)
 SELECT o.id,o.created_by,'owner','active'
