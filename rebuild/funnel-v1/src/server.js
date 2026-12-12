@@ -58,6 +58,12 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && pages.has(url.pathname)) return sendPage(res, pages.get(url.pathname));
+    if (req.method === 'GET' && url.pathname === '/api/checkout-options') {
+      return send(res, 200, {
+        oneTimeEnabled: Boolean(process.env.STRIPE_PAYMENT_PRICE_ID && !process.env.STRIPE_PAYMENT_PRICE_ID.includes('replace_me')),
+        subscriptionEnabled: Boolean(process.env.STRIPE_SUBSCRIPTION_PRICE_ID && !process.env.STRIPE_SUBSCRIPTION_PRICE_ID.includes('replace_me'))
+      });
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') {
       await pool.query('SELECT 1');
       return send(res, 200, { ok: true, service: 'hyperfya-funnel-v1' });
