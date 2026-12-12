@@ -35,7 +35,7 @@ pol AS (
  ORDER BY tablename,policyname
 ),
 trg AS (
- SELECT t.tgname,pg_get_triggerdef(t.oid,true) AS definition,
+ SELECT t.tgrelid::regclass::text AS trigger_relation,t.tgname,pg_get_triggerdef(t.oid,true) AS definition,
         n.nspname AS function_schema,p.proname AS function_name,
         pg_get_userbyid(p.proowner) AS function_owner,p.prosecdef,p.proconfig,
         pg_get_functiondef(p.oid) AS function_definition,

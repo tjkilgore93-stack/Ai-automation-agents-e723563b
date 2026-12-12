@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mcp-token-isolation-\${{ github.ref }}
+  group: mcp-token-isolation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -73,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage1-postgresql16-evidence-\${{ github.run_id }}
+          name: stage1-postgresql16-evidence-${{ github.run_id }}
           path: stage1-artifacts/
           if-no-files-found: error
           retention-days: 30
