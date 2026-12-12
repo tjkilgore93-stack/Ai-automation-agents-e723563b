@@ -91,3 +91,105 @@ test("idempotency key cannot be reused for another reservation", () => {
   assert.throws(() => ledger.reserve({ tenantId: "tenant-a", amountUsd: 0.0001, budgetUsd: 0.01, idempotencyKey: "same" }), { code: "DUPLICATE_REQUEST" });
   assert.throws(() => ledger.reserve({ tenantId: "tenant-a", amountUsd: 0.0002, budgetUsd: 0.01, idempotencyKey: "same" }), { code: "IDEMPOTENCY_CONFLICT" });
 });
+
+
+test("LangChain adapter maps roles, invokes an injected model, and reconciles returned usage", async () => {
+  const { createLangChainProvider } = await import("../lib/ai-runtime/langchain-provider.mjs");
+  let invocation;
+  const provider = createLangChainProvider({
+    contextWindow: 4096,
+    maxOutputTokens: 256,
+    model: {
+      async invoke(messages, options) {
+        invocation = { messages, options };
+        return {
+          id: "lc-response-1",
+          content: "A grounded response.",
+          usage_metadata: { input_tokens: 12, output_tokens: 7 },
+        };
+      },
+    },
+  });
+  const runtime = createLocalRuntime({
+    provider,
+    profile: {
+      id: "test-chat-model",
+      provider: "test",
+      model: "test-chat-model",
+      inputUsdPerMillionTokens: 1,
+      outputUsdPerMillionTokens: 2,
+      capabilities: provider.capabilities,
+    },
+  });
+  const result = await runtime.run(request({
+    modelProfile: "test-chat-model",
+    messages: [
+      { role: "system", content: "Be concise." },
+      { role: "user", content: "Hello." },
+      { role: "assistant", content: "Earlier answer." },
+    ],
+  }));
+  assert.deepEqual(invocation.messages, [
+    ["system", "Be concise."],
+    ["human", "Hello."],
+    ["ai", "Earlier answer."],
+  ]);
+  assert.deepEqual(invocation.options, {});
+  assert.equal(result.output, "A grounded response.");
+  assert.deepEqual(result.usage, { inputTokens: 12, outputTokens: 7 });
+  assert.equal(result.providerRequestId, "lc-response-1");
+  assert.equal(result.cost.actualUsd, (12 + 14) / 1_000_000);
+});
+
+test("LangChain adapter fails closed when usage metadata is absent", async () => {
+  const { createLangChainProvider } = await import("../lib/ai-runtime/langchain-provider.mjs");
+  const provider = createLangChainProvider({
+    contextWindow: 4096,
+    maxOutputTokens: 256,
+    model: { async invoke() { return { content: "No usage data." }; } },
+  });
+  const runtime = createLocalRuntime({
+    provider,
+    profile: {
+      id: "test-chat-model",
+      provider: "test",
+      model: "test-chat-model",
+      inputUsdPerMillionTokens: 1,
+      outputUsdPerMillionTokens: 2,
+      capabilities: provider.capabilities,
+    },
+  });
+  await assert.rejects(
+    runtime.run(request({ modelProfile: "test-chat-model" })),
+    /did not include verifiable token usage/,
+  );
+  assert.equal(runtime.ledger.snapshot("tenant-a").reservedUsd, 0);
+  assert.equal(runtime.ledger.snapshot("tenant-a").spentUsd, 0);
+});
+
+
+test("LangChain runtime rejects an output cap that differs from the configured model cap before dispatch", async () => {
+  const { createLangChainProvider } = await import("../lib/ai-runtime/langchain-provider.mjs");
+  let calls = 0;
+  const provider = createLangChainProvider({
+    contextWindow: 4096,
+    maxOutputTokens: 128,
+    model: { async invoke() { calls += 1; return { content: "Should not run.", usage_metadata: { input_tokens: 1, output_tokens: 2 } }; } },
+  });
+  const runtime = createLocalRuntime({
+    provider,
+    profile: {
+      id: "test-chat-model",
+      provider: "test",
+      model: "test-chat-model",
+      inputUsdPerMillionTokens: 1,
+      outputUsdPerMillionTokens: 2,
+      capabilities: provider.capabilities,
+    },
+  });
+  await assert.rejects(
+    runtime.run(request({ modelProfile: "test-chat-model" })),
+    { code: "OUTPUT_LIMIT_MISMATCH" },
+  );
+  assert.equal(calls, 0);
+});

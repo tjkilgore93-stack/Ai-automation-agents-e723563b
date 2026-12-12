@@ -18,7 +18,7 @@ export interface RuntimeRequest {
   actorId: string;
   agentId: string;
   idempotencyKey: string;
-  modelProfile: "fake-small";
+  modelProfile: string;
   messages: RuntimeMessage[];
   responseMode?: "text";
   streaming?: StreamingMode;
@@ -42,6 +42,25 @@ export interface RuntimeResult {
   streaming: { requested: StreamingMode; used: false; downgraded: boolean };
 }
 
+export interface RuntimeModelProfile {
+  id: string;
+  provider: string;
+  model: string;
+  inputUsdPerMillionTokens: number;
+  outputUsdPerMillionTokens: number;
+  capabilities: { streaming: boolean; structuredOutput: boolean; toolCalling: boolean; contextWindow: number };
+}
+
+export interface RuntimeProvider {
+  readonly capabilities: RuntimeModelProfile["capabilities"];
+  readonly maxOutputTokens?: number;
+  generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
+    output: string;
+    usage: { inputTokens: number; outputTokens: number };
+    providerRequestId: string;
+  }>;
+}
+
 export class RuntimeError extends Error {
   code: string;
   constructor(code: string, message: string);
@@ -55,17 +74,22 @@ export class BudgetLedger {
 }
 
 export function transitionToolCall<T extends ToolCallRecord>(toolCall: T, nextState: ToolCallRecord["state"]): T;
-export function createFakeProvider(): {
-  readonly capabilities: { streaming: boolean; structuredOutput: boolean; toolCalling: boolean; contextWindow: number };
-  readonly calls: number;
-  generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
-    output: string;
-    usage: { inputTokens: number; outputTokens: number };
-    providerRequestId: string;
-  }>;
-};
-export function createLocalRuntime(options?: { provider?: ReturnType<typeof createFakeProvider>; ledger?: BudgetLedger }): {
-  provider: ReturnType<typeof createFakeProvider>;
+
+export function createFakeProvider(): RuntimeProvider & { readonly calls: number };
+
+export function createLangChainProvider(options: {
+  model: { invoke(input: any, options?: any): Promise<any> };
+  contextWindow: number;
+  maxOutputTokens: number;
+  providerName?: string;
+}): RuntimeProvider;
+
+export function createLocalRuntime(options?: {
+  provider?: RuntimeProvider;
+  ledger?: BudgetLedger;
+  profile?: RuntimeModelProfile;
+}): {
+  provider: RuntimeProvider;
   ledger: BudgetLedger;
   run(request: RuntimeRequest, options?: { signal?: AbortSignal }): Promise<RuntimeResult>;
 };

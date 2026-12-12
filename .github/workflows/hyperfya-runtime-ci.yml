@@ -39,9 +39,11 @@ jobs:
           npm --version
           node -e "if (Number(process.versions.node.split('.')[0]) !== 22) process.exit(1)"
 
-      - name: Syntax-check isolated runtime module
+      - name: Syntax-check isolated runtime modules
         run: |
           node --check lib/ai-runtime/runtime.mjs
+          node --check lib/ai-runtime/langchain-provider.mjs
+          node --check lib/ai-runtime/decision-adapter.mjs
 
-      - name: Run runtime tests
+      - name: Run runtime, LangChain, and decision adapter tests
         run: npm run test:runtime
