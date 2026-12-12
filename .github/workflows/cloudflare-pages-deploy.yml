@@ -80,7 +80,7 @@ jobs:
           const app = registry.applications.find((item) => item.id === "landing-pages");
           const config = readFileSync("wrangler.jsonc", "utf8");
           const hasRealD1Id = !config.includes("REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID")
-            && /"database_id"\\s*:\\s*"[0-9a-f-]{36}"/i.test(config);
+            && /"database_id"\s*:\s*"[0-9a-f-]{36}"/i.test(config);
           if (!app || app.target?.provider !== "cloudflare-pages"
             || app.target?.projectName !== "hyperfya-funnel-preview"
             || app.target?.environment !== "preview"
