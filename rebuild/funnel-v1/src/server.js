@@ -7,6 +7,7 @@ import pg from 'pg';
 import { verifyStripeSignature, verifyAccessToken } from './security.js';
 import { processStripeEvent } from './stripe-webhooks.js';
 import { consumeRateLimit } from './rate-limit.js';
+import { createStripeCheckout } from './providers.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -65,15 +66,6 @@ function requiredEnv(name) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required configuration: ${name}`);
   return value;
-}
-async function stripeCheckout({ email, priceId, mode, idempotencyKey }) {
-  const form = new URLSearchParams({ ...(mode === 'subscription' ? { 'subscription_data[metadata][customer_email]': email } : {}), mode, success_url: `${requiredEnv('PUBLIC_BASE_URL')}/success?session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${requiredEnv('PUBLIC_BASE_URL')}/cancel`, customer_email: email, 'line_items[0][price]': priceId, 'line_items[0][quantity]': '1' });
-  const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST', headers: { Authorization: `Bearer ${requiredEnv('STRIPE_SECRET_KEY')}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': idempotencyKey }, body: form
-  });
-  const data = await response.json();
-  if (!response.ok || !data.url) throw new Error('Checkout could not be created.');
-  return data.url;
 }
 const server = createServer(async (req, res) => {
   try {
@@ -139,7 +131,7 @@ const server = createServer(async (req, res) => {
       if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9._:-]{12,200}$/.test(idempotencyKey)) return send(res, 400, { error: 'A unique purchase-attempt Idempotency-Key is required.' });
       const subscription = url.pathname === '/api/subscription/checkout';
       const priceId = requiredEnv(subscription ? 'STRIPE_SUBSCRIPTION_PRICE_ID' : 'STRIPE_PAYMENT_PRICE_ID');
-      const checkoutUrl = await stripeCheckout({ email, priceId, mode: subscription ? 'subscription' : 'payment', idempotencyKey });
+      const checkoutUrl = await createStripeCheckout({ email, priceId, mode: subscription ? 'subscription' : 'payment', idempotencyKey, secretKey: requiredEnv('STRIPE_SECRET_KEY'), publicBaseUrl: requiredEnv('PUBLIC_BASE_URL') });
       return send(res, 200, { url: checkoutUrl });
     }
     if (req.method === 'POST' && url.pathname === '/api/leads') {
