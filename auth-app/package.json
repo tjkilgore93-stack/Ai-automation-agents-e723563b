@@ -12,12 +12,14 @@
     "typecheck": "tsc --noEmit",
     "test:runtime": "node --test ./test/ai-runtime.test.mjs",
     "test:workspace": "node --test ./test/workspace-access.test.mjs",
+    "test:organizations": "node --test ./test/organization-access.test.mjs",
+    "test:me": "node --test ./test/me-route.test.mjs",
     "test:auth": "node --test ./test/auth-errors.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.117.1",
-    "next": "16.4.2",
+    "next": "16.5.1",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },

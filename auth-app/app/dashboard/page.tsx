@@ -4,6 +4,7 @@ import { updateProfile } from './actions'
 import { createClient } from '@/lib/supabase/server'
 import { requireVerifiedUser } from '@/lib/supabase/require-user'
 import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
+import { getActiveOrganizations } from '@/lib/organizations/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +12,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const supabase = await createClient()
   const { userId, claims } = await requireVerifiedUser(supabase)
   const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
+  const organizations = await getActiveOrganizations(supabase, userId)
+  const personalOrganization = organizations[0]
 
   const email = typeof claims.email === 'string' ? claims.email : 'Workspace member'
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle()
@@ -48,6 +51,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <div className="workspace-content">
           <div className="welcome-row">
             <div><div className="eyebrow">YOUR BUSINESS. YOUR INTELLIGENCE.</div><h1>Welcome back, {displayName}.</h1><p className="welcome-subtitle">Your AI-powered workspace is taking shape. Here’s your command center.</p></div>
+            {personalOrganization && <div className="workspace-notice" role="status">Active workspace: {personalOrganization.name}</div>}
             <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
           </div>
 
