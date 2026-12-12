@@ -43,7 +43,7 @@ export async function processStripeEvent(pool, event) {
       }
     } else if (event.type.startsWith('customer.subscription.')) {
       await client.query(
-        `INSERT INTO subscriptions(stripe_subscription_id,stripe_customer_id,customer_email,status,current_period_end,last_event_created)
+        `INSERT INTO subscriptions(stripe_subscription_id,stripe_customer_id,customer_email,status,cancel_at_period_end,current_period_end,last_event_created)
          VALUES($1,$2,$3,$4,$5,CASE WHEN $6::bigint IS NULL THEN NULL ELSE to_timestamp($6) END,to_timestamp($7))
          ON CONFLICT(stripe_subscription_id) DO UPDATE SET
            stripe_customer_id=COALESCE(EXCLUDED.stripe_customer_id,subscriptions.stripe_customer_id),
