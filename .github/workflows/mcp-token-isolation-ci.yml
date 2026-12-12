@@ -1,4 +1,4 @@
-name: MCP and organization foundation isolation (PostgreSQL 16)
+name: MCP and organization foundation isolation (PostgreSQL 16 and 17)
 
 on:
   push:
@@ -6,14 +6,14 @@ on:
       - feat/stage1-mcp-isolation-harness
     paths:
       - 'auth-app/supabase/tests/mcp-token/**'
-      - 'auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql'
+      - 'auth-app/supabase/migrations/20261212000100_create_personal_organization_foundation.sql'
       - '.github/workflows/mcp-token-isolation-ci.yml'
   pull_request:
     branches:
       - feat/hyperfya-auth-vinext-preview
     paths:
       - 'auth-app/supabase/tests/mcp-token/**'
-      - 'auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql'
+      - 'auth-app/supabase/migrations/20261212000100_create_personal_organization_foundation.sql'
       - '.github/workflows/mcp-token-isolation-ci.yml'
   workflow_dispatch:
 
@@ -25,12 +25,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  postgres16:
+  postgres:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: [16, 17]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:${{ matrix.postgres-version }}-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: stage1-ephemeral-only
@@ -45,6 +49,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:stage1-ephemeral-only@localhost:5432/stage1_control
       ARTIFACT_DIR: stage1-artifacts
+      EXPECTED_PG_MAJOR: ${{ matrix.postgres-version }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -71,13 +76,13 @@ jobs:
           test -x auth-app/supabase/tests/mcp-token/run.sh
           test -x auth-app/supabase/tests/mcp-token/run-drift-suite.sh
           test -s .github/workflows/mcp-token-isolation-ci.yml
-      - name: Run isolated PostgreSQL 16 suites
+      - name: Run isolated PostgreSQL ${{ matrix.postgres-version }} suites
         run: auth-app/supabase/tests/mcp-token/run.sh
       - name: Upload raw logs, SQLSTATE traces, and catalog snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage1-postgresql16-evidence-${{ github.run_id }}
+          name: stage1-postgresql${{ matrix.postgres-version }}-evidence-${{ github.run_id }}
           path: stage1-artifacts/
           if-no-files-found: error
           retention-days: 30

@@ -5,6 +5,22 @@ DECLARE
 BEGIN
   IF to_regclass('public.organizations') IS NULL
      AND to_regclass('public.organization_memberships') IS NULL THEN
+    -- On a clean install, protect CREATE OR REPLACE and DROP TRIGGER from
+    -- taking over same-named objects that predate this migration.
+    IF to_regprocedure('public.is_active_org_member(uuid)') IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation collision: public.is_active_org_member(uuid) already exists';
+    END IF;
+    IF to_regprocedure('public.provision_personal_organization()') IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation collision: public.provision_personal_organization() already exists';
+    END IF;
+    IF to_regclass('auth.users') IS NOT NULL AND EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgrelid='auth.users'::regclass
+        AND tgname='auth_users_provision_personal_org'
+        AND NOT tgisinternal
+    ) THEN
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation collision: auth.users trigger auth_users_provision_personal_org already exists';
+    END IF;
     RETURN;
   END IF;
   IF to_regclass('public.organizations') IS NULL
