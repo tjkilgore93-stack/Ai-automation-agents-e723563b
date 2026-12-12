@@ -80,6 +80,8 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       assert.equal((await unknownResend.json()).message, resendMessage);
       const resendThird = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
       assert.equal(resendThird.status, 202);
+      const resendFourth = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
+      assert.equal(resendFourth.status, 429);
       const resendBlocked = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
       assert.equal(resendBlocked.status, 429);
       const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
