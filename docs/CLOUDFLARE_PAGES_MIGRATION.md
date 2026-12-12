@@ -38,7 +38,9 @@ npm run dev:pages
 
 Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
-The commands use `npx wrangler`; the first run may download Wrangler. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the production configuration.
+The local Pages and D1 commands invoke Wrangler `4.171.1` explicitly for reproducible behavior. The first run may download that pinned CLI version. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the remote Preview configuration.
+
+There is intentionally no generic `npm run deploy` shortcut: deployment must go through the separately guarded, manually dispatched Preview workflow, which checks the release registry and Cloudflare credentials. Do not bypass those gates with a direct Wrangler deployment command.
 
 ## D1 setup (manual, not performed)
 
