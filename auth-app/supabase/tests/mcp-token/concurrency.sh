@@ -56,10 +56,10 @@ BEGIN
  before_marker:=nextval('seq_backfill_marker');
  BEGIN
    INSERT INTO public.organizations(name,slug,created_by)
-   VALUES('rollback backfill','personal-50000000000000000000000000000001',
-          '50000000-0000-0000-0000-000000000001');
+   VALUES('rollback backfill','personal-10000000000000000000000000000001',
+          '10000000-0000-0000-0000-000000000001');
    IF NOT EXISTS(SELECT 1 FROM public.organizations
-      WHERE created_by='50000000-0000-0000-0000-000000000001') THEN
+      WHERE created_by='10000000-0000-0000-0000-000000000001') THEN
      RAISE EXCEPTION 'pre-marker organization write missing';
    END IF;
    PERFORM nextval('seq_backfill_marker');
@@ -69,7 +69,7 @@ BEGIN
  SELECT last_value INTO after_marker FROM seq_backfill_marker;
  IF state IS DISTINCT FROM 'P0001' THEN RAISE EXCEPTION 'backfill failure state %, expected P0001',state; END IF;
  IF after_marker<=before_marker THEN RAISE EXCEPTION 'backfill marker did not advance'; END IF;
- IF EXISTS(SELECT 1 FROM public.organizations WHERE created_by='50000000-0000-0000-0000-000000000001') THEN
+ IF EXISTS(SELECT 1 FROM public.organizations WHERE created_by='10000000-0000-0000-0000-000000000001') THEN
    RAISE EXCEPTION 'mid-backfill rollback left partial organization';
  END IF;
 END $$;
