@@ -13,7 +13,8 @@ export async function consumeRateLimit(pool, { key, limit, windowSeconds }) {
        window_started_at=CASE
          WHEN rate_limit_buckets.window_started_at <= now() - ($2 * interval '1 second') THEN now()
          ELSE rate_limit_buckets.window_started_at
-       END
+       END,
+       updated_at=now()
      RETURNING request_count,
        GREATEST(1,CEIL(EXTRACT(EPOCH FROM (window_started_at + ($2 * interval '1 second') - now())))::integer) AS retry_after_seconds`,
     [key, windowSeconds]
