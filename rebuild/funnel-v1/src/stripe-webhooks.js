@@ -30,14 +30,27 @@ export async function processStripeEvent(pool, event) {
             [object.id, typeof object.payment_intent === 'string' ? object.payment_intent : null, email, object.amount_total ?? null, object.currency ?? null, object.payment_status, event.created]
           );
           if (order.rowCount) {
-            await client.query(
-              "INSERT INTO entitlements(order_id,status) VALUES($1,'active') ON CONFLICT(order_id) DO UPDATE SET status='active',revoked_at=NULL,revoke_reason=NULL",
-              [order.rows[0].id]
-            );
-            await client.query(
-              "INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,'course-access',$3::jsonb) ON CONFLICT(delivery_key) DO NOTHING",
-              [`course-access:${object.id}`, email, JSON.stringify({ orderId: order.rows[0].id, checkoutSessionId: object.id })]
-            );
+            const reversal = typeof object.payment_intent === 'string'
+              ? await client.query(
+                'SELECT status FROM payment_reversals WHERE payment_intent_id=$1 AND event_created_at >= to_timestamp($2)',
+                [object.payment_intent, event.created]
+              )
+              : { rows: [] };
+            if (reversal.rows[0]) {
+              await client.query(
+                'UPDATE orders SET status=$1,updated_at=now() WHERE id=$2',
+                [reversal.rows[0].status, order.rows[0].id]
+              );
+            } else {
+              await client.query(
+                "INSERT INTO entitlements(order_id,status) VALUES($1,'active') ON CONFLICT(order_id) DO UPDATE SET status='active',revoked_at=NULL,revoke_reason=NULL",
+                [order.rows[0].id]
+              );
+              await client.query(
+                "INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,'course-access',$3::jsonb) ON CONFLICT(delivery_key) DO NOTHING",
+                [`course-access:${object.id}`, email, JSON.stringify({ orderId: order.rows[0].id, checkoutSessionId: object.id })]
+              );
+            }
           }
         }
       }
@@ -112,6 +125,14 @@ export async function processStripeEvent(pool, event) {
         || (Number.isFinite(object.amount) && Number.isFinite(object.amount_refunded) && object.amount_refunded >= object.amount);
       if (typeof paymentIntent === 'string' && fullRefund) {
         const status = event.type === 'charge.refunded' ? 'refunded' : 'disputed';
+        await client.query(
+          `INSERT INTO payment_reversals(payment_intent_id,status,event_created_at)
+           VALUES($1,$2,to_timestamp($3))
+           ON CONFLICT(payment_intent_id) DO UPDATE SET
+             status=EXCLUDED.status,event_created_at=EXCLUDED.event_created_at,updated_at=now()
+           WHERE payment_reversals.event_created_at <= EXCLUDED.event_created_at`,
+          [paymentIntent, status, event.created]
+        );
         const affected = await client.query(
           'UPDATE orders SET status=$1,updated_at=now(),last_event_created=to_timestamp($3) WHERE payment_intent_id=$2 AND (last_event_created IS NULL OR last_event_created <= to_timestamp($3)) RETURNING id',
           [status, paymentIntent, event.created]
