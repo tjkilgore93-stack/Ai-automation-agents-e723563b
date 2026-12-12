@@ -49,9 +49,9 @@ jobs:
         run: |
           response=$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify") || {
+            "https://api.cloudflare.com/client/v4/user/tokens/verify") || {
               echo "$response"
-              echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Replace the GitHub environment secret with a valid Cloudflare API token."
+              echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Check that the GitHub environment secret contains the intended active Cloudflare User API Token."
               exit 1
             }
           printf '%s' "$response" | node --input-type=module -e '
@@ -59,10 +59,10 @@ jobs:
             for await (const chunk of process.stdin) input += chunk;
             const result = JSON.parse(input);
             if (!result.success || result.result?.status !== "active") {
-              console.error("::error::Cloudflare API token is not active. Recreate it and update the cloudflare-preview environment secret.");
+              console.error("::error::Cloudflare User API Token is not active. Check its status in Cloudflare.");
               process.exit(1);
             }
-            console.log("Cloudflare API token verified as active.");
+            console.log("Cloudflare User API Token verified as active.");
           '
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
