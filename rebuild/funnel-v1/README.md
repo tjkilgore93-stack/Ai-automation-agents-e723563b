@@ -11,7 +11,7 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 ## Local setup
 1. Copy `.env.example` to `.env` and supply local/test credentials.
 2. Create an empty PostgreSQL database.
-3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`.
+3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`.
 4. Run `npm ci`, `npm test`, and `npm start`.
 5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
@@ -32,7 +32,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 
 ## Not yet release-ready
 - Customer passwordless account/session management is not implemented; purchase access currently uses expiring email links.
-- Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are recorded; no grace-period promise is made. Invoice reconciliation, retry policy, and customer self-service identity management still require implementation and business-policy review.
+- Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are retained as an append-only event log and update an ordered invoice snapshot with amounts, retry count, billing period, and next retry time. No grace-period promise is made; retry policy and customer self-service identity management still require business-policy review.
 - The public product page currently has one-time checkout only; price IDs and copy must be configured for the actual offer.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
 - Add real PostgreSQL transaction/integration tests, Stripe test-mode end-to-end tests, Resend delivery tests, backup/restore drills, and a security review.
