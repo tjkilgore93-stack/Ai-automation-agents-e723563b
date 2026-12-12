@@ -17,6 +17,7 @@ test("Cloudflare Pages build copies the complete public funnel", async () => {
 test("Pages Functions route and D1 migration cover the existing API and records", async () => {
   const handler = await readFile("functions/api/[[path]].js", "utf8");
   const schema = await readFile("migrations/0001_initial.sql", "utf8");
+  const webhookMigration = await readFile("migrations/0002_webhook_claims.sql", "utf8");
   for (const route of ["/api/leads", "/api/checkout", "/api/subscription/checkout", "/api/stripe/webhook", "/api/course-access", "/api/unsubscribe"]) {
     assert.ok(handler.includes(route), `missing route: ${route}`);
   }
@@ -29,7 +30,20 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.match(handler, /stripe-signature/);
   assert.ok(handler.includes("5 * 60 * 1000"), "stale lead claims must be recoverable");
   assert.ok(handler.includes("delivery.sent"), "failed course email delivery must remain retryable");
-  assert.match(handler, /INSERT OR IGNORE INTO processed_webhook_events/);
+  assert.match(handler, /INSERT INTO processed_webhook_events .*ON CONFLICT\(event_id\) DO UPDATE/,
+    "webhook IDs must be claimed atomically before applying effects");
+  assert.match(handler, /status = 'processing' AND processed_webhook_events\.processed_at <= \?/,
+    "abandoned processing claims must become retryable after their lease expires");
+  assert.match(handler, /status = 'processed'/,
+    "webhook claims must be marked complete after successful handling");
+  assert.match(handler, /DELETE FROM processed_webhook_events WHERE event_id = \? AND status = 'processing'/,
+    "failed webhook processing must release the claim so Stripe can retry");
+  assert.match(handler, /last_event_created/);
+  assert.match(handler, /last_invoice_event_created/);
+  assert.match(webhookMigration, /ADD COLUMN status TEXT NOT NULL DEFAULT 'processed'/);
+  assert.match(webhookMigration, /ADD COLUMN event_created INTEGER/);
+  assert.match(webhookMigration, /ADD COLUMN last_event_created INTEGER/);
+  assert.match(webhookMigration, /ADD COLUMN last_invoice_event_created INTEGER/);
   assert.ok(handler.includes('request.method === "POST"') && handler.includes("const form = await request.formData()"),
     "unsubscribe must require an explicit POST confirmation");
 });
