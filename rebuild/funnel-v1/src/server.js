@@ -49,7 +49,17 @@ async function readBody(req) {
 }
 const sessionCookie = '__Host-hyperfya_session';
 const sessionLifetimeSeconds = 2592000;
-function parseCookies(header = '') { return Object.fromEntries(header.split(';').map(x => x.trim().split(/=(.*)/s).slice(0,2)).filter(([k,v]) => k && v !== undefined).map(([k,v]) => [k, decodeURIComponent(v)])); }
+function parseCookies(header = '') {
+  const cookies = {};
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 1) continue;
+    const key = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    try { cookies[key] = decodeURIComponent(value); } catch { /* Ignore malformed cookie values. */ }
+  }
+  return cookies;
+}
 function hashSession(value) { return createHash('sha256').update(value).digest('hex'); }
 function requiredEnv(name) {
   const value = process.env[name];
