@@ -13,7 +13,7 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the isolated preview deployment runbook
 ## Local setup
 1. Copy `.env.example` to `.env` and supply local/test credentials.
 2. Create an empty PostgreSQL database.
-3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`, then `migrations/004_customer_sessions.sql`, then `migrations/005_rate_limits.sql`, then `migrations/006_order_event_ordering.sql`.
+3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`, then `migrations/004_customer_sessions.sql`, then `migrations/005_rate_limits.sql`, then `migrations/006_order_event_ordering.sql`, then `migrations/007_payment_reversal_ordering.sql`.
 4. Run `npm ci`, `npm test`, and `npm start`.
 5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
@@ -24,7 +24,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Stripe Checkout endpoint with required request idempotency key and isolated provider client.
 - Resend delivery isolated behind a provider client; provider contract tests verify request authentication, payloads, idempotency keys, and failure handling without contacting live providers.
 - Raw-body Stripe signature verification with timestamp tolerance.
-- Durable webhook-event deduplication in PostgreSQL transactions, with per-purchase event ordering so late payment events cannot undo newer refund or dispute state.
+- Durable webhook-event deduplication in PostgreSQL transactions, with per-purchase event ordering and durable refund/dispute markers so out-of-order checkout events cannot restore revoked access.
 - Payment-status-gated one-time order and entitlement creation.
 - Delayed payment success/failure event handling.
 - Full-refund and dispute entitlement revocation; partial refunds do not automatically revoke full access.
