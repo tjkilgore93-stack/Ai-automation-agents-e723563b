@@ -25,8 +25,8 @@
         "lockfile": "package-lock.json"
       },
       "runtime": {
-        "name": "cloudflare-pages",
-        "version": "pages-functions",
+        "name": "node",
+        "version": "22",
         "packageManager": "npm"
       },
       "commands": {
