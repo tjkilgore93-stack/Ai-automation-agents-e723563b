@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import pg from 'pg';
 import { processStripeEvent } from '../src/stripe-webhooks.js';
 
-const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL;
 
 test('PostgreSQL migrations, webhook transactions, deduplication, and invoice snapshots', { skip: !databaseUrl }, async () => {
   const parsed = new URL(databaseUrl);
   if (!parsed.pathname.endsWith('_test')) throw new Error('Integration tests require a database name ending in _test.');
-  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   try {
     for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql']) {
       const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
