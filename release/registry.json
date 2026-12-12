@@ -11,7 +11,7 @@
   },
   "excludedResources": [
     "tjkilgore93-stack/Ingestion-engine",
-    "Render persistent disk srv-dajs25h42hec73fn6nkg"
+    "Legacy Render service srv-dajs25h42hec73fn6nkg and persistent disk dsk-dajs25h42hec73fn6o20 (preserve untouched; no data recovery verified)"
   ],
   "applications": [
     {
@@ -25,27 +25,27 @@
         "lockfile": "package-lock.json"
       },
       "runtime": {
-        "name": "node",
-        "version": "22",
+        "name": "cloudflare-pages",
+        "version": "pages-functions",
         "packageManager": "npm"
       },
       "commands": {
         "install": "npm ci",
         "test": "npm test",
-        "build": null,
-        "start": "npm start"
+        "build": "npm run build",
+        "start": null
       },
       "target": {
-        "provider": "render",
-        "serviceId": "srv-dajs25h42hec73fn6nkg",
-        "environment": "production",
+        "provider": "cloudflare-pages",
+        "projectName": "hyperfya-funnel-preview",
+        "environment": "preview",
         "readiness": "blocked",
         "deployEnabled": false
       },
       "preview": {
         "enabled": false,
-        "provider": null,
-        "target": null
+        "provider": "cloudflare-pages",
+        "target": "hyperfya-funnel-preview"
       },
       "requiredEnvironmentVariableNames": [
         "BASE_URL",
@@ -59,9 +59,10 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "Render's configured GitHub source URL returned 404 in the connected GitHub context; source-to-service provenance is unresolved.",
-        "Render service is billing-suspended; no resume or configuration change is authorized.",
-        "The persistent disk may contain business-critical records and must remain untouched."
+        "wrangler.jsonc still contains a placeholder D1 database ID; create and verify an isolated preview D1 database before deployment.",
+        "The existing Pages workflow applies remote D1 migrations before deployment; replace or disable that workflow path until migrations are reviewed and explicitly approved.",
+        "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
+        "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision."
       ]
     },
     {
@@ -101,7 +102,7 @@
       "migrationMode": "none",
       "blockers": [
         "wrangler.jsonc still contains a placeholder D1 database ID.",
-        "The existing Pages workflow applies remote D1 migrations before deployment; this controller must not call that workflow."
+        "The existing Pages workflow applies remote D1 migrations before deployment; do not run it until the migration path is reviewed."
       ]
     },
     {
