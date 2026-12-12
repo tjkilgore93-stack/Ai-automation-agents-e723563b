@@ -81,7 +81,7 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.organization_memberships WHERE user_id='50000000-0000-0000-0000-000000000005') THEN
    RAISE EXCEPTION 'mid-backfill rollback left partial organization or membership';
  END IF;
-END $;
+END; $$;
 SQL
 
 # Concurrent duplicate slug race: exactly one transaction commits; the other
