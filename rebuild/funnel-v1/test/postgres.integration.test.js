@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+import { processStripeEvent } from '../src/stripe-webhooks.js';
+
+const { Pool } = pg;
+const databaseUrl = process.env.DATABASE_URL;
+
+test('PostgreSQL migrations, webhook transactions, deduplication, and invoice snapshots', { skip: !databaseUrl }, async () => {
+  const parsed = new URL(databaseUrl);
+  if (!parsed.pathname.endsWith('_test')) throw new Error('Integration tests require a database name ending in _test.');
+  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  try {
+    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql']) {
+      const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
+      await pool.query(sql);
+    }
+    const suffix = process.pid + '_' + Date.now();
+    const paid = { id: 'evt_paid_' + suffix, type: 'checkout.session.completed', created: 1800000000, data: { object: { id: 'cs_' + suffix, mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com', payment_intent: 'pi_' + suffix, amount_total: 4900, currency: 'usd' } } };
+    assert.deepEqual(await processStripeEvent(pool, paid), { duplicate: false });
+    assert.deepEqual(await processStripeEvent(pool, paid), { duplicate: true });
+    const order = await pool.query('SELECT o.status,e.status AS entitlement_status FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.checkout_session_id=$1', ['cs_' + suffix]);
+    assert.equal(order.rowCount, 1);
+    assert.equal(order.rows[0].status, 'paid');
+    assert.equal(order.rows[0].entitlement_status, 'active');
+
+    const subscription = { id: 'evt_sub_' + suffix, type: 'customer.subscription.updated', created: 1800000010, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'active', current_period_end: 1800086400, metadata: { customer_email: 'subscriber@example.com' } } } };
+    await processStripeEvent(pool, subscription);
+    const invoice = { id: 'evt_invoice_' + suffix, type: 'invoice.payment_failed', created: 1800000020, data: { object: { id: 'in_' + suffix, subscription: 'sub_' + suffix, customer: 'cus_' + suffix, amount_due: 4900, amount_paid: 0, currency: 'usd', attempt_count: 1, next_payment_attempt: 1800003600, period_start: 1800000000, period_end: 1800086400 } } };
+    await processStripeEvent(pool, invoice);
+    const snapshot = await pool.query('SELECT status,amount_due,attempt_count,next_payment_attempt FROM stripe_invoices WHERE stripe_invoice_id=$1', ['in_' + suffix]);
+    assert.equal(snapshot.rowCount, 1);
+    assert.equal(snapshot.rows[0].status, 'payment_failed');
+    assert.equal(Number(snapshot.rows[0].amount_due), 4900);
+    assert.equal(snapshot.rows[0].attempt_count, 1);
+    assert.ok(snapshot.rows[0].next_payment_attempt);
+
+    const stale = { id: 'evt_sub_stale_' + suffix, type: 'customer.subscription.updated', created: 1800000005, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'past_due', current_period_end: 1800001000, metadata: { customer_email: 'subscriber@example.com' } } } };
+    await processStripeEvent(pool, stale);
+    const state = await pool.query('SELECT status FROM subscriptions WHERE stripe_subscription_id=$1', ['sub_' + suffix]);
+    assert.equal(state.rows[0].status, 'active');
+  } finally {
+    await pool.end();
+  }
+});
