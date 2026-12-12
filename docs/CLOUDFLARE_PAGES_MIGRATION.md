@@ -83,7 +83,7 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 
 1. Build and test the static output.
 2. Run Pages locally with a local D1 database and apply the migration.
-3. Verify health, lead validation, UTF-8 byte-based request limits, consent enforcement, idempotent lead delivery, unsubscribe, payment checkout, subscription checkout, Stripe signature rejection/acceptance, concurrent duplicate webhook handling, failed-email retry with the same Resend idempotency key, out-of-order subscription events, order access, and subscription updates.
+3. Verify health, lead validation, UTF-8 byte-based request limits, consent enforcement, idempotent lead delivery, unsubscribe, payment checkout, subscription checkout, Stripe signature rejection/acceptance, concurrent duplicate webhook handling, failed-email retry with the same Resend idempotency key and identical course link, expired and session-mismatched course tokens, out-of-order subscription events, order access, and subscription updates.
 4. Confirm D1 data is durable and inspect the deployed Preview environment.
 5. Verify Render data recovery separately. Never assume Git contains lead or order records.
 6. Obtain explicit approval before connecting the production domain, changing DNS, or moving live Stripe webhooks.
@@ -92,8 +92,9 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 
 - This migration does not import Render's JSON store. No data export has been verified.
 - The Pages configuration contains a placeholder D1 database ID and is not deploy-ready.
-- The webhook event claim, order/subscription changes, and processed marker are now grouped into one D1 batch. Duplicate deliveries cannot reapply those database changes; course-access email retries reuse the same Resend idempotency key.
+- The webhook event claim, order/subscription changes, and processed marker are now grouped into one D1 batch. Duplicate deliveries cannot reapply those database changes; course-access email retries reuse the same Resend idempotency key and deterministic token.
 - Subscription state updates compare Stripe event creation timestamps so an older event cannot overwrite a newer subscription snapshot.
+- Course-access links now carry a 30-day HMAC token bound to the exact Stripe Checkout Session and customer email. The access endpoint checks the matching order row rather than granting access based on any purchase associated with the email. Preview course links issued before this change are not compatible.
 - These protections are source-level changes and automated-test targets; they have not yet been validated against a live preview D1 database or Stripe endpoint.
 - A successful source build is not proof that a Pages deployment, D1 binding, Stripe webhook, or Resend sender is configured.
 - Do not merge or deploy until the verification gates pass.
