@@ -19,7 +19,8 @@ Never point preview at the legacy Render disk, production database, or live Stri
 
 ## Implemented foundation
 - Black-and-gold responsive landing, checkout-return, and account-access pages, with one-time and subscription checkout options shown only when their price IDs are configured.
-- Stripe Checkout endpoint with required request idempotency key.
+- Stripe Checkout endpoint with required request idempotency key and isolated provider client.
+- Resend delivery isolated behind a provider client; provider contract tests verify request authentication, payloads, idempotency keys, and failure handling without contacting live providers.
 - Raw-body Stripe signature verification with timestamp tolerance.
 - Durable webhook-event deduplication in PostgreSQL transactions.
 - Payment-status-gated one-time order and entitlement creation.
@@ -39,7 +40,8 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - The public page supports one-time and subscription checkout; each option remains hidden until its corresponding Stripe price ID is configured. Final price and billing terms are shown in Stripe Checkout.
 - Add broader IP/device-based abuse controls and bot protection; current database limits are per normalized email, not a substitute for edge-level abuse prevention.
 - Add email unsubscribe/preferences and operational alerting.
-- Add Stripe test-mode and Resend delivery end-to-end tests, backup/restore drills, and a security review. PostgreSQL migration, transaction, webhook deduplication, entitlement, invoice snapshot, and stale-event integration tests run in CI against a disposable PostgreSQL 16 service.
+- Run real Stripe test-mode and Resend sandbox delivery tests once isolated test credentials and a verified sender domain are provisioned; current CI uses deterministic provider contract mocks and never sends real email or creates live payments.
+- Complete backup/restore drills and an independent security review. PostgreSQL migration, transaction, webhook deduplication, entitlement, invoice snapshot, and stale-event integration tests run in CI against a disposable PostgreSQL 16 service.
 - A committed `package-lock.json` and CI-verified reproducible `npm ci` installation path are in place.
 
 No production migration or deployment is included. The old Render service and disk remain untouched.
