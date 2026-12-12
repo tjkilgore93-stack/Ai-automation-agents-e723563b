@@ -86,9 +86,6 @@ begin
     (new_organization_id, new.id, 'owner', 'active');
 
   return new;
-exception
-  when unique_violation then
-    return new;
 end;
 $$;
 
@@ -107,12 +104,7 @@ select
   'personal-' || replace(users.id::text, '-', ''),
   users.id
 from auth.users users
-where not exists (
-  select 1
-  from public.organization_memberships membership
-  where membership.user_id = users.id
-    and membership.status = 'active'
-);
+on conflict (slug) do nothing;
 
 insert into public.organization_memberships
   (organization_id, user_id, role, status)
@@ -124,9 +116,4 @@ select
 from public.organizations organizations
 where organizations.created_by is not null
   and organizations.slug = 'personal-' || replace(organizations.created_by::text, '-', '')
-  and not exists (
-    select 1
-    from public.organization_memberships membership
-    where membership.organization_id = organizations.id
-      and membership.user_id = organizations.created_by
-  );
+on conflict (organization_id, user_id) do nothing;
