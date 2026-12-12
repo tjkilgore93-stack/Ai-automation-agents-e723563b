@@ -35,7 +35,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are retained as an append-only event log and update an ordered invoice snapshot with amounts, retry count, billing period, and next retry time. No grace-period promise is made; retry policy and customer self-service identity management still require business-policy review.
 - The public product page currently has one-time checkout only; price IDs and copy must be configured for the actual offer.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
-- Add real PostgreSQL transaction/integration tests, Stripe test-mode end-to-end tests, Resend delivery tests, backup/restore drills, and a security review.
+- Add Stripe test-mode and Resend delivery end-to-end tests, backup/restore drills, and a security review. PostgreSQL migration, transaction, webhook deduplication, entitlement, invoice snapshot, and stale-event integration tests run in CI against a disposable PostgreSQL 16 service.
 - A committed dependency lockfile and reproducible `npm ci` path are still required.
 
 No production migration or deployment is included. The old Render service and disk remain untouched.
