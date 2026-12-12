@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { processStripeEvent } from '../src/stripe-webhooks.js';
+import { consumeRateLimit } from '../src/rate-limit.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -49,6 +50,14 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       ),
       (error) => error.code === '23505'
     );
+
+    const rateKey = 'd'.repeat(64);
+    assert.equal((await consumeRateLimit(pool, { key: rateKey, limit: 2, windowSeconds: 3600 })).allowed, true);
+    assert.equal((await consumeRateLimit(pool, { key: rateKey, limit: 2, windowSeconds: 3600 })).allowed, true);
+    const blockedRate = await consumeRateLimit(pool, { key: rateKey, limit: 2, windowSeconds: 3600 });
+    assert.equal(blockedRate.allowed, false);
+    assert.equal(blockedRate.remaining, 0);
+    assert.ok(blockedRate.retryAfterSeconds > 0);
 
     const stale = { id: 'evt_sub_stale_' + suffix, type: 'customer.subscription.updated', created: 1800000005, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'past_due', current_period_end: 1800001000, metadata: { customer_email: 'subscriber@example.com' } } } };
     await processStripeEvent(pool, stale);
