@@ -20,7 +20,11 @@ export async function processStripeEvent(pool, event) {
           const order = await client.query(
             `INSERT INTO orders(checkout_session_id,payment_intent_id,customer_email,amount_total,currency,payment_status,status)
              VALUES($1,$2,$3,$4,$5,$6,'paid')
-             ON CONFLICT(checkout_session_id) DO UPDATE SET payment_status='paid',status='paid',updated_at=now()
+             ON CONFLICT(checkout_session_id) DO UPDATE SET
+               payment_intent_id=COALESCE(EXCLUDED.payment_intent_id,orders.payment_intent_id),
+               customer_email=CASE WHEN EXCLUDED.customer_email <> 'unknown' THEN EXCLUDED.customer_email ELSE orders.customer_email END,
+               amount_total=COALESCE(EXCLUDED.amount_total,orders.amount_total),currency=COALESCE(EXCLUDED.currency,orders.currency),
+               payment_status='paid',status='paid',updated_at=now()
              RETURNING id,customer_email`,
             [object.id, typeof object.payment_intent === 'string' ? object.payment_intent : null, email, object.amount_total ?? null, object.currency ?? null, object.payment_status]
           );
