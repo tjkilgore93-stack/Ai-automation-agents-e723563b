@@ -18,7 +18,7 @@ LANGUAGE sql STABLE
 AS $$
   SELECT COALESCE(
     NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid,
-    NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
+    (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
   )::uuid
 $$;
 GRANT USAGE ON SCHEMA auth TO authenticated,stage1_owner;

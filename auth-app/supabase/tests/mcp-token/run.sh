@@ -55,7 +55,7 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users(id uuid PRIMARY KEY,email text UNIQUE,created_at timestamptz NOT NULL DEFAULT now());
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
  SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub',true),'' )::uuid,
-                 NULLIF(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+                 (NULLIF(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid)::uuid
 $$;
 INSERT INTO auth.users(id,email) VALUES
  ('60000000-0000-0000-0000-000000000001','clean-install@test.invalid');
