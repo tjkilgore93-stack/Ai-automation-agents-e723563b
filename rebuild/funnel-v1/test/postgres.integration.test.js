@@ -54,6 +54,7 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
 
     process.env.ACCESS_TOKEN_SECRET = 'integration-test-secret-with-more-than-thirty-two-bytes';
     process.env.PUBLIC_BASE_URL = 'http://127.0.0.1';
+    process.env.STRIPE_SECRET_KEY = 'sk_test_integration';
     const { server, pool: serverPool } = await import('../src/server.js');
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     try {
