@@ -42,7 +42,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install dependencies
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm ci --ignore-scripts
+        run: npm ci --ignore-scripts
       - name: Preserve generated dependency lockfile for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
