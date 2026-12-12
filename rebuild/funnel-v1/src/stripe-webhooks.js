@@ -82,9 +82,22 @@ export async function processStripeEvent(pool, event) {
       }
     } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
       const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.parent?.subscription_details?.subscription ?? null;
+      const invoiceStatus = event.type === 'invoice.paid' ? 'paid' : 'payment_failed';
       await client.query(
         'INSERT INTO invoice_events(stripe_event_id,stripe_invoice_id,stripe_subscription_id,status,event_created_at) VALUES($1,$2,$3,$4,to_timestamp($5))',
-        [event.id, object.id, subscriptionId, event.type === 'invoice.paid' ? 'paid' : 'payment_failed', event.created]
+        [event.id, object.id, subscriptionId, invoiceStatus, event.created]
+      );
+      await client.query(
+        `INSERT INTO stripe_invoices(stripe_invoice_id,stripe_subscription_id,stripe_customer_id,status,amount_due,amount_paid,currency,attempt_count,next_payment_attempt,period_start,period_end,last_event_created)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $9::bigint IS NULL THEN NULL ELSE to_timestamp($9) END,CASE WHEN $10::bigint IS NULL THEN NULL ELSE to_timestamp($10) END,CASE WHEN $11::bigint IS NULL THEN NULL ELSE to_timestamp($11) END,to_timestamp($12))
+         ON CONFLICT(stripe_invoice_id) DO UPDATE SET
+           stripe_subscription_id=COALESCE(EXCLUDED.stripe_subscription_id,stripe_invoices.stripe_subscription_id),
+           stripe_customer_id=COALESCE(EXCLUDED.stripe_customer_id,stripe_invoices.stripe_customer_id),
+           status=EXCLUDED.status,amount_due=EXCLUDED.amount_due,amount_paid=EXCLUDED.amount_paid,currency=EXCLUDED.currency,
+           attempt_count=EXCLUDED.attempt_count,next_payment_attempt=EXCLUDED.next_payment_attempt,period_start=EXCLUDED.period_start,period_end=EXCLUDED.period_end,
+           last_event_created=EXCLUDED.last_event_created,updated_at=now()
+         WHERE stripe_invoices.last_event_created IS NULL OR EXCLUDED.last_event_created > stripe_invoices.last_event_created`,
+        [object.id, subscriptionId, object.customer ?? null, invoiceStatus, object.amount_due ?? null, object.amount_paid ?? null, object.currency ?? null, object.attempt_count ?? 0, object.next_payment_attempt ?? null, object.period_start ?? null, object.period_end ?? null, event.created]
       );
     } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
       const paymentIntent = object.payment_intent;
