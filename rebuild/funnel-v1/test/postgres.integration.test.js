@@ -13,7 +13,7 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   try {
-    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql', '004_customer_sessions.sql', '005_rate_limits.sql']) {
+    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql', '004_customer_sessions.sql', '005_rate_limits.sql', '006_order_event_ordering.sql']) {
       const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
       await pool.query(sql);
     }
@@ -101,6 +101,19 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
     assert.equal(blockedRate.allowed, false);
     assert.equal(blockedRate.remaining, 0);
     assert.ok(blockedRate.retryAfterSeconds > 0);
+
+    const stalePaymentFailure = { id: 'evt_payment_stale_' + suffix, type: 'checkout.session.async_payment_failed', created: 1799999990, data: { object: { id: 'cs_' + suffix, mode: 'payment', customer_email: 'buyer@example.com' } } };
+    await processStripeEvent(pool, stalePaymentFailure);
+    const stillPaid = await pool.query('SELECT status FROM orders WHERE checkout_session_id=$1', ['cs_' + suffix]);
+    assert.equal(stillPaid.rows[0].status, 'paid');
+
+    const refund = { id: 'evt_refund_' + suffix, type: 'charge.refunded', created: 1800000030, data: { object: { payment_intent: 'pi_' + suffix, amount: 4900, amount_refunded: 4900, refunded: true } } };
+    await processStripeEvent(pool, refund);
+    const stalePaidEvent = { id: 'evt_paid_stale_' + suffix, type: 'checkout.session.async_payment_succeeded', created: 1800000020, data: { object: { id: 'cs_' + suffix, mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com', payment_intent: 'pi_' + suffix, amount_total: 4900, currency: 'usd' } } };
+    await processStripeEvent(pool, stalePaidEvent);
+    const refunded = await pool.query('SELECT o.status,e.status AS entitlement_status FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.checkout_session_id=$1', ['cs_' + suffix]);
+    assert.equal(refunded.rows[0].status, 'refunded');
+    assert.equal(refunded.rows[0].entitlement_status, 'revoked');
 
     const stale = { id: 'evt_sub_stale_' + suffix, type: 'customer.subscription.updated', created: 1800000005, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'past_due', current_period_end: 1800001000, metadata: { customer_email: 'subscriber@example.com' } } } };
     await processStripeEvent(pool, stale);
