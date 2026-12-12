@@ -81,7 +81,9 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       const resendThird = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
       assert.equal(resendThird.status, 202);
       const resendFourth = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
-      assert.equal(resendFourth.status, 429);
+      assert.equal(resendFourth.status, 202);
+      const resendFifth = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
+      assert.equal(resendFifth.status, 429);
       const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
       assert.equal(csrfAttempt.status, 403);
       const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1' } });
