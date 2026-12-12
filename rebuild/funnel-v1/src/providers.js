@@ -44,7 +44,8 @@ export async function createStripeBillingPortal({ customerId, returnUrl, secretK
   const response = await fetchImpl('https://api.stripe.com/v1/billing_portal/sessions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + secretKey, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form
+    body: form,
+    signal: AbortSignal.timeout(10000)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.url) throw new Error('Billing portal session could not be created.');
