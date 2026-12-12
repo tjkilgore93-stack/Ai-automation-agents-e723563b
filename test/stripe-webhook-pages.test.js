@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { onRequest } from "../functions/api/[[path]].js";
+
+function makeDatabase() {
+  const processed = new Map();
+  const batches = [];
+  return {
+    processed,
+    batches,
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes("FROM processed_webhook_events")) {
+            const row = processed.get(statement.values[0]);
+            return row ? { event_id: statement.values[0], status: row.status } : null;
+          }
+          return null;
+        },
+        async run() { return { meta: { changes: 1 } }; }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      batches.push(statements);
+      const [claim] = statements;
+      const [eventId, eventType, processedAt] = claim.values;
+      const inserted = !processed.has(eventId);
+      if (inserted) processed.set(eventId, { eventType, processedAt, status: "processed" });
+      return statements.map((_, index) => ({ meta: { changes: index === 0 && inserted ? 1 : 0 } }));
+    }
+  };
+}
+
+function makeEventRequest(event, secret) {
+  const raw = JSON.stringify(event);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex");
+  return new Request("https://preview.example.com/api/stripe/webhook", {
+    method: "POST",
+    headers: { "stripe-signature": `t=${timestamp},v1=${signature}` },
+    body: raw
+  });
+}
+
+function makeEnv(db) {
+  return {
+    HYPERFYA_DB: db,
+    STRIPE_WEBHOOK_SECRET: "whsec_test_secret",
+    COURSE_ACCESS_SECRET: "course-access-secret-at-least-32-bytes-long",
+    BASE_URL: "https://preview.example.com",
+    RESEND_API_KEY: "re_test_key",
+    FROM_EMAIL: "test@example.com"
+  };
+}
+
+test("webhook event claim and database effects are submitted in one D1 batch", async () => {
+  const db = makeDatabase();
+  const event = {
+    id: "evt_checkout_once",
+    type: "checkout.session.completed",
+    created: Math.floor(Date.now() / 1000),
+    data: { object: { id: "cs_checkout_once", mode: "payment", customer_email: "buyer@example.com" } }
+  };
+  const originalFetch = globalThis.fetch;
+  const deliveries = [];
+  globalThis.fetch = async (_url, options) => {
+    deliveries.push(options.headers["Idempotency-Key"]);
+    return new Response(JSON.stringify({ id: "email_test" }), { status: 200 });
+  };
+  try {
+    const response = await onRequest({
+      request: makeEventRequest(event, "whsec_test_secret"),
+      env: makeEnv(db)
+    });
+    assert.equal(response.status, 200);
+    assert.equal(db.batches.length, 1);
+    const sql = db.batches[0].map((statement) => statement.sql).join("\n");
+    assert.match(sql, /INSERT OR IGNORE INTO processed_webhook_events/);
+    assert.match(sql, /status = 'processing'/);
+    assert.match(sql, /INSERT OR IGNORE INTO orders/);
+    assert.match(sql, /SET status = 'processed'/);
+    assert.deepEqual(deliveries, ["course-access/cs_checkout_once"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("duplicate webhook retries email with the same idempotency key without a second D1 batch", async () => {
+  const db = makeDatabase();
+  const event = {
+    id: "evt_checkout_duplicate",
+    type: "checkout.session.completed",
+    created: Math.floor(Date.now() / 1000),
+    data: { object: { id: "cs_checkout_duplicate", mode: "payment", customer_email: "buyer@example.com" } }
+  };
+  const originalFetch = globalThis.fetch;
+  const deliveries = [];
+  globalThis.fetch = async (_url, options) => {
+    deliveries.push(options.headers["Idempotency-Key"]);
+    return new Response(JSON.stringify({ id: "email_test" }), { status: 200 });
+  };
+  try {
+    const first = await onRequest({ request: makeEventRequest(event, "whsec_test_secret"), env: makeEnv(db) });
+    const second = await onRequest({ request: makeEventRequest(event, "whsec_test_secret"), env: makeEnv(db) });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).duplicate, true);
+    assert.equal(db.batches.length, 1);
+    assert.deepEqual(deliveries, ["course-access/cs_checkout_duplicate", "course-access/cs_checkout_duplicate"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("request body limit is enforced by UTF-8 byte size, not JavaScript character count", async () => {
+  const payload = JSON.stringify({ value: "é".repeat(50_050) });
+  assert.ok(payload.length < 100_000);
+  assert.ok(new TextEncoder().encode(payload).byteLength > 100_000);
+  const response = await onRequest({
+    request: new Request("https://preview.example.com/api/lead-agent/intake", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload
+    }),
+    env: { HYPERFYA_DB: makeDatabase() }
+  });
+  assert.equal(response.status, 413);
+});
