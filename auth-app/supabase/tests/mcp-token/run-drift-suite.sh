@@ -7,7 +7,7 @@ OUT="\${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
 for scenario in missing_column unexpected_column wrong_type wrong_nullability missing_fk missing_unique wrong_policy wrong_owner; do
  db="mcp_drift_$scenario"
- dropdb --if-exists "$db" >/dev/null 2>&1 || true; createdb "$db"
+ dropdb --if-exists --maintenance-db="$DATABASE_URL" "$db" >/dev/null 2>&1 || true; createdb --maintenance-db="$DATABASE_URL" "$db"
  url="\${DATABASE_URL%/*}/$db"
  psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/bootstrap.sql" >"$OUT/$scenario-setup.log" 2>&1
  case "$scenario" in

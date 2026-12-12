@@ -5,7 +5,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-END $$;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='stage1_owner') THEN CREATE ROLE stage1_owner NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF;
+END $;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (
   id uuid PRIMARY KEY,
@@ -81,5 +82,11 @@ REVOKE ALL ON FUNCTION public.provision_personal_organization() FROM PUBLIC, ano
 CREATE TRIGGER auth_users_provision_personal_org
   AFTER INSERT ON auth.users FOR EACH ROW
   EXECUTE FUNCTION public.provision_personal_organization();
+
+GRANT USAGE ON SCHEMA public,auth TO stage1_owner;
+ALTER TABLE public.organizations OWNER TO stage1_owner;
+ALTER TABLE public.organization_memberships OWNER TO stage1_owner;
+ALTER FUNCTION public.is_active_org_member(uuid) OWNER TO stage1_owner;
+ALTER FUNCTION public.provision_personal_organization() OWNER TO stage1_owner;
 
 -- Deliberately no existing-user backfill in this fixture.

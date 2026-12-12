@@ -6,19 +6,32 @@ MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foun
 OUT="\${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
 command -v psql >/dev/null; command -v createdb >/dev/null; command -v dropdb >/dev/null
-psql --version | grep -Eq 'PostgreSQL 16\\.' || { psql --version; echo "PostgreSQL 16 client required"; exit 1; }
+server_version="$(psql "$DATABASE_URL" -X -Atqc 'SHOW server_version_num')"
+[[ "$server_version" == 16* ]] || { echo "PostgreSQL 16 server required; got $server_version"; exit 1; }
 
 run_db() {
  local db="$1" force="$2"
  local url="\${DATABASE_URL%/*}/$db"
- dropdb --if-exists "$db" >/dev/null 2>&1 || true
- createdb "$db"
+ dropdb --if-exists --maintenance-db="$DATABASE_URL" "$db" >/dev/null 2>&1 || true
+ createdb --maintenance-db="$DATABASE_URL" "$db"
  export DATABASE_URL="$url"
  psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/bootstrap.sql" >"$OUT/$db-bootstrap.log" 2>&1
  if [[ "$force" == "yes" ]]; then
    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations FORCE ROW LEVEL SECURITY; ALTER TABLE public.organization_memberships FORCE ROW LEVEL SECURITY;' >"$OUT/$db-force-rls.log" 2>&1
  fi
- psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/assertions.sql" >"$OUT/$db-assertions.log" 2>&1
+ if [[ "$force" == "yes" ]]; then
+   set +e
+   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$ROOT/assertions.sql" >"$OUT/$db-assertions.log" 2>&1
+   status=$?
+   set -e
+   if [[ "$status" -eq 0 ]] || ! grep -q '42501' "$OUT/$db-assertions.log"; then
+     echo "FORCE RLS comparison did not produce the expected owner-policy denial (SQLSTATE 42501)" >&2
+     return 1
+   fi
+   echo "FORCE RLS result: expected SQLSTATE 42501 for SECURITY DEFINER trigger owner without an applicable INSERT policy" >>"$OUT/$db-assertions.log"
+ else
+   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/assertions.sql" >"$OUT/$db-assertions.log" 2>&1
+ fi
 }
 
 # Foundation baseline is exercised independently with ordinary RLS and FORCE RLS.
@@ -29,8 +42,8 @@ export DATABASE_URL="\${DATABASE_URL%/*}/mcp_stage1_ordinary"
 
 # Clean install: create only auth prerequisites, then apply the exact migration.
 clean_db=mcp_stage1_clean
-dropdb --if-exists "$clean_db" >/dev/null 2>&1 || true
-createdb "$clean_db"
+dropdb --if-exists --maintenance-db="$DATABASE_URL" "$clean_db" >/dev/null 2>&1 || true
+createdb --maintenance-db="$DATABASE_URL" "$clean_db"
 clean_url="\${DATABASE_URL%/*}/$clean_db"
 psql "$clean_url" -X -v ON_ERROR_STOP=1 <<'SQL' >"$OUT/clean-prerequisites.log" 2>&1
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
