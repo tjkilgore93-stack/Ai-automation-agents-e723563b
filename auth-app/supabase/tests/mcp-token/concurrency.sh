@@ -93,11 +93,23 @@ BEGIN
  before_marker:=nextval('public.harness_seq_backfill_marker');
  BEGIN
    INSERT INTO public.organizations(name,slug,created_by)
-   VALUES('rollback backfill','personal-50000000000000000000000000000005',
-          '50000000-0000-0000-0000-000000000005')
-   RETURNING id INTO org_id;
+   SELECT 'Personal Workspace','personal-'||replace(users.id::text,'-',''),users.id
+   FROM auth.users users
+   WHERE users.id='50000000-0000-0000-0000-000000000005'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.organization_memberships existing_membership
+       WHERE existing_membership.user_id=users.id
+     )
+   ON CONFLICT(slug) DO NOTHING;
    INSERT INTO public.organization_memberships(organization_id,user_id,role,status)
-   VALUES(org_id,'50000000-0000-0000-0000-000000000005','owner','active');
+   SELECT organizations.id,organizations.created_by,'owner','active'
+   FROM public.organizations
+   WHERE organizations.created_by='50000000-0000-0000-0000-000000000005'
+     AND organizations.slug='personal-'||replace(organizations.created_by::text,'-','')
+   ON CONFLICT(organization_id,user_id) DO NOTHING;
+   SELECT id INTO org_id FROM public.organizations
+   WHERE created_by='50000000-0000-0000-0000-000000000005'
+     AND slug='personal-'||replace('50000000-0000-0000-0000-000000000005','-','');
    IF NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=org_id)
       OR NOT EXISTS(SELECT 1 FROM public.organization_memberships WHERE organization_id=org_id AND user_id='50000000-0000-0000-0000-000000000005') THEN
      RAISE EXCEPTION 'pre-marker organization/membership writes missing';
