@@ -33,3 +33,15 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   assert.ok(handler.includes('request.method === "POST"') && handler.includes("const form = await request.formData()"),
     "unsubscribe must require an explicit POST confirmation");
 });
+
+
+test("Cloudflare D1 is bound only to Preview, never implicitly to Production", async () => {
+  const config = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
+  assert.equal(config.name, "hyperfya-funnel-preview");
+  assert.equal(config.d1_databases, undefined, "top-level bindings also apply to Production");
+  assert.equal(config.env?.production?.d1_databases, undefined, "no Production database is configured in this migration");
+  assert.equal(config.env?.preview?.d1_databases?.length, 1);
+  assert.equal(config.env.preview.d1_databases[0].binding, "HYPERFYA_DB");
+  assert.equal(config.env.preview.d1_databases[0].database_name, "hyperfya-funnel-preview");
+  assert.equal(config.env.preview.d1_databases[0].database_id, "997e7344-50c6-4919-948a-00a97b655015");
+});
