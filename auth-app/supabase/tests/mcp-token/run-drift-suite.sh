@@ -8,7 +8,7 @@ recreate_db() {
   psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null
   psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" >/dev/null
 }
-MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foundation.sql"
+MIGRATION="$ROOT/../../migrations/20261212000100_create_personal_organization_foundation.sql"
 OUT="${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
 failed=0
