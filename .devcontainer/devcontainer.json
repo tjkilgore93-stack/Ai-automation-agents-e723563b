@@ -4,13 +4,6 @@
   "remoteUser": "node",
   "updateRemoteUserUID": true,
   "postCreateCommand": "npm install -g @openai/codex",
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "openai.chatgpt"
-      ]
-    }
-  },
   "forwardPorts": [3000, 8787],
   "portsAttributes": {
     "3000": {
