@@ -70,6 +70,18 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       assert.equal((await session.json()).email, 'buyer@example.com');
       const replay = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: accessToken }) });
       assert.equal(replay.status, 409);
+      const outboxBefore = Number((await pool.query("SELECT count(*) FROM email_outbox WHERE delivery_key LIKE 'access-resend:%'")).rows[0].count);
+      const resendResponse = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
+      assert.equal(resendResponse.status, 202);
+      const resendMessage = (await resendResponse.json()).message;
+      assert.equal(Number((await pool.query("SELECT count(*) FROM email_outbox WHERE delivery_key LIKE 'access-resend:%'")).rows[0].count), outboxBefore + 1);
+      const unknownResend = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.com' }) });
+      assert.equal(unknownResend.status, 202);
+      assert.equal((await unknownResend.json()).message, resendMessage);
+      const resendThird = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
+      assert.equal(resendThird.status, 202);
+      const resendBlocked = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
+      assert.equal(resendBlocked.status, 429);
       const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
       assert.equal(csrfAttempt.status, 403);
       const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1' } });
