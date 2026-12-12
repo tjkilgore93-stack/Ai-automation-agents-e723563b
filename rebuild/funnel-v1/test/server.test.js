@@ -26,3 +26,21 @@ test('checkout options expose only configured mode availability', async (t) => {
   assert.match(page, /id="subscription-checkout"/);
   assert.doesNotMatch(page, /style="width:auto"/);
 });
+
+test('JSON API responses prevent caching, MIME sniffing, and referrer leakage', async () => {
+  const address = server.address();
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/checkout-options`);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
+});
+
+test('malformed checkout JSON returns a client error rather than an internal error', async () => {
+  const address = server.address();
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/checkout`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'preview-request-0001' }, body: '{invalid'
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'Invalid JSON request body.' });
+});
