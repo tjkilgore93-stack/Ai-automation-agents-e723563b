@@ -4,9 +4,12 @@ import { processStripeEvent } from '../src/stripe-webhooks.js';
 
 function fakePool({ duplicate = false } = {}) {
   const statements = [];
+  let reversal = null;
   const client = {
     async query(sql, params = []) {
       statements.push({ sql: String(sql), params });
+      if (String(sql).includes('INSERT INTO payment_reversals')) { reversal = { status: params[1] }; return { rowCount: 1, rows: [] }; }
+      if (String(sql).includes('SELECT status FROM payment_reversals')) return { rowCount: reversal ? 1 : 0, rows: reversal ? [reversal] : [] };
       if (String(sql).includes('INSERT INTO stripe_events')) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: params[0] }] };
       }
@@ -65,6 +68,22 @@ test('refund event revokes the matching order entitlement', async () => {
   const revoke = pool.statements.find(({ sql }) => sql.includes("UPDATE entitlements SET status='revoked'"));
   assert.ok(revoke);
   assert.deepEqual(revoke.params, ['refunded', ['order-test-1']]);
+});
+
+
+test('full refund received before checkout is retained and prevents later access grant', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('charge.refunded', {
+    payment_intent: 'pi_refund_first', amount: 4900, amount_refunded: 4900, refunded: true
+  }, 'evt_refund_first'));
+  await processStripeEvent(pool, event('checkout.session.completed', {
+    id: 'cs_refund_first', mode: 'payment', payment_status: 'paid',
+    customer_email: 'buyer@example.com', payment_intent: 'pi_refund_first'
+  }, 'evt_paid_after_refund'));
+  assert.ok(pool.statements.some(({ sql }) => sql.includes('INSERT INTO payment_reversals')));
+  assert.ok(pool.statements.some(({ sql, params }) => sql.includes('SELECT status FROM payment_reversals') && params[0] === 'pi_refund_first'));
+  assert.equal(pool.statements.some(({ sql }) => sql.includes('INSERT INTO entitlements')), false);
+  assert.equal(pool.statements.some(({ sql }) => sql.includes('INSERT INTO email_outbox') && sql.includes('course-access')), false);
 });
 
 test('partial refund does not revoke the full purchase entitlement', async () => {
