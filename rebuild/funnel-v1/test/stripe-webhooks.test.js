@@ -96,6 +96,9 @@ test('full refund received before checkout is retained and prevents later access
     customer_email: 'buyer@example.com', payment_intent: 'pi_refund_first'
   }, 'evt_paid_after_refund'));
   assert.ok(pool.statements.some(({ sql }) => sql.includes('INSERT INTO payment_reversals')));
+  const reversalLookup = pool.statements.find(({ sql }) => sql.includes('SELECT status FROM payment_reversals'));
+  assert.match(reversalLookup.sql, /WHERE payment_intent_id=\$1/);
+  assert.doesNotMatch(reversalLookup.sql, /event_created_at/);
   assert.ok(pool.statements.some(({ sql, params }) => sql.includes('SELECT status FROM payment_reversals') && params[0] === 'pi_refund_first'));
   assert.equal(pool.statements.some(({ sql }) => sql.includes('INSERT INTO entitlements')), false);
   assert.equal(pool.statements.some(({ sql }) => sql.includes('INSERT INTO email_outbox') && sql.includes('course-access')), false);
