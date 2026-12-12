@@ -112,6 +112,12 @@
         <div class="hf-scorecard-copy"><p class="hf-eyebrow">YOUR FIRST STEP IS FREE</p><h2>Find the business process worth <em>automating first.</em></h2><p>Request a free automation audit. Share the process slowing your team down and we'll review a practical first workflow.</p><div class="hf-checks"><span>✓ Identify repeatable work</span><span>✓ Find manual handoffs and bottlenecks</span><span>✓ Choose a practical first workflow</span></div></div>
         <div class="hf-form-card"><div class="hf-form-symbol">H</div><h3>Request my free automation audit</h3><p>Tell us a little about your business and the process you want to improve.</p>
           <form id="lead-agent-form">
+            <label for="lead-audience">Which best describes you?</label>
+            <select id="lead-audience" name="audienceType" required>
+              <option value="small_business" selected>Small or growing business</option>
+              <option value="enterprise">Larger organization</option>
+              <option value="entrepreneur_creator">Entrepreneur or creator</option>
+            </select>
             <label for="lead-business-name">Business name</label>
             <input id="lead-business-name" type="text" name="businessName" maxlength="120" autocomplete="organization" placeholder="Your business name">
             <label for="lead-business-type">What kind of business do you run?</label>

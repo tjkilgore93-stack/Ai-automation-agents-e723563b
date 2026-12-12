@@ -26,8 +26,9 @@ function makeDatabase({ unsubscribedAt = null } = {}) {
 const validPayload = {
   email: "Owner@Example.com",
   consent: true,
-  businessName: "Example HVAC",
-  businessType: "HVAC",
+  audienceType: "small_business",
+  businessName: "Example Business",
+  businessType: "Professional services",
   problem: "We miss calls after hours and lose qualified service requests.",
   desiredOutcome: "Capture every lead and schedule follow-up reliably.",
   timeline: "within_30_days",
@@ -64,7 +65,8 @@ test("lead-agent intake stores the full qualification and never triggers automat
   assert.equal(db.calls[1].values[2], "hyperfya-automation-audit");
   const profile = JSON.parse(db.calls[1].values[3]);
   const qualification = JSON.parse(db.calls[1].values[4]);
-  assert.equal(profile.businessName, "Example HVAC");
+  assert.equal(profile.audienceType, "small_business");
+  assert.equal(profile.businessName, "Example Business");
   assert.equal(profile.problem, validPayload.problem);
   assert.equal(qualification.requiresHumanApproval, true);
   assert.equal(qualification.route, "priority_review");
@@ -76,6 +78,8 @@ test("lead-agent intake rejects missing consent and malformed qualification choi
   assert.equal(noConsent.status, 400);
   const badChoice = await submit({ ...validPayload, timeline: "tomorrow" }, db);
   assert.equal(badChoice.status, 400);
+  const badAudience = await submit({ ...validPayload, audienceType: "everyone" }, db);
+  assert.equal(badAudience.status, 400);
   assert.equal(db.calls.length, 0);
 });
 

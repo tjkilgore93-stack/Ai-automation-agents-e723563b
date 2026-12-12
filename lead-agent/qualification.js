@@ -5,6 +5,13 @@ const LIMITS = Object.freeze({
   desiredOutcome: 800
 });
 
+const AUDIENCE_TYPES = Object.freeze([
+  'small_business',
+  'enterprise',
+  'entrepreneur_creator',
+  'unspecified'
+]);
+
 const TIMELINE_POINTS = Object.freeze({
   immediate: 15,
   within_30_days: 12,
@@ -82,6 +89,7 @@ export function normalizeLeadSubmission(input) {
     email,
     consent: true,
     consentPurpose: 'requested_hyperfya_follow_up',
+    audienceType: requireChoice(input.audienceType, AUDIENCE_TYPES, 'audienceType', 'unspecified'),
     businessName: cleanText(input.businessName, 'businessName', LIMITS.businessName),
     businessType: cleanText(input.businessType, 'businessType', LIMITS.businessType),
     problem: cleanText(input.problem, 'problem', LIMITS.problem),

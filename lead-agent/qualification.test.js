@@ -5,6 +5,7 @@ import { normalizeLeadSubmission, qualifyLead } from './qualification.js';
 const completeLead = {
   email: ' Owner@Example.com ',
   consent: true,
+  audienceType: 'small_business',
   businessName: 'Northside Services',
   businessType: 'Home services',
   problem: 'New customer inquiries are being missed after business hours.',
@@ -20,6 +21,7 @@ test('normalizes a consented lead without losing the consent purpose', () => {
   assert.equal(lead.email, 'owner@example.com');
   assert.equal(lead.consent, true);
   assert.equal(lead.consentPurpose, 'requested_hyperfya_follow_up');
+  assert.equal(lead.audienceType, 'small_business');
   assert.equal(lead.source, 'website');
 });
 
@@ -44,6 +46,12 @@ test('rejects unknown qualification enum values instead of silently guessing', (
   assert.throws(() => normalizeLeadSubmission({ ...completeLead, timeline: 'tomorrow-ish' }), /timeline/);
   assert.throws(() => normalizeLeadSubmission({ ...completeLead, role: 'owner-ish' }), /role/);
   assert.throws(() => normalizeLeadSubmission({ ...completeLead, requestedNextStep: 'buy-now' }), /requestedNextStep/);
+  assert.throws(() => normalizeLeadSubmission({ ...completeLead, audienceType: 'everyone' }), /audienceType/);
+});
+
+test('defaults a legacy submission without an audience to unspecified', () => {
+  const { audienceType, ...legacyLead } = completeLead;
+  assert.equal(normalizeLeadSubmission(legacyLead).audienceType, 'unspecified');
 });
 
 test('enforces field length limits and strips control characters', () => {

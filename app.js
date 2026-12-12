@@ -24,6 +24,7 @@ if (leadAgentForm) {
     if (button) button.disabled = true;
     try {
       const result = await post('/api/lead-agent/intake', {
+        audienceType: form.get('audienceType'),
         email: form.get('email'),
         consent: form.get('consent') === 'on',
         businessName: form.get('businessName'),
@@ -35,7 +36,14 @@ if (leadAgentForm) {
         requestedNextStep: form.get('requestedNextStep'),
         source: 'hyperfya-automation-audit'
       });
-      setStatus(leadAgentForm, result.message || 'Your request has been saved for Hyperfya review.');
+      const reviewMessages = {
+        priority_review: 'Your request is recorded for priority review. A Hyperfya team member will review the details. No automated message or appointment has been sent.',
+        audit_or_consultation_review: 'Your request is recorded for audit or consultation review. A Hyperfya team member will review the details. No automated message or appointment has been sent.',
+        nurture_review: 'Your request is recorded for review. A Hyperfya team member will determine an appropriate next step. No marketing enrollment or automated message has occurred.',
+        needs_more_information: 'Your request is recorded. A team member may need more information before recommending a workflow.',
+        human_review: 'Your request is recorded for human review. No automated message or appointment has been sent.'
+      };
+      setStatus(leadAgentForm, reviewMessages[result.route] || result.message || 'Your request has been saved for Hyperfya review.');
       leadAgentForm.reset();
     } catch (error) {
       setStatus(leadAgentForm, error.message || 'We could not submit your request. Please try again.');
