@@ -34,6 +34,7 @@ run_db() {
      return 1
    fi
    echo "FORCE RLS result: expected SQLSTATE 42501 for SECURITY DEFINER trigger owner without an applicable INSERT policy" >>"$OUT/$db-assertions.log"
+   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/force-rls-claims.sql" >"$OUT/$db-force-rls-claims.log" 2>&1
  else
    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/assertions.sql" >"$OUT/$db-assertions.log" 2>&1
  fi
