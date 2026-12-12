@@ -19,9 +19,18 @@ test('checkout options expose only configured mode availability', async (t) => {
   process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_replace_me';
   response = await fetch(base + '/api/checkout-options');
   assert.deepEqual(await response.json(), { oneTimeEnabled: true, subscriptionEnabled: false });
-  response = await fetch(base + '/');
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    response = await fetch(base + '/');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000');
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
   const page = await response.text();
   assert.match(page, /id="subscription-checkout"/);
   assert.doesNotMatch(page, /style="width:auto"/);
