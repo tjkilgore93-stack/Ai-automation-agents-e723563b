@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 : "${DATABASE_URL:?DATABASE_URL is required}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foundation.sql"
+MIGRATION="$ROOT/../../migrations/20261212000100_create_personal_organization_foundation.sql"
 OUT="${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
 command -v psql >/dev/null
@@ -13,7 +13,8 @@ recreate_db() {
  psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" >/dev/null
 }
 server_version="$(psql "$DATABASE_URL" -X -Atqc 'SHOW server_version_num')"
-[[ "$server_version" == 16* ]] || { echo "PostgreSQL 16 server required; got $server_version"; exit 1; }
+expected_major="${EXPECTED_PG_MAJOR:-16}"
+[[ "$server_version" == "$expected_major"* ]] || { echo "PostgreSQL $expected_major server required; got $server_version"; exit 1; }
 
 run_db() {
  local db="$1" force="$2"
@@ -69,4 +70,4 @@ psql "$clean_url" -X -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF (SELECT count(*) FR
 # any catalog object, the suite fails and preserves both snapshots.
 "$ROOT/run-drift-suite.sh" >"$OUT/drift-suite.log" 2>&1
 
-echo "Stage 1 harness passed; see artifacts in $OUT"
+echo "PostgreSQL $expected_major isolation harness passed; see artifacts in $OUT"
