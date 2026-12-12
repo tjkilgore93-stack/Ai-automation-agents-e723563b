@@ -37,7 +37,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - The outbox worker prunes long-expired sessions and stale rate-limit buckets when run.
 - Consent-purpose capture for marketing leads.
 - PostgreSQL-backed per-email request limits: five checkout attempts per hour and three lead submissions per day, with `429` responses and `Retry-After` guidance; only SHA-256 email-derived bucket keys are stored.
-- Basic security response headers and bounded request-body reads.
+- Security response headers include no-store, nosniff, no-referrer, restrictive Content Security Policy, Permissions-Policy, same-origin resource/opener policies, and production-only HSTS; request-body reads are bounded.
 
 ## Not yet release-ready
 - Customer account foundation is implemented: emailed links exchange once for a 30-day browser session, with logout, fresh-link recovery, and live entitlement checks. Authenticated subscription customers can use Stripe Billing Portal for payment-method and cancellation management. Broader profile, email-change, and support workflows are not implemented.
