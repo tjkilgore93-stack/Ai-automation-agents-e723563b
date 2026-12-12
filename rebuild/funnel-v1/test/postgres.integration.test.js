@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { processStripeEvent } from '../src/stripe-webhooks.js';
 import { consumeRateLimit } from '../src/rate-limit.js';
+import { createAccessToken } from '../src/security.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -50,6 +51,32 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       ),
       (error) => error.code === '23505'
     );
+
+    process.env.ACCESS_TOKEN_SECRET = 'integration-test-secret-with-more-than-thirty-two-bytes';
+    const { server } = await import('../src/server.js');
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+    try {
+      const base = 'http://127.0.0.1:' + server.address().port;
+      const accessToken = createAccessToken({ orderId: (await pool.query('SELECT id FROM orders WHERE checkout_session_id=$1', ['cs_' + suffix])).rows[0].id, email: 'buyer@example.com', expiresAt: Math.floor(Date.now() / 1000) + 600 }, process.env.ACCESS_TOKEN_SECRET);
+      const exchange = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: accessToken }) });
+      assert.equal(exchange.status, 200);
+      const cookie = exchange.headers.get('set-cookie');
+      assert.match(cookie, /HttpOnly/);
+      assert.match(cookie, /Secure/);
+      assert.match(cookie, /SameSite=Lax/);
+      const session = await fetch(base + '/api/session', { headers: { Cookie: cookie.split(';')[0] } });
+      assert.equal(session.status, 200);
+      assert.equal((await session.json()).email, 'buyer@example.com');
+      const replay = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: accessToken }) });
+      assert.equal(replay.status, 409);
+      const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0] } });
+      assert.equal(logout.status, 200);
+      const afterLogout = await fetch(base + '/api/session', { headers: { Cookie: cookie.split(';')[0] } });
+      assert.equal(afterLogout.status, 401);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
 
     const rateKey = 'd'.repeat(64);
     assert.equal((await consumeRateLimit(pool, { key: rateKey, limit: 2, windowSeconds: 3600 })).allowed, true);
