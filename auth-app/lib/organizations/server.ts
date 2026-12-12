@@ -13,9 +13,6 @@ export async function getActiveOrganizations(
     .order('created_at', { ascending: true })
 
   if (error) {
-    if (error.code === 'PGRST205' || error.code === '42P01') {
-      return []
-    }
     console.error('[organizations] Active organization lookup failed', {
       userId,
       code: error.code,
@@ -25,11 +22,14 @@ export async function getActiveOrganizations(
   }
 
   return (data || [])
-    .map((row: any) => normalizeOrganizationRecord({
-      id: row.organization?.id,
-      name: row.organization?.name,
-      role: row.role,
-      status: row.status,
-    }))
+    .map((row) => {
+      const organization = Array.isArray(row.organization) ? row.organization[0] : row.organization
+      return normalizeOrganizationRecord({
+        id: organization?.id,
+        name: organization?.name,
+        role: row.role,
+        status: row.status,
+      })
+    })
     .filter(Boolean)
 }
