@@ -15,7 +15,8 @@ export async function createStripeCheckout({ email, priceId, mode, idempotencyKe
   const response = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + secretKey, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': idempotencyKey },
-    body: form
+    body: form,
+    signal: AbortSignal.timeout(10000)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.url) throw new Error('Checkout could not be created.');
