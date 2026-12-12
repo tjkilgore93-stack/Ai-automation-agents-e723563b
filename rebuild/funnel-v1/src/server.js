@@ -102,7 +102,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/access/resend') {
       const input = await readJsonBody(req);
       const email = String(input.email || '').trim().toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
       const resendLimit = await consumeRateLimit(pool, { key: hashSession('access-resend:' + email), limit: 3, windowSeconds: 3600 });
       if (!resendLimit.allowed) { res.setHeader('Retry-After', String(resendLimit.retryAfterSeconds)); return send(res, 429, { error: 'Too many access-link requests. Try again later.' }); }
       const active = await pool.query(
