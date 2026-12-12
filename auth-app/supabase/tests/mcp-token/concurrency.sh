@@ -8,15 +8,8 @@ psqlq=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -At)
 # The test version performs the real writes, verifies them, advances a
 # non-transactional marker, then injects P0001.
 "${psqlq[@]}" <<'SQL'
-CREATE TEMP SEQUENCE seq_trigger_marker START 1;
-DO $
-DECLARE temp_schema name;
-BEGIN
- SELECT nspname INTO temp_schema FROM pg_namespace WHERE oid=pg_my_temp_schema();
- EXECUTE format('GRANT USAGE ON SCHEMA %I TO stage1_owner',temp_schema);
- EXECUTE format('GRANT USAGE ON SEQUENCE %I.seq_trigger_marker TO stage1_owner',temp_schema);
-END;
-$;
+CREATE SEQUENCE public.harness_seq_trigger_marker START 1;
+GRANT USAGE ON SEQUENCE public.harness_seq_trigger_marker TO stage1_owner;
 CREATE OR REPLACE FUNCTION public.provision_personal_organization()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
@@ -31,7 +24,7 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM public.organization_memberships WHERE organization_id=new_organization_id AND user_id=NEW.id) THEN
    RAISE EXCEPTION 'trigger writes not visible before marker';
  END IF;
- PERFORM nextval('pg_temp.seq_trigger_marker');
+ PERFORM nextval('public.harness_seq_trigger_marker');
  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='injected trigger failure after verified writes';
  RETURN NEW;
 END;
@@ -39,12 +32,12 @@ $$;
 DO $$
 DECLARE before_marker bigint; after_marker bigint; state text;
 BEGIN
- before_marker:=nextval('pg_temp.seq_trigger_marker');
+ before_marker:=nextval('public.harness_seq_trigger_marker');
  BEGIN
    INSERT INTO auth.users(id,email) VALUES('40000000-0000-0000-0000-000000000001','rollback-trigger@test.invalid');
  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
- SELECT last_value INTO after_marker FROM pg_temp.seq_trigger_marker;
+ SELECT last_value INTO after_marker FROM public.harness_seq_trigger_marker;
  IF state IS DISTINCT FROM 'P0001' THEN RAISE EXCEPTION 'trigger failure state %, expected P0001',state; END IF;
  IF after_marker<=before_marker THEN RAISE EXCEPTION 'trigger marker did not advance'; END IF;
  IF EXISTS(SELECT 1 FROM auth.users WHERE id='40000000-0000-0000-0000-000000000001')
@@ -70,8 +63,9 @@ BEGIN
  VALUES(new_organization_id,NEW.id,'owner','active');
  RETURN NEW;
 END;
-$$;
-DO $$
+$;
+DROP SEQUENCE public.harness_seq_trigger_marker;
+DO $
 BEGIN
  IF NOT EXISTS (
    SELECT 1 FROM pg_trigger
@@ -89,14 +83,14 @@ SQL
 # Mid-backfill rollback: a seeded existing user has no personal organization.
 # Both organization and membership writes must be visible before nextval/P0001.
 "${psqlq[@]}" <<'SQL'
-CREATE TEMP SEQUENCE seq_backfill_marker START 1;
+CREATE SEQUENCE public.harness_seq_backfill_marker START 1;
 ALTER TABLE auth.users DISABLE TRIGGER auth_users_provision_personal_org;
 INSERT INTO auth.users(id,email) VALUES('50000000-0000-0000-0000-000000000005','rollback-backfill@test.invalid');
 ALTER TABLE auth.users ENABLE TRIGGER auth_users_provision_personal_org;
 DO $$
 DECLARE before_marker bigint; after_marker bigint; state text; org_id uuid;
 BEGIN
- before_marker:=nextval('pg_temp.seq_backfill_marker');
+ before_marker:=nextval('public.harness_seq_backfill_marker');
  BEGIN
    INSERT INTO public.organizations(name,slug,created_by)
    VALUES('rollback backfill','personal-50000000000000000000000000000005',
@@ -108,11 +102,11 @@ BEGIN
       OR NOT EXISTS(SELECT 1 FROM public.organization_memberships WHERE organization_id=org_id AND user_id='50000000-0000-0000-0000-000000000005') THEN
      RAISE EXCEPTION 'pre-marker organization/membership writes missing';
    END IF;
-   PERFORM nextval('pg_temp.seq_backfill_marker');
+   PERFORM nextval('public.harness_seq_backfill_marker');
    RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='injected mid-backfill failure';
  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
- SELECT last_value INTO after_marker FROM pg_temp.seq_backfill_marker;
+ SELECT last_value INTO after_marker FROM public.harness_seq_backfill_marker;
  IF state IS DISTINCT FROM 'P0001' THEN RAISE EXCEPTION 'backfill failure state %, expected P0001',state; END IF;
  IF after_marker<=before_marker THEN RAISE EXCEPTION 'backfill marker did not advance'; END IF;
  IF EXISTS(SELECT 1 FROM public.organizations WHERE created_by='50000000-0000-0000-0000-000000000005')
@@ -122,7 +116,8 @@ BEGIN
  RAISE NOTICE 'mid_backfill_rollback: SQLSTATE=% marker_before=% marker_after=% organizations=0 memberships=0',
    state,before_marker,after_marker;
 END;
-$$;
+$;
+DROP SEQUENCE public.harness_seq_backfill_marker;
 SQL
 
 # Concurrent duplicate slug race: one transaction commits; the other must
