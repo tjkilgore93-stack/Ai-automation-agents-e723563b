@@ -84,6 +84,30 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       assert.equal(resendFourth.status, 202);
       const resendFifth = await fetch(base + '/api/access/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'buyer@example.com' }) });
       assert.equal(resendFifth.status, 429);
+      const subscriptionToken = createAccessToken({ subscriptionId: 'sub_' + suffix, email: 'subscriber@example.com', expiresAt: Math.floor(Date.now() / 1000) + 600 }, process.env.ACCESS_TOKEN_SECRET);
+      const subscriptionExchange = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: subscriptionToken }) });
+      assert.equal(subscriptionExchange.status, 200);
+      const subscriptionCookie = subscriptionExchange.headers.get('set-cookie').split(';')[0];
+      const nativeFetch = globalThis.fetch;
+      let billingRequest;
+      globalThis.fetch = async (target, options) => {
+        if (target === 'https://api.stripe.com/v1/billing_portal/sessions') {
+          billingRequest = { target, options };
+          return new Response(JSON.stringify({ url: 'https://billing.stripe.test/session' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return nativeFetch(target, options);
+      };
+      try {
+        const billing = await nativeFetch(base + '/api/customer/billing-portal', { method: 'POST', headers: { Cookie: subscriptionCookie, Origin: 'http://127.0.0.1' } });
+        assert.equal(billing.status, 200);
+        assert.equal((await billing.json()).url, 'https://billing.stripe.test/session');
+        assert.equal(billingRequest.target, 'https://api.stripe.com/v1/billing_portal/sessions');
+        assert.equal(new URLSearchParams(billingRequest.options.body).get('customer'), 'cus_' + suffix);
+        const noSession = await nativeFetch(base + '/api/customer/billing-portal', { method: 'POST', headers: { Origin: 'http://127.0.0.1' } });
+        assert.equal(noSession.status, 401);
+      } finally {
+        globalThis.fetch = nativeFetch;
+      }
       const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
       assert.equal(csrfAttempt.status, 403);
       const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1' } });
