@@ -159,6 +159,44 @@ test('one-time purchase webhooks fail closed when course access signing is unava
   }
 });
 
+test('unpaid one-time checkout webhooks do not grant course access', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  const raw = JSON.stringify({
+    id: 'evt_unpaid_checkout',
+    type: 'checkout.session.completed',
+    data: { object: {
+      id: 'cs_test_unpaid_checkout',
+      mode: 'payment',
+      payment_status: 'unpaid',
+      customer_email: 'unpaid@example.com'
+    } }
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+
+  try {
+    const webhook = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`
+      },
+      body: raw
+    });
+    assert.equal(webhook.response.status, 200);
+
+    const course = await request('/api/course-access?email=unpaid%40example.com&token=' +
+      encodeURIComponent(accessToken('unpaid@example.com')));
+    assert.equal(course.response.status, 403);
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
 test('valid webhook signatures still return a controlled 400 response for malformed JSON', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
@@ -299,10 +337,14 @@ test('subscription checkout fails closed when recurring Stripe configuration is 
 test('subscription checkout creates a Stripe subscription session using its own recurring price', async () => {
   const originalSecret = process.env.STRIPE_SECRET_KEY;
   const originalPrice = process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
   const originalFetch = globalThis.fetch;
   let captured;
   process.env.STRIPE_SECRET_KEY = 'sk_test_subscription';
   process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurringTest';
+  process.env.BASE_URL = 'https://payments.example.com';
+  process.env.NODE_ENV = 'production';
   globalThis.fetch = async (url, options) => {
     if (String(url) !== 'https://api.stripe.com/v1/checkout/sessions') {
       return originalFetch(url, options);
@@ -326,12 +368,18 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(captured.params.get('mode'), 'subscription');
     assert.equal(captured.params.get('line_items[0][price]'), 'price_recurringTest');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
+    assert.equal(captured.params.get('success_url'), 'https://payments.example.com/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans');
+    assert.equal(captured.params.get('cancel_url'), 'https://payments.example.com/#plans');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = originalSecret;
     if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
     else process.env.STRIPE_SUBSCRIPTION_PRICE_ID = originalPrice;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
   }
 });
 
