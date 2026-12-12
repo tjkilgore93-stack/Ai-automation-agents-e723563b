@@ -30,7 +30,7 @@ test('duplicate Stripe event is acknowledged without repeating side effects', as
     id: 'cs_test_1', mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com'
   }));
   assert.deepEqual(result, { duplicate: true });
-  assert.equal(pool.statements.length, 2);
+  assert.equal(pool.statements.length, 3);
   assert.match(pool.statements[1].sql, /COMMIT/);
 });
 
@@ -59,7 +59,7 @@ test('unpaid checkout completion does not grant an entitlement', async () => {
 
 test('refund event revokes the matching order entitlement', async () => {
   const pool = fakePool();
-  await processStripeEvent(pool, event('charge.refunded', { payment_intent: 'pi_test_4' }));
+  await processStripeEvent(pool, event('charge.refunded', { payment_intent: 'pi_test_4', amount: 4900, amount_refunded: 4900, refunded: true }));
   const revoke = pool.statements.find(({ sql }) => sql.includes("UPDATE entitlements SET status='revoked'"));
   assert.ok(revoke);
   assert.deepEqual(revoke.params, ['refunded', 'pi_test_4']);
