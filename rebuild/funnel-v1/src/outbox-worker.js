@@ -40,7 +40,8 @@ async function deliver(item) {
     email: item.recipient,
     expiresAt: Math.floor(Date.now() / 1000) + 86400
   }, process.env.ACCESS_TOKEN_SECRET);
-  const accessUrl = `${process.env.PUBLIC_BASE_URL.replace(/\\/$/, '')}/account?token=${encodeURIComponent(token)}`;
+  const baseUrl = process.env.PUBLIC_BASE_URL.endsWith('/') ? process.env.PUBLIC_BASE_URL.slice(0, -1) : process.env.PUBLIC_BASE_URL;
+  const accessUrl = `${baseUrl}/account?token=${encodeURIComponent(token)}`;
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': item.delivery_key },
