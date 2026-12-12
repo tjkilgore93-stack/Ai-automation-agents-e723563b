@@ -31,7 +31,7 @@ test('duplicate Stripe event is acknowledged without repeating side effects', as
   }));
   assert.deepEqual(result, { duplicate: true });
   assert.equal(pool.statements.length, 3);
-  assert.match(pool.statements[1].sql, /COMMIT/);
+  assert.match(pool.statements[2].sql, /COMMIT/);
 });
 
 test('paid one-time checkout creates order, entitlement, and one outbox delivery', async () => {
