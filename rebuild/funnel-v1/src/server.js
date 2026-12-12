@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { verifyStripeSignature, verifyAccessToken } from './security.js';
 import { processStripeEvent } from './stripe-webhooks.js';
@@ -45,6 +46,10 @@ async function readBody(req) {
   }
   return Buffer.concat(chunks);
 }
+const sessionCookie = '__Host-hyperfya_session';
+const sessionLifetimeSeconds = 2592000;
+function parseCookies(header = '') { return Object.fromEntries(header.split(';').map(x => x.trim().split(/=(.*)/s).slice(0,2)).filter(([k,v]) => k && v !== undefined).map(([k,v]) => [k, decodeURIComponent(v)])); }
+function hashSession(value) { return createHash('sha256').update(value).digest('hex'); }
 function requiredEnv(name) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required configuration: ${name}`);
@@ -72,6 +77,34 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/health') {
       await pool.query('SELECT 1');
       return send(res, 200, { ok: true, service: 'hyperfya-funnel-v1' });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/session/exchange') {
+      const input = await readJsonBody(req);
+      const claims = verifyAccessToken(input.token, { secret: process.env.ACCESS_TOKEN_SECRET });
+      if (!claims) return send(res, 401, { error: 'This access link is invalid or has expired. Request a fresh link.' });
+      let entitlement;
+      if (claims.subscriptionId) entitlement = await pool.query("SELECT s.stripe_subscription_id AS reference FROM subscriptions s JOIN subscription_entitlements e USING(stripe_subscription_id) WHERE s.stripe_subscription_id=$1 AND lower(s.customer_email)=lower($2) AND e.status='active' AND s.status IN ('active','trialing') AND (e.access_until IS NULL OR e.access_until > now())", [claims.subscriptionId, claims.email]);
+      else if (claims.orderId) entitlement = await pool.query("SELECT o.id AS reference FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.id=$1 AND lower(o.customer_email)=lower($2) AND o.status='paid' AND e.status='active'", [claims.orderId, claims.email]);
+      if (!entitlement?.rowCount) return send(res, 403, { error: 'No active entitlement was found for this access link.' });
+      const session = randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + sessionLifetimeSeconds * 1000);
+      await pool.query('INSERT INTO customer_sessions(token_hash,customer_email,order_id,stripe_subscription_id,expires_at) VALUES($1,$2,$3,$4,$5)', [hashSession(session), claims.email, claims.orderId ?? null, claims.subscriptionId ?? null, expiresAt]);
+      res.setHeader('Set-Cookie', sessionCookie + '=' + session + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + sessionLifetimeSeconds);
+      return send(res, 200, { ok: true, email: claims.email, expiresAt });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/session') {
+      const session = parseCookies(req.headers.cookie)[sessionCookie];
+      if (!session) return send(res, 401, { error: 'No active customer session.' });
+      const result = await pool.query("SELECT cs.customer_email,cs.expires_at,CASE WHEN cs.order_id IS NOT NULL THEN (o.status='paid' AND e.status='active') ELSE (s.status IN ('active','trialing') AND se.status='active' AND (se.access_until IS NULL OR se.access_until > now())) END AS entitled,cs.order_id,cs.stripe_subscription_id FROM customer_sessions cs LEFT JOIN orders o ON o.id=cs.order_id LEFT JOIN entitlements e ON e.order_id=cs.order_id LEFT JOIN subscriptions s ON s.stripe_subscription_id=cs.stripe_subscription_id LEFT JOIN subscription_entitlements se ON se.stripe_subscription_id=cs.stripe_subscription_id WHERE cs.token_hash=$1 AND cs.revoked_at IS NULL AND cs.expires_at > now()", [hashSession(session)]);
+      if (!result.rowCount || !result.rows[0].entitled) { res.setHeader('Set-Cookie', sessionCookie + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); return send(res, 401, { error: 'Your session or entitlement is no longer active.' }); }
+      await pool.query('UPDATE customer_sessions SET last_seen_at=now() WHERE token_hash=$1', [hashSession(session)]);
+      return send(res, 200, { ok: true, email: result.rows[0].customer_email, expiresAt: result.rows[0].expires_at, orderId: result.rows[0].order_id, subscriptionId: result.rows[0].stripe_subscription_id });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/session/logout') {
+      const session = parseCookies(req.headers.cookie)[sessionCookie];
+      if (session) await pool.query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [hashSession(session)]);
+      res.setHeader('Set-Cookie', sessionCookie + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
+      return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/stripe/webhook') {
       const raw = await readBody(req);
