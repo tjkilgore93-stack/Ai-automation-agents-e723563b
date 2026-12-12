@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-: "\${DATABASE_URL:?DATABASE_URL is required}"
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+: "${DATABASE_URL:?DATABASE_URL is required}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foundation.sql"
-OUT="\${ARTIFACT_DIR:-$ROOT/artifacts}"
+OUT="${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
-command -v psql >/dev/null; command -v createdb >/dev/null; command -v dropdb >/dev/null
+command -v psql >/dev/null
+MAINTENANCE_URL="$DATABASE_URL"
+recreate_db() {
+ local db="$1"
+ psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null
+ psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" >/dev/null
+}
 server_version="$(psql "$DATABASE_URL" -X -Atqc 'SHOW server_version_num')"
 [[ "$server_version" == 16* ]] || { echo "PostgreSQL 16 server required; got $server_version"; exit 1; }
 
 run_db() {
  local db="$1" force="$2"
- local url="\${DATABASE_URL%/*}/$db"
- dropdb --if-exists --maintenance-db="$DATABASE_URL" "$db" >/dev/null 2>&1 || true
- createdb --maintenance-db="$DATABASE_URL" "$db"
+ local url="${DATABASE_URL%/*}/$db"
+ recreate_db "$db"
  export DATABASE_URL="$url"
  psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/bootstrap.sql" >"$OUT/$db-bootstrap.log" 2>&1
  if [[ "$force" == "yes" ]]; then
@@ -37,14 +42,13 @@ run_db() {
 # Foundation baseline is exercised independently with ordinary RLS and FORCE RLS.
 run_db mcp_stage1_ordinary no
 run_db mcp_stage1_force yes
-export DATABASE_URL="\${DATABASE_URL%/*}/mcp_stage1_ordinary"
+export DATABASE_URL="${DATABASE_URL%/*}/mcp_stage1_ordinary"
 "$ROOT/concurrency.sh" >"$OUT/concurrency.log" 2>&1
 
 # Clean install: create only auth prerequisites, then apply the exact migration.
 clean_db=mcp_stage1_clean
-dropdb --if-exists --maintenance-db="$DATABASE_URL" "$clean_db" >/dev/null 2>&1 || true
-createdb --maintenance-db="$DATABASE_URL" "$clean_db"
-clean_url="\${DATABASE_URL%/*}/$clean_db"
+recreate_db "$clean_db"
+clean_url="${DATABASE_URL%/*}/$clean_db"
 psql "$clean_url" -X -v ON_ERROR_STOP=1 <<'SQL' >"$OUT/clean-prerequisites.log" 2>&1
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA auth;

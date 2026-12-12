@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-: "\${DATABASE_URL:?DATABASE_URL is required}"
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+: "${DATABASE_URL:?DATABASE_URL is required}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAINTENANCE_URL="$DATABASE_URL"
+recreate_db() {
+ local db="$1"
+ psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null
+ psql "$MAINTENANCE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db" >/dev/null
+}
 MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foundation.sql"
-OUT="\${ARTIFACT_DIR:-$ROOT/artifacts}"
+OUT="${ARTIFACT_DIR:-$ROOT/artifacts}"
 mkdir -p "$OUT"
 for scenario in missing_column unexpected_column wrong_type wrong_nullability missing_fk missing_unique wrong_policy wrong_owner; do
  db="mcp_drift_$scenario"
- dropdb --if-exists --maintenance-db="$DATABASE_URL" "$db" >/dev/null 2>&1 || true; createdb --maintenance-db="$DATABASE_URL" "$db"
- url="\${DATABASE_URL%/*}/$db"
+ recreate_db "$db"
+ url="${DATABASE_URL%/*}/$db"
  psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/bootstrap.sql" >"$OUT/$scenario-setup.log" 2>&1
  case "$scenario" in
   missing_column) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations DROP COLUMN name' >>"$OUT/$scenario-setup.log" 2>&1 ;;

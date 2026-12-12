@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-: "\${DATABASE_URL:?DATABASE_URL is required}"
+: "${DATABASE_URL:?DATABASE_URL is required}"
 psqlq=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -qAt)
 
 # Trigger rollback: execute the real trigger body, record a non-transactional
 # marker only after both writes are visible in the transaction, then inject P0001.
-"\${psqlq[@]}" <<'SQL'
+"${psqlq[@]}" <<'SQL'
 CREATE TEMP SEQUENCE seq_trigger_marker START 1;
 CREATE OR REPLACE FUNCTION public.harness_trigger_failure()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
@@ -48,7 +48,7 @@ SQL
 
 # Mid-backfill rollback: writes become visible, marker advances, then P0001;
 # savepoint rollback must remove rows while preserving the sequence marker.
-"\${psqlq[@]}" <<'SQL'
+"${psqlq[@]}" <<'SQL'
 CREATE TEMP SEQUENCE seq_backfill_marker START 1;
 DO $$
 DECLARE before_marker bigint; after_marker bigint; state text;

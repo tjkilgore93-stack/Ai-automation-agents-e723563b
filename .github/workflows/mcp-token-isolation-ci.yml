@@ -60,6 +60,9 @@ jobs:
           psql "$DATABASE_URL" -X -Atqc 'SHOW server_version' 
       - name: Verify harness files and executable bits
         run: |
+          bash -n auth-app/supabase/tests/mcp-token/concurrency.sh
+          bash -n auth-app/supabase/tests/mcp-token/run.sh
+          bash -n auth-app/supabase/tests/mcp-token/run-drift-suite.sh
           test -s auth-app/supabase/tests/mcp-token/bootstrap.sql
           test -s auth-app/supabase/tests/mcp-token/assertions.sql
           test -s auth-app/supabase/tests/mcp-token/drift-tests.sql
