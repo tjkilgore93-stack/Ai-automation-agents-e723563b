@@ -53,7 +53,8 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
     );
 
     process.env.ACCESS_TOKEN_SECRET = 'integration-test-secret-with-more-than-thirty-two-bytes';
-    const { server } = await import('../src/server.js');
+    process.env.PUBLIC_BASE_URL = 'http://127.0.0.1';
+    const { server, pool: serverPool } = await import('../src/server.js');
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     try {
       const base = 'http://127.0.0.1:' + server.address().port;
@@ -69,13 +70,16 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       assert.equal((await session.json()).email, 'buyer@example.com');
       const replay = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: accessToken }) });
       assert.equal(replay.status, 409);
-      const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0] } });
+      const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
+      assert.equal(csrfAttempt.status, 403);
+      const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1' } });
       assert.equal(logout.status, 200);
       const afterLogout = await fetch(base + '/api/session', { headers: { Cookie: cookie.split(';')[0] } });
       assert.equal(afterLogout.status, 401);
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
+      await serverPool.end();
     }
 
     const rateKey = 'd'.repeat(64);
