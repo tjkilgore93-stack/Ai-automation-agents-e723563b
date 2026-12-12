@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+: "\${DATABASE_URL:?DATABASE_URL is required}"
+ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+MIGRATION="$ROOT/../../migrations/202612120001_create_personal_organization_foundation.sql"
+OUT="\${ARTIFACT_DIR:-$ROOT/artifacts}"
+mkdir -p "$OUT"
+for scenario in missing_column unexpected_column wrong_type wrong_nullability missing_fk missing_unique wrong_policy wrong_owner; do
+ db="mcp_drift_$scenario"
+ dropdb --if-exists "$db" >/dev/null 2>&1 || true; createdb "$db"
+ url="\${DATABASE_URL%/*}/$db"
+ psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/bootstrap.sql" >"$OUT/$scenario-setup.log" 2>&1
+ case "$scenario" in
+  missing_column) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations DROP COLUMN name' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  unexpected_column) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations ADD COLUMN drift_extra text' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  wrong_type) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations ALTER COLUMN name TYPE varchar(120)' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  wrong_nullability) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations ALTER COLUMN name DROP NOT NULL' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  missing_fk) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organization_memberships DROP CONSTRAINT organization_memberships_organization_id_fkey' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  missing_unique) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organization_memberships DROP CONSTRAINT organization_memberships_organization_id_user_id_key' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  wrong_policy) psql "$url" -X -v ON_ERROR_STOP=1 -c 'DROP POLICY organization_membership_select_self ON public.organization_memberships; CREATE POLICY organization_membership_select_self ON public.organization_memberships FOR SELECT TO authenticated USING (true)' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+  wrong_owner) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations OWNER TO anon' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+ esac
+ psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/drift-tests.sql" -v snapshot_path="$OUT/$scenario-before.json" >"$OUT/$scenario-before.log" 2>&1
+ set +e
+ psql "$url" -X -v ON_ERROR_STOP=1 -f "$MIGRATION" >"$OUT/$scenario-migration.log" 2>&1
+ status=$?
+ set -e
+ if [[ "$status" -eq 0 ]]; then echo "$scenario: migration accepted drift" | tee -a "$OUT/drift-failures.log"; exit 1; fi
+ psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/drift-tests.sql" -v snapshot_path="$OUT/$scenario-after.json" >"$OUT/$scenario-after.log" 2>&1
+ cmp -s "$OUT/$scenario-before.json" "$OUT/$scenario-after.json" || { echo "$scenario: catalog changed after failed migration" | tee -a "$OUT/drift-failures.log"; exit 1; }
+done
