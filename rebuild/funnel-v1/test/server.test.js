@@ -50,6 +50,9 @@ test('malformed checkout JSON returns a client error rather than an internal err
   const leadResponse = await fetch(`http://127.0.0.1:${address.port}/api/leads`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid' });
   assert.equal(leadResponse.status, 400);
   assert.deepEqual(await leadResponse.json(), { error: 'Invalid JSON request body.' });
+  const scalarResponse = await fetch(`http://127.0.0.1:${address.port}/api/leads`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'null' });
+  assert.equal(scalarResponse.status, 400);
+  assert.deepEqual(await scalarResponse.json(), { error: 'Invalid JSON request body.' });
 });
 
 test('legacy direct access-token endpoint is no longer exposed', async (t) => {
