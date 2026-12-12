@@ -1,6 +1,6 @@
 const byId=(id)=>document.getElementById(id);
 async function submitForm(form, endpoint, body, buttonText){
- const button=form.querySelector('button');const notice=byId('notice');button.disabled=true;button.textContent='Please wait…';
+ const button=form.querySelector('button');const notice=form.querySelector('.notice')||byId('notice');button.disabled=true;button.textContent='Please wait…';
  try{const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed.');return data;}
  catch(error){notice.textContent=error.message;return null;}finally{button.disabled=false;button.textContent=buttonText;}
 }
