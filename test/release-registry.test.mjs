@@ -21,6 +21,19 @@ test("rejects enabling production deployment", () => {
   assert.match(validateRegistry(candidate).errors.join("\n"), /Production deployment must remain disabled/);
 });
 
+test("allows only an explicitly verified isolated Cloudflare Pages Preview deployment", () => {
+  const candidate = structuredClone(registry);
+  const app = candidate.applications.find((item) => item.id === "landing-pages");
+  app.status = "verified";
+  app.target.readiness = "verified";
+  app.target.deployEnabled = true;
+  app.preview.enabled = true;
+  assert.deepEqual(validateRegistry(candidate).errors, []);
+  assert.equal(candidate.policy.productionDeploymentEnabled, false);
+  assert.equal(candidate.policy.productionMigrationsEnabled, false);
+  assert.equal(candidate.policy.customerDataAccessEnabled, false);
+});
+
 test("rejects preview deployment for an unverified application", () => {
   const candidate = structuredClone(registry);
   candidate.applications[0].preview = {
