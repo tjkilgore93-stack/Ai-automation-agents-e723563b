@@ -64,3 +64,11 @@ test('refund event revokes the matching order entitlement', async () => {
   assert.ok(revoke);
   assert.deepEqual(revoke.params, ['refunded', 'pi_test_4']);
 });
+
+test('partial refund does not revoke the full purchase entitlement', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('charge.refunded', {
+    payment_intent: 'pi_test_partial', amount: 4900, amount_refunded: 1000, refunded: false
+  }, 'evt_partial_refund'));
+  assert.equal(pool.statements.some(({ sql }) => sql.includes("UPDATE entitlements SET status='revoked'")), false);
+});
