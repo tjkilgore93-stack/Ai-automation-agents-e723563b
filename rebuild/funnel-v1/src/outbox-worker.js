@@ -34,11 +34,18 @@ async function deliver(item) {
   if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !process.env.ACCESS_TOKEN_SECRET || !process.env.PUBLIC_BASE_URL) {
     throw new Error('Email provider, access-token secret, and public base URL must be configured.');
   }
-  if (item.template !== 'course-access' || !item.payload?.orderId) throw new Error('Unsupported email outbox template or missing order.');
+  const subscriptionDelivery = item.template === 'subscription-access' && item.payload?.subscriptionId;
+  const purchaseDelivery = item.template === 'course-access' && item.payload?.orderId;
+  if (!subscriptionDelivery && !purchaseDelivery) throw new Error('Unsupported email outbox template or missing access reference.');
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = subscriptionDelivery && Number.isInteger(item.payload.accessUntil)
+    ? Math.min(now + 86400, item.payload.accessUntil)
+    : now + 86400;
+  if (expiresAt <= now) throw new Error('Subscription billing period has ended; no access link was issued.');
   const token = createAccessToken({
-    orderId: item.payload.orderId,
+    ...(subscriptionDelivery ? { subscriptionId: item.payload.subscriptionId } : { orderId: item.payload.orderId }),
     email: item.recipient,
-    expiresAt: Math.floor(Date.now() / 1000) + 86400
+    expiresAt
   }, process.env.ACCESS_TOKEN_SECRET);
   const baseUrl = process.env.PUBLIC_BASE_URL.endsWith('/') ? process.env.PUBLIC_BASE_URL.slice(0, -1) : process.env.PUBLIC_BASE_URL;
   const accessUrl = `${baseUrl}/account?token=${encodeURIComponent(token)}`;
@@ -47,8 +54,8 @@ async function deliver(item) {
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': item.delivery_key },
     body: JSON.stringify({
       from: process.env.FROM_EMAIL, to: [item.recipient],
-      subject: 'Your Hyperfya purchase access link',
-      html: `<p>Your payment has been recorded.</p><p><a href="${escapeHtml(accessUrl)}">Open your Hyperfya purchase access</a></p><p>This secure link expires in 24 hours. Keep it private.</p>`
+      subject: subscriptionDelivery ? 'Your Hyperfya subscription access link' : 'Your Hyperfya purchase access link',
+      html: `<p>Your ${subscriptionDelivery ? 'subscription' : 'payment'} has been recorded.</p><p><a href="${escapeHtml(accessUrl)}">Open your Hyperfya access</a></p><p>This secure link expires ${subscriptionDelivery ? 'at the end of the current billing period or within 24 hours, whichever comes first' : 'in 24 hours'}. Keep it private.</p>`
     }),
     signal: AbortSignal.timeout(10000)
   });
