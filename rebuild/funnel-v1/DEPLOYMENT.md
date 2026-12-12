@@ -24,6 +24,7 @@ Apply these migrations to the empty preview database, in order:
 4. `migrations/004_customer_sessions.sql`
 5. `migrations/005_rate_limits.sql`
 6. `migrations/006_order_event_ordering.sql`
+7. `migrations/007_payment_reversal_ordering.sql`
 
 Never apply these migrations to the production or legacy database without a separately reviewed migration and backup plan.
 
