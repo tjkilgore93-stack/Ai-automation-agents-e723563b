@@ -60,7 +60,9 @@ export async function processStripeEvent(pool, event) {
       );
     } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
       const paymentIntent = object.payment_intent;
-      if (typeof paymentIntent === 'string') {
+      const fullRefund = event.type !== 'charge.refunded' || object.refunded === true
+        || (Number.isFinite(object.amount) && Number.isFinite(object.amount_refunded) && object.amount_refunded >= object.amount);
+      if (typeof paymentIntent === 'string' && fullRefund) {
         const status = event.type === 'charge.refunded' ? 'refunded' : 'disputed';
         await client.query('UPDATE orders SET status=$1,updated_at=now() WHERE payment_intent_id=$2', [status, paymentIntent]);
         await client.query(
