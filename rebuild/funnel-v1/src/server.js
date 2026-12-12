@@ -7,7 +7,7 @@ import pg from 'pg';
 import { verifyStripeSignature, verifyAccessToken } from './security.js';
 import { processStripeEvent } from './stripe-webhooks.js';
 import { consumeRateLimit } from './rate-limit.js';
-import { createStripeCheckout } from './providers.js';
+import { createStripeCheckout, createStripeBillingPortal } from './providers.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -135,6 +135,25 @@ const server = createServer(async (req, res) => {
       if (!result.rowCount || !result.rows[0].entitled) { res.setHeader('Set-Cookie', sessionCookie + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); return send(res, 401, { error: 'Your session or entitlement is no longer active.' }); }
       await pool.query('UPDATE customer_sessions SET last_seen_at=now() WHERE token_hash=$1', [hashSession(session)]);
       return send(res, 200, { ok: true, email: result.rows[0].customer_email, expiresAt: result.rows[0].expires_at, orderId: result.rows[0].order_id, subscriptionId: result.rows[0].stripe_subscription_id });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/customer/billing-portal') {
+      const origin = req.headers.origin;
+      if (origin && origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'Cross-origin billing requests are not allowed.' });
+      const session = parseCookies(req.headers.cookie)[sessionCookie];
+      if (!session) return send(res, 401, { error: 'Sign in to manage your subscription.' });
+      const active = await pool.query(
+        "SELECT s.stripe_customer_id FROM customer_sessions cs JOIN subscriptions s ON s.stripe_subscription_id=cs.stripe_subscription_id JOIN subscription_entitlements e USING(stripe_subscription_id) WHERE cs.token_hash=$1 AND cs.revoked_at IS NULL AND cs.expires_at > now() AND s.status IN ('active','trialing') AND e.status='active' AND (e.access_until IS NULL OR e.access_until > now())",
+        [hashSession(session)]
+      );
+      if (!active.rowCount || !active.rows[0].stripe_customer_id) return send(res, 403, { error: 'No active subscription is available to manage.' });
+      const portalLimit = await consumeRateLimit(pool, { key: hashSession('billing-portal:' + hashSession(session)), limit: 5, windowSeconds: 3600 });
+      if (!portalLimit.allowed) { res.setHeader('Retry-After', String(portalLimit.retryAfterSeconds)); return send(res, 429, { error: 'Too many billing-portal requests. Try again later.' }); }
+      const portalUrl = await createStripeBillingPortal({
+        customerId: active.rows[0].stripe_customer_id,
+        returnUrl: new URL('/account', requiredEnv('PUBLIC_BASE_URL')).toString(),
+        secretKey: requiredEnv('STRIPE_SECRET_KEY')
+      });
+      return send(res, 200, { url: portalUrl });
     }
     if (req.method === 'POST' && url.pathname === '/api/session/logout') {
       const origin = req.headers.origin;
