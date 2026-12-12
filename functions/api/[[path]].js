@@ -26,9 +26,32 @@ function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
+async function readRawText(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let byteLength = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    byteLength += value.byteLength;
+    if (byteLength > 100_000) {
+      await reader.cancel();
+      throw httpError(413, "Request body is too large.");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function readJson(request) {
-  const text = await request.text();
-  if (text.length > 100_000) throw httpError(413, "Request body is too large.");
+  const text = await readRawText(request);
   let value;
   try { value = JSON.parse(text || "{}"); } catch { throw httpError(400, "Invalid JSON body."); }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -68,6 +91,25 @@ async function tokenFor(env, email) {
 async function validToken(env, email, token) {
   if (!validEmail(email) || typeof token !== "string") return false;
   return safeEqual(await tokenFor(env, email.trim().toLowerCase()), token);
+}
+
+async function courseTokenFor(env, email, sessionId, expiresAt) {
+  if (!configured(env, "COURSE_ACCESS_SECRET") || encoder.encode(env.COURSE_ACCESS_SECRET).length < 32) {
+    throw httpError(503, "Course access is not configured.");
+  }
+  const payload = `${email.toLowerCase()}\n${sessionId}\n${expiresAt}`;
+  return `${expiresAt}.${await hmacHex(env.COURSE_ACCESS_SECRET, payload)}`;
+}
+
+async function validCourseToken(env, email, sessionId, token) {
+  if (!validEmail(email) || typeof sessionId !== "string" || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId) ||
+      typeof token !== "string") return false;
+  const [expiryText, signature, extra] = token.split(".");
+  if (extra !== undefined || !/^\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  const expiresAt = Number(expiryText);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 31 * 24 * 60 * 60) return false;
+  return safeEqual(await courseTokenFor(env, email.trim().toLowerCase(), sessionId, expiresAt), token);
 }
 
 async function sendEmail(env, message, idempotencyKey) {
@@ -275,92 +317,119 @@ async function verifyStripeSignature(raw, signature, secret) {
   return signatures.some((candidate) => safeEqual(expected, candidate));
 }
 
+async function sendCourseAccessEmail(env, email, sessionId, eventCreated) {
+  const expiresAt = eventCreated + 30 * 24 * 60 * 60;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
+    throw httpError(503, "Course access link has expired; payment support is required.");
+  }
+  const token = await courseTokenFor(env, email, sessionId, expiresAt);
+  let origin;
+  try { origin = new URL(env.BASE_URL).origin; } catch {
+    throw httpError(503, "Course access email delivery is not configured.");
+  }
+  if (!origin.startsWith("https://") || !configured(env, "RESEND_API_KEY", "FROM_EMAIL")) {
+    throw httpError(503, "Course access email delivery is not configured.");
+  }
+  const delivery = await sendEmail(env, {
+    to: [email],
+    subject: `Your ${PRODUCT.name} access`,
+    html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(email)}&session_id=${encodeURIComponent(sessionId)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
+  }, `course-access/${sessionId}`);
+  if (!delivery.sent) throw httpError(503, "Course access email delivery could not be confirmed.");
+}
+
 async function handleWebhook(request, env) {
   if (!env.HYPERFYA_DB || !env.STRIPE_WEBHOOK_SECRET) throw httpError(503, "Payment webhook is not configured.");
-  const raw = await request.text();
-  if (raw.length > 100_000) throw httpError(413, "Request body is too large.");
+  const raw = await readRawText(request);
   if (!await verifyStripeSignature(raw, request.headers.get("stripe-signature"), env.STRIPE_WEBHOOK_SECRET)) {
     throw httpError(400, "Invalid Stripe webhook signature.");
   }
   let event;
   try { event = JSON.parse(raw); } catch { throw httpError(400, "Invalid Stripe event payload."); }
-  if (!event?.id || typeof event.type !== "string" || !event.data?.object) {
+  if (!event?.id || typeof event.type !== "string" || !event.data?.object ||
+      !Number.isSafeInteger(event.created) || event.created <= 0) {
     throw httpError(400, "Invalid Stripe event payload.");
   }
 
-  const priorEvent = await env.HYPERFYA_DB.prepare(
-    "SELECT event_id FROM processed_webhook_events WHERE event_id = ?"
-  ).bind(event.id).first();
-  if (priorEvent) return json({ received: true, duplicate: true });
-
-  const statements = [];
   const object = event.data.object;
-  let courseEmail = null;
+  const email = String(object.customer_details?.email || object.customer_email || "").trim().toLowerCase();
+  const courseEmail = event.type === "checkout.session.completed" && object.mode === "payment" &&
+    typeof object.id === "string" && validEmail(email)
+    ? { email, sessionId: object.id }
+    : null;
 
-  if (event.type === "checkout.session.completed" && object.mode === "payment") {
+  const priorEvent = await env.HYPERFYA_DB.prepare(
+    "SELECT event_id, status FROM processed_webhook_events WHERE event_id = ?"
+  ).bind(event.id).first();
+  if (priorEvent) {
+    // A previous attempt may have committed the purchase but failed during email delivery.
+    // Resend's idempotency key makes this recovery safe if delivery actually succeeded.
+    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
+    return json({ received: true, duplicate: true });
+  }
+
+  const now = new Date().toISOString();
+  const statements = [
+    env.HYPERFYA_DB.prepare(
+      "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at, status) VALUES (?, ?, ?, 'processing')"
+    ).bind(event.id, event.type, now)
+  ];
+
+  if (courseEmail) {
     if (!configured(env, "COURSE_ACCESS_SECRET") || encoder.encode(env.COURSE_ACCESS_SECRET).length < 32) {
       throw httpError(503, "Course access is not configured.");
     }
-    const email = String(object.customer_details?.email || object.customer_email || "").trim().toLowerCase();
-    if (validEmail(email)) {
-      statements.push(env.HYPERFYA_DB.prepare(
-        "INSERT OR IGNORE INTO orders (session_id, email, paid_at, product) VALUES (?, ?, ?, ?)"
-      ).bind(object.id, email, new Date().toISOString(), PRODUCT.name));
-      courseEmail = { email, sessionId: object.id };
-    }
-  } else if (event.type === "checkout.session.completed" && object.mode === "subscription" && typeof object.subscription === "string") {
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at) VALUES (?, ?, ?, 'checkout_completed', ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
+      "INSERT OR IGNORE INTO orders (session_id, email, paid_at, product) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing')"
+    ).bind(object.id, email, now, PRODUCT.name, event.id));
+  } else if (event.type === "checkout.session.completed" && object.mode === "subscription" &&
+             typeof object.subscription === "string") {
+    const customerEmail = String(object.customer_details?.email || object.customer_email || "").trim().toLowerCase();
+    statements.push(env.HYPERFYA_DB.prepare(
+      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) SELECT ?, ?, ?, 'checkout_completed', ?, ?, 0 WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing') ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
     ).bind(object.subscription, typeof object.customer === "string" ? object.customer : null,
-      validEmail(String(object.customer_details?.email || object.customer_email || "").trim()) ? String(object.customer_details?.email || object.customer_email).trim().toLowerCase() : null,
-      object.id, new Date().toISOString()));
+      validEmail(customerEmail) ? customerEmail : null, object.id, now, event.id));
   } else if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const priceId = object.items?.data?.[0]?.price?.id || null;
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at"
+      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at, last_event_created) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing') ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= subscriptions.last_event_created"
     ).bind(object.id, typeof object.customer === "string" ? object.customer : object.customer?.id || null,
       object.status || "unknown", priceId,
       object.current_period_end ? new Date(object.current_period_end * 1000).toISOString() : null,
-      object.cancel_at_period_end ? 1 : 0, new Date().toISOString()));
+      object.cancel_at_period_end ? 1 : 0, now, event.created, event.id));
   } else if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
     const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.parent?.subscription_details?.subscription;
     if (typeof subscriptionId === "string") {
       statements.push(env.HYPERFYA_DB.prepare(
-        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ? WHERE subscription_id = ?"
-      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", new Date().toISOString(), subscriptionId));
+        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ?, last_event_created = ? WHERE subscription_id = ? AND last_event_created <= ? AND EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing')"
+      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", now, event.created,
+        subscriptionId, event.created, event.id));
     }
   }
 
-  if (statements.length) await env.HYPERFYA_DB.batch(statements);
+  statements.push(env.HYPERFYA_DB.prepare(
+    "UPDATE processed_webhook_events SET status = 'processed', processed_at = ? WHERE event_id = ? AND status = 'processing'"
+  ).bind(new Date().toISOString(), event.id));
 
-  if (courseEmail) {
-    const token = await tokenFor(env, courseEmail.email);
-    let origin;
-    try { origin = new URL(env.BASE_URL).origin; } catch {
-      throw httpError(503, "Course access email delivery is not configured.");
-    }
-    if (!origin.startsWith("https://") || !configured(env, "RESEND_API_KEY", "FROM_EMAIL")) {
-      throw httpError(503, "Course access email delivery is not configured.");
-    }
-    const delivery = await sendEmail(env, {
-      to: [courseEmail.email],
-      subject: `Your ${PRODUCT.name} access`,
-      html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(courseEmail.email)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
-    }, `course-access/${courseEmail.sessionId}`);
-    if (!delivery.sent) throw httpError(503, "Course access email delivery could not be confirmed.");
+  const results = await env.HYPERFYA_DB.batch(statements);
+  const claimed = Boolean(results?.[0]?.meta?.changes);
+  if (!claimed) {
+    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
+    return json({ received: true, duplicate: true });
   }
 
-  await env.HYPERFYA_DB.prepare(
-    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)"
-  ).bind(event.id, event.type, new Date().toISOString()).run();
+  if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
   return json({ received: true });
 }
-
 async function handleCourseAccess(url, env) {
+  if (!env.HYPERFYA_DB) throw httpError(503, "Course access is not configured.");
   const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+  const sessionId = String(url.searchParams.get("session_id") || "");
   const token = String(url.searchParams.get("token") || "");
-  if (!await validToken(env, email, token)) throw httpError(401, "Invalid course access.");
-  const order = await env.HYPERFYA_DB.prepare("SELECT product FROM orders WHERE email = ? ORDER BY paid_at DESC LIMIT 1").bind(email).first();
+  if (!await validCourseToken(env, email, sessionId, token)) throw httpError(401, "Invalid or expired course access.");
+  const order = await env.HYPERFYA_DB.prepare(
+    "SELECT product FROM orders WHERE session_id = ? AND email = ?"
+  ).bind(sessionId, email).first();
   if (!order) throw httpError(403, "A completed purchase is required.");
   return json({ ok: true, product: order.product, email });
 }
