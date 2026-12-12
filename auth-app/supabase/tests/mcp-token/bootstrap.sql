@@ -20,7 +20,9 @@ AS $$
     NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid,
     NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
   )::uuid
-$$;
+$;
+GRANT USAGE ON SCHEMA auth TO authenticated,stage1_owner;
+GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated,stage1_owner;
 
 CREATE TABLE public.organizations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -83,10 +85,12 @@ CREATE TRIGGER auth_users_provision_personal_org
   AFTER INSERT ON auth.users FOR EACH ROW
   EXECUTE FUNCTION public.provision_personal_organization();
 
-GRANT USAGE ON SCHEMA public,auth TO stage1_owner;
+GRANT USAGE,CREATE ON SCHEMA public TO stage1_owner;
+GRANT USAGE ON SCHEMA auth TO stage1_owner;
 ALTER TABLE public.organizations OWNER TO stage1_owner;
 ALTER TABLE public.organization_memberships OWNER TO stage1_owner;
 ALTER FUNCTION public.is_active_org_member(uuid) OWNER TO stage1_owner;
 ALTER FUNCTION public.provision_personal_organization() OWNER TO stage1_owner;
+REVOKE CREATE ON SCHEMA public FROM stage1_owner;
 
 -- Deliberately no existing-user backfill in this fixture.
