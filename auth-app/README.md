@@ -69,11 +69,11 @@ The existing root `hyperfya` Worker and public website must remain unchanged. Do
 
 ## Root funnel deployment boundary
 
-The repository root is **not yet a Cloudflare Workers application**. Its `server.js` starts a Node.js HTTP server and persists leads, orders, subscriptions, and processed webhook IDs through `node:fs` to `data/store.json`. The current `render.yaml` describes a Node web service with a persistent disk. The root app has no Wrangler configuration or Workers entry point.
+The repository root now contains a Cloudflare Pages + Pages Functions migration candidate, configured through `wrangler.jsonc`. The root static assets are built into `dist/`; API routes live under `functions/api/` and use a D1 binding. This is separate from the `auth-app/` Worker candidate.
 
 Do not point the root directory at the `hyperfya-auth` Worker, and do not treat the existing `hyperfya` Workers build as proof that the root Node service is Workers-compatible. A deliberate root-app migration would need a separate design and acceptance review, including durable storage (for example, D1 or another supported database), Stripe webhook idempotency, email delivery, and rollback behavior. A Workers runtime must not be assumed to provide the persistent local filesystem used by the current funnel.
 
-Until that migration is separately reviewed and approved, keep the root Node funnel and its existing data/persistence boundary unchanged. The auth app remains a separate Worker with its own preview and production gates.
+The Cloudflare Pages candidate remains preview-only and blocked until a real isolated D1 database ID and provider bindings are verified. Preserve the legacy Render service and persistent disk untouched until business records have been recovered and reconciled. The auth app remains a separate Worker with its own preview and production gates.
 
 ## Supabase Auth URL and email settings
 
@@ -104,7 +104,7 @@ The `profiles` table and row-level-security policies have been applied to projec
 
 ## Launch checklist
 
-1. Deploy the `auth-app/` Vercel project and confirm the selected domain is serving this app over HTTPS.
+1. Deploy the `auth-app/` Cloudflare Worker preview and confirm its isolated preview URL is serving this app over HTTPS.
 2. Set the three Production environment variables and redeploy after changes.
 3. Configure Supabase Site URL, allowed redirect URLs, and the confirmation email template as above.
 4. Run `npm run typecheck` and `npm run build` locally or confirm the GitHub Actions workflow passes.
