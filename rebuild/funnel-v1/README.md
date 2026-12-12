@@ -30,6 +30,8 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Purchase-bound signed access links with a 24-hour expiry, single-use exchange, and server-side entitlement verification.
 - Hashed customer sessions in PostgreSQL, delivered only through Secure, HttpOnly, SameSite cookies; sessions expire after 30 days and entitlement state is rechecked on every session read.
 - Customer sign-out revokes the stored session; raw session and access-link tokens are not stored in the database.
+- Customers can request a fresh sign-in link by email; responses do not reveal whether an account exists, and resend requests are rate-limited.
+- The outbox worker prunes long-expired sessions and stale rate-limit buckets when run.
 - Consent-purpose capture for marketing leads.
 - PostgreSQL-backed per-email request limits: five checkout attempts per hour and three lead submissions per day, with `429` responses and `Retry-After` guidance; only SHA-256 email-derived bucket keys are stored.
 - Basic security response headers and bounded request-body reads.
