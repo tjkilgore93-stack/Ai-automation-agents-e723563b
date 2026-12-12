@@ -14,10 +14,28 @@ function isEmail(value) {
 }
 
 async function readJson(request) {
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > 100_000) {
-    return { error: json({ error: "Request body is too large." }, 413) };
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let total = 0;
+  if (reader) {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 100_000) {
+        await reader.cancel();
+        return { error: json({ error: "Request body is too large." }, 413) };
+      }
+      chunks.push(value);
+    }
   }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const raw = new TextDecoder().decode(bytes);
   try {
     const value = JSON.parse(raw || "{}");
     if (!value || typeof value !== "object" || Array.isArray(value)) {
