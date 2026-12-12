@@ -20,10 +20,10 @@ test("Pages Functions route and D1 migration cover the existing API and records"
   for (const route of ["/api/leads", "/api/checkout", "/api/subscription/checkout", "/api/stripe/webhook", "/api/course-access", "/api/unsubscribe"]) {
     assert.ok(handler.includes(route), `missing route: ${route}`);
   }
-  for (const table of ["leads", "orders", "subscriptions", "processed_webhook_events"]) {
+  for (const table of ["leads", "lead_agent_intakes", "orders", "subscriptions", "processed_webhook_events"]) {
     assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
   }
-  assert.match(handler, /safeEqual/);
+  assert.match(schema, /business_profile_json TEXT NOT NULL/);\n  assert.match(schema, /qualification_json TEXT NOT NULL/);\n  assert.match(handler, /safeEqual/);
   assert.match(handler, /stripe-signature/);
   assert.ok(handler.includes("5 * 60 * 1000"), "stale lead claims must be recoverable");
   assert.ok(handler.includes("delivery.sent"), "failed course email delivery must remain retryable");
