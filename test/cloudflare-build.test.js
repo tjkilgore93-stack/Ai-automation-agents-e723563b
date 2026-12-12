@@ -45,3 +45,11 @@ test("Cloudflare D1 is bound only to Preview, never implicitly to Production", a
   assert.equal(config.env.preview.d1_databases[0].database_name, "hyperfya-funnel-preview");
   assert.equal(config.env.preview.d1_databases[0].database_id, "997e7344-50c6-4919-948a-00a97b655015");
 });
+
+
+test("Cloudflare local commands are pinned and cannot bypass the release gate", async () => {
+  const pkg = JSON.parse(await readFile("package.json", "utf8"));
+  assert.equal(pkg.scripts["dev:pages"], "npx --yes wrangler@4.171.1 pages dev --config wrangler.local.jsonc");
+  assert.equal(pkg.scripts["db:migrate:local"], "npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc");
+  assert.equal(pkg.scripts.deploy, undefined, "deployment must go through the guarded Preview workflow");
+});
