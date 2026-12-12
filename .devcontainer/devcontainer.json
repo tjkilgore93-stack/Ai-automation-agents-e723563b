@@ -1,0 +1,25 @@
+{
+  "name": "Hyperfya Codex Development",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "remoteUser": "node",
+  "updateRemoteUserUID": true,
+  "postCreateCommand": "npm install -g @openai/codex",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "openai.chatgpt"
+      ]
+    }
+  },
+  "forwardPorts": [3000, 8787],
+  "portsAttributes": {
+    "3000": {
+      "label": "Hyperfya app",
+      "onAutoForward": "notify"
+    },
+    "8787": {
+      "label": "Cloudflare Wrangler",
+      "onAutoForward": "notify"
+    }
+  }
+}
