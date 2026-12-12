@@ -25,7 +25,7 @@ test('rejects inactive, malformed, and unsupported organization records', () => 
 })
 
 test('personal organization migration preserves tenant isolation invariants', () => {
-  const migration = fs.readFileSync('./supabase/migrations/202612120001_create_personal_organization_foundation.sql', 'utf8')
+  const migration = fs.readFileSync('./supabase/migrations/20261212000100_create_personal_organization_foundation.sql', 'utf8')
 
   assert.match(migration, /create table if not exists public\.organizations/)
   assert.match(migration, /create table if not exists public\.organization_memberships/)
