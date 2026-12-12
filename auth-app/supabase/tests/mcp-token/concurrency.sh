@@ -106,6 +106,10 @@ BEGIN
    FROM public.organizations
    WHERE organizations.created_by='50000000-0000-0000-0000-000000000005'
      AND organizations.slug='personal-'||replace(organizations.created_by::text,'-','')
+     AND NOT EXISTS (
+       SELECT 1 FROM public.organization_memberships existing_membership
+       WHERE existing_membership.user_id=organizations.created_by
+     )
    ON CONFLICT(organization_id,user_id) DO NOTHING;
    SELECT id INTO org_id FROM public.organizations
    WHERE created_by='50000000-0000-0000-0000-000000000005'
