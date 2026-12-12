@@ -142,7 +142,7 @@ const server = createServer(async (req, res) => {
       const session = parseCookies(req.headers.cookie)[sessionCookie];
       if (!session) return send(res, 401, { error: 'Sign in to manage your subscription.' });
       const active = await pool.query(
-        "SELECT s.stripe_customer_id FROM customer_sessions cs JOIN subscriptions s ON s.stripe_subscription_id=cs.stripe_subscription_id JOIN subscription_entitlements e USING(stripe_subscription_id) WHERE cs.token_hash=$1 AND cs.revoked_at IS NULL AND cs.expires_at > now() AND s.status IN ('active','trialing') AND e.status='active' AND (e.access_until IS NULL OR e.access_until > now())",
+        "SELECT s.stripe_customer_id FROM customer_sessions cs JOIN subscriptions s ON s.stripe_subscription_id=cs.stripe_subscription_id JOIN subscription_entitlements e ON e.stripe_subscription_id=s.stripe_subscription_id WHERE cs.token_hash=$1 AND cs.revoked_at IS NULL AND cs.expires_at > now() AND s.status IN ('active','trialing') AND e.status='active' AND (e.access_until IS NULL OR e.access_until > now())",
         [hashSession(session)]
       );
       if (!active.rowCount || !active.rows[0].stripe_customer_id) return send(res, 403, { error: 'No active subscription is available to manage.' });
