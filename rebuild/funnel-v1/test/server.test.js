@@ -51,3 +51,11 @@ test('malformed checkout JSON returns a client error rather than an internal err
   assert.equal(leadResponse.status, 400);
   assert.deepEqual(await leadResponse.json(), { error: 'Invalid JSON request body.' });
 });
+
+test('legacy direct access-token endpoint is no longer exposed', async (t) => {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
+  const address = server.address();
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/course-access?token=legacy-token`);
+  assert.equal(response.status, 404);
+});
