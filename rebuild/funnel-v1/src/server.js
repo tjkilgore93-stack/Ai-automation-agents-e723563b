@@ -97,6 +97,15 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/course-access') {
       const claims = verifyAccessToken(url.searchParams.get('token'), { secret: process.env.ACCESS_TOKEN_SECRET });
       if (!claims) return send(res, 401, { error: 'This access link is invalid or has expired. Request a fresh link.' });
+      if (claims.subscriptionId) {
+        const subscription = await pool.query(
+          "SELECT s.stripe_subscription_id,s.status,e.access_until FROM subscriptions s JOIN subscription_entitlements e USING(stripe_subscription_id) WHERE s.stripe_subscription_id=$1 AND lower(s.customer_email)=lower($2) AND e.status='active' AND s.status IN ('active','trialing') AND (e.access_until IS NULL OR e.access_until > now())",
+          [claims.subscriptionId, claims.email]
+        );
+        if (!subscription.rowCount) return send(res, 403, { error: 'No active subscription entitlement was found for this access link.' });
+        return send(res, 200, { ok: true, subscription: { id: subscription.rows[0].stripe_subscription_id, accessUntil: subscription.rows[0].access_until } });
+      }
+      if (!claims.orderId) return send(res, 401, { error: 'This access link does not contain a valid entitlement reference.' });
       const result = await pool.query(
         "SELECT o.id, o.status, o.created_at FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.id=$1 AND o.customer_email=$2 AND o.status='paid' AND e.status='active'",
         [claims.orderId, claims.email]
