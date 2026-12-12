@@ -12,6 +12,18 @@ export async function processStripeEvent(pool, event) {
     }
 
     const object = event.data?.object ?? {};
+    const paymentIntentForLock = typeof object.payment_intent === 'string'
+      ? object.payment_intent
+      : null;
+    if (paymentIntentForLock && (
+      event.type === 'checkout.session.completed'
+      || event.type === 'checkout.session.async_payment_succeeded'
+      || event.type === 'charge.refunded'
+      || event.type === 'charge.dispute.created'
+    )) {
+      // Serialize checkout and reversal transactions for the same payment intent.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [paymentIntentForLock]);
+    }
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       if (object.mode === 'payment') {
         const paid = object.payment_status === 'paid' || object.payment_status === 'no_payment_required';
