@@ -18,7 +18,7 @@ test('rate limiter allows requests within the configured window', async () => {
   const result = await consumeRateLimit(pool, { key: 'a'.repeat(64), limit: 5, windowSeconds: 3600 });
   assert.deepEqual(result, { allowed: true, remaining: 2, retryAfterSeconds: 45 });
   assert.match(pool.calls[0].sql, /ON CONFLICT\(bucket_key\) DO UPDATE/);
-  assert.deepEqual(pool.calls[0].params, ['a'.repeat(64), 5, 3600]);
+  assert.deepEqual(pool.calls[0].params, ['a'.repeat(64), 3600]);
 });
 
 test('rate limiter blocks requests after the limit and returns retry guidance', async () => {
