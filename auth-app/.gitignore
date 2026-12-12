@@ -6,3 +6,6 @@ out/
 .env.*.local
 *.tsbuildinfo
 next-env.d.ts
+/dist/
+.vinext/
+.cloudflare/
