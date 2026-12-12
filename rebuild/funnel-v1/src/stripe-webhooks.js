@@ -43,14 +43,25 @@ export async function processStripeEvent(pool, event) {
       }
     } else if (event.type.startsWith('customer.subscription.')) {
       await client.query(
-        `INSERT INTO subscriptions(stripe_subscription_id,stripe_customer_id,status,current_period_end,last_event_created)
-         VALUES($1,$2,$3,CASE WHEN $4::bigint IS NULL THEN NULL ELSE to_timestamp($4) END,to_timestamp($5))
+        `INSERT INTO subscriptions(stripe_subscription_id,stripe_customer_id,customer_email,status,current_period_end,last_event_created)
+         VALUES($1,$2,$3,$4,CASE WHEN $5::bigint IS NULL THEN NULL ELSE to_timestamp($5) END,to_timestamp($6))
          ON CONFLICT(stripe_subscription_id) DO UPDATE SET
            stripe_customer_id=COALESCE(EXCLUDED.stripe_customer_id,subscriptions.stripe_customer_id),
+           customer_email=COALESCE(EXCLUDED.customer_email,subscriptions.customer_email),
            status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
            last_event_created=EXCLUDED.last_event_created,updated_at=now()
          WHERE subscriptions.last_event_created IS NULL OR EXCLUDED.last_event_created > subscriptions.last_event_created`,
-        [object.id, object.customer ?? null, object.status ?? 'unknown', object.current_period_end ?? null, event.created]
+        [object.id, object.customer ?? null, object.metadata?.customer_email ?? null, object.status ?? 'unknown', object.current_period_end ?? null, event.created]
+      );
+      await client.query(
+        `INSERT INTO subscription_entitlements(stripe_subscription_id,status,access_until)
+         SELECT stripe_subscription_id,
+           CASE WHEN status IN ('active','trialing') THEN 'active' ELSE 'revoked' END,
+           current_period_end
+         FROM subscriptions WHERE stripe_subscription_id=$1
+         ON CONFLICT(stripe_subscription_id) DO UPDATE SET
+           status=EXCLUDED.status,access_until=EXCLUDED.access_until,updated_at=now()`,
+        [object.id]
       );
     } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
       const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.parent?.subscription_details?.subscription ?? null;
