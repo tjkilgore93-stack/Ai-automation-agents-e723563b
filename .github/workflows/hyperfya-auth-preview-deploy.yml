@@ -47,9 +47,14 @@ jobs:
 
       - name: Verify Cloudflare API token is active
         run: |
+          # Account-owned tokens verify at /accounts/<id>/tokens/verify; user-owned tokens only at /user/tokens/verify.
+          base="https://api.cloudflare.com/client/v4"
           response=$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify") || {
+            "$base/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" ||
+            curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "$base/user/tokens/verify") || {
               echo "$response"
               echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Replace the GitHub environment secret with a valid Cloudflare API token."
               exit 1
