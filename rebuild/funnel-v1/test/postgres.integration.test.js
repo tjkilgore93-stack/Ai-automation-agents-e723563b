@@ -91,6 +91,8 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       const subscriptionCookie = subscriptionExchange.headers.get('set-cookie').split(';')[0];
       const crossOriginBilling = await fetch(base + '/api/customer/billing-portal', { method: 'POST', headers: { Cookie: subscriptionCookie, Origin: 'https://attacker.example' } });
       assert.equal(crossOriginBilling.status, 403);
+      const missingOriginBilling = await fetch(base + '/api/customer/billing-portal', { method: 'POST', headers: { Cookie: subscriptionCookie } });
+      assert.equal(missingOriginBilling.status, 403);
       const nativeFetch = globalThis.fetch;
       let billingRequest;
       globalThis.fetch = async (target, options) => {
@@ -113,6 +115,8 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       }
       const csrfAttempt = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'https://attacker.example' } });
       assert.equal(csrfAttempt.status, 403);
+      const missingOriginLogout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0] } });
+      assert.equal(missingOriginLogout.status, 403);
       const logout = await fetch(base + '/api/session/logout', { method: 'POST', headers: { Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1' } });
       assert.equal(logout.status, 200);
       const afterLogout = await fetch(base + '/api/session', { headers: { Cookie: cookie.split(';')[0] } });
