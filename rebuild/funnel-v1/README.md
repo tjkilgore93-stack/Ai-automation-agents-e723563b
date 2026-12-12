@@ -18,7 +18,7 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 Never point preview at the legacy Render disk, production database, or live Stripe account.
 
 ## Implemented foundation
-- Black-and-gold responsive landing, checkout-return, and purchase-access pages.
+- Black-and-gold responsive landing, checkout-return, and account-access pages, with one-time and subscription checkout options shown only when their price IDs are configured.
 - Stripe Checkout endpoint with required request idempotency key.
 - Raw-body Stripe signature verification with timestamp tolerance.
 - Durable webhook-event deduplication in PostgreSQL transactions.
@@ -33,7 +33,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 ## Not yet release-ready
 - Customer passwordless account/session management is not implemented; purchase access currently uses expiring email links.
 - Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are retained as an append-only event log and update an ordered invoice snapshot with amounts, retry count, billing period, and next retry time. No grace-period promise is made; retry policy and customer self-service identity management still require business-policy review.
-- The public product page currently has one-time checkout only; price IDs and copy must be configured for the actual offer.
+- The public page supports one-time and subscription checkout; each option remains hidden until its corresponding Stripe price ID is configured. Final price and billing terms are shown in Stripe Checkout.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
 - Add Stripe test-mode and Resend delivery end-to-end tests, backup/restore drills, and a security review. PostgreSQL migration, transaction, webhook deduplication, entitlement, invoice snapshot, and stale-event integration tests run in CI against a disposable PostgreSQL 16 service.
 - A committed dependency lockfile and reproducible `npm ci` path are still required.
