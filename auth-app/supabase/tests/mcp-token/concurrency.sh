@@ -9,8 +9,14 @@ psqlq=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -At)
 # non-transactional marker, then injects P0001.
 "${psqlq[@]}" <<'SQL'
 CREATE TEMP SEQUENCE seq_trigger_marker START 1;
-GRANT USAGE ON SCHEMA pg_temp TO stage1_owner;
-GRANT USAGE ON SEQUENCE pg_temp.seq_trigger_marker TO stage1_owner;
+DO $
+DECLARE temp_schema name;
+BEGIN
+ SELECT nspname INTO temp_schema FROM pg_namespace WHERE oid=pg_my_temp_schema();
+ EXECUTE format('GRANT USAGE ON SCHEMA %I TO stage1_owner',temp_schema);
+ EXECUTE format('GRANT USAGE ON SEQUENCE %I.seq_trigger_marker TO stage1_owner',temp_schema);
+END;
+$;
 CREATE OR REPLACE FUNCTION public.provision_personal_organization()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
