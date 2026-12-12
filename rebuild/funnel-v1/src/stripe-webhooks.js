@@ -44,8 +44,8 @@ export async function processStripeEvent(pool, event) {
           if (order.rowCount) {
             const reversal = typeof object.payment_intent === 'string'
               ? await client.query(
-                'SELECT status FROM payment_reversals WHERE payment_intent_id=$1 AND event_created_at >= to_timestamp($2)',
-                [object.payment_intent, event.created]
+                'SELECT status FROM payment_reversals WHERE payment_intent_id=$1',
+                [object.payment_intent]
               )
               : { rows: [] };
             if (reversal.rows[0]) {
