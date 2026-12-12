@@ -363,9 +363,9 @@ async function handleWebhook(request, env) {
              typeof object.subscription === "string") {
     const customerEmail = String(object.customer_details?.email || object.customer_email || "").trim().toLowerCase();
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) SELECT ?, ?, ?, 'checkout_completed', ?, ?, ? WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing') ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, status=excluded.status, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= subscriptions.last_event_created"
+      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) SELECT ?, ?, ?, 'checkout_completed', ?, ?, 0 WHERE EXISTS (SELECT 1 FROM processed_webhook_events WHERE event_id = ? AND status = 'processing') ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
     ).bind(object.subscription, typeof object.customer === "string" ? object.customer : null,
-      validEmail(customerEmail) ? customerEmail : null, object.id, now, event.created, event.id));
+      validEmail(customerEmail) ? customerEmail : null, object.id, now, event.id));
   } else if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const priceId = object.items?.data?.[0]?.price?.id || null;
     statements.push(env.HYPERFYA_DB.prepare(
