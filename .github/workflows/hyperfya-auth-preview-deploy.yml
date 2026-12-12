@@ -49,7 +49,8 @@ jobs:
         run: |
           response=$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            https://api.cloudflare.com/client/v4/user/tokens/verify) || {
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify") || {
+              echo "$response"
               echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Replace the GitHub environment secret with a valid Cloudflare API token."
               exit 1
             }
