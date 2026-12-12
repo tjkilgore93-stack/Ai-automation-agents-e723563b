@@ -1,0 +1,33 @@
+name: Funnel replacement CI
+
+on:
+  pull_request:
+    paths:
+      - "rebuild/funnel-v1/**"
+      - ".github/workflows/rebuild-funnel-v1.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "rebuild/funnel-v1/**"
+      - ".github/workflows/rebuild-funnel-v1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rebuild/funnel-v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-package-lock
+      - name: Syntax check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
