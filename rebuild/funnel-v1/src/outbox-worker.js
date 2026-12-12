@@ -75,6 +75,8 @@ async function run() {
         );
       }
     }
+    await pool.query("DELETE FROM customer_sessions WHERE expires_at < now() - interval '30 days' OR revoked_at < now() - interval '30 days'");
+    await pool.query("DELETE FROM rate_limit_buckets WHERE updated_at < now() - interval '7 days'");
   } finally { await pool.end(); }
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });
