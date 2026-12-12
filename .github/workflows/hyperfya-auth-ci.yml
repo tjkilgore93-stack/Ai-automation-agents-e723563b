@@ -30,11 +30,15 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Runtime contract tests
         run: npm run test:runtime
       - name: Workspace authorization tests
         run: npm run test:workspace
+      - name: Organization access tests
+        run: npm run test:organizations
+      - name: API identity route tests
+        run: npm run test:me
       - name: Auth failure classification tests
         run: npm run test:auth
       - name: Type-check
