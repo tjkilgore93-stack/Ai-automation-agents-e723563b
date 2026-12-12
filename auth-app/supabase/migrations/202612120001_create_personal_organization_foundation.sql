@@ -104,6 +104,11 @@ select
   'personal-' || replace(users.id::text, '-', ''),
   users.id
 from auth.users users
+where not exists (
+  select 1
+  from public.organization_memberships existing_membership
+  where existing_membership.user_id = users.id
+)
 on conflict (slug) do nothing;
 
 insert into public.organization_memberships
