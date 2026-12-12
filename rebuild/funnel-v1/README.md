@@ -12,7 +12,7 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 1. Copy `.env.example` to `.env` and supply local/test credentials.
 2. Create an empty PostgreSQL database.
 3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`.
-4. Run `npm ci`, `npm test`, and `npm start`.
+4. Run `npm install`, `npm test`, and `npm start`.
 5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
 Never point preview at the legacy Render disk, production database, or live Stripe account.
