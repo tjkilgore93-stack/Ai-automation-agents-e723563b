@@ -11,7 +11,7 @@
   },
   "excludedResources": [
     "tjkilgore93-stack/Ingestion-engine",
-    "Render persistent disk srv-dajs25h42hec73fn6nkg"
+    "Legacy Render service srv-dajs25h42hec73fn6nkg and persistent disk dsk-dajs25h42hec73fn6o20 (preserve untouched; no data recovery verified)"
   ],
   "applications": [
     {
@@ -32,20 +32,20 @@
       "commands": {
         "install": "npm ci",
         "test": "npm test",
-        "build": null,
-        "start": "npm start"
+        "build": "npm run build",
+        "start": null
       },
       "target": {
-        "provider": "render",
-        "serviceId": "srv-dajs25h42hec73fn6nkg",
-        "environment": "production",
+        "provider": "cloudflare-pages",
+        "projectName": "hyperfya-funnel-preview",
+        "environment": "preview",
         "readiness": "blocked",
         "deployEnabled": false
       },
       "preview": {
         "enabled": false,
-        "provider": null,
-        "target": null
+        "provider": "cloudflare-pages",
+        "target": "hyperfya-funnel-preview"
       },
       "requiredEnvironmentVariableNames": [
         "BASE_URL",
@@ -59,9 +59,10 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "Render's configured GitHub source URL returned 404 in the connected GitHub context; source-to-service provenance is unresolved.",
-        "Render service is billing-suspended; no resume or configuration change is authorized.",
-        "The persistent disk may contain business-critical records and must remain untouched."
+        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
+        "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
+        "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision.",
+        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
       ]
     },
     {
@@ -100,8 +101,8 @@
       "requiredEnvironmentVariableNames": [],
       "migrationMode": "none",
       "blockers": [
-        "wrangler.jsonc still contains a placeholder D1 database ID.",
-        "The existing Pages workflow applies remote D1 migrations before deployment; this controller must not call that workflow."
+        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
+        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
       ]
     },
     {
@@ -144,7 +145,7 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "auth-app/package-lock.json is absent; dependency installation is not currently reproducible with npm ci.",
+        "auth-app/package-lock.json is committed (lockfileVersion 3), matches package.json dependencies, and npm ci passed in the latest Auth CI run.",
         "Cloudflare Workers compatibility has not been validated; vinext remains a beta candidate.",
         "No isolated preview Worker deployment has passed auth acceptance tests."
       ]

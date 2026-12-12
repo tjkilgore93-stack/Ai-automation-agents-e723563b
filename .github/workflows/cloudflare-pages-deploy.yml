@@ -72,6 +72,29 @@ jobs:
       - name: Validate release registry
         run: npm run validate:release
 
+      - name: Require an explicitly verified Cloudflare Preview target
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const registry = JSON.parse(readFileSync("release/registry.json", "utf8"));
+          const app = registry.applications.find((item) => item.id === "landing-pages");
+          const config = readFileSync("wrangler.jsonc", "utf8");
+          const hasRealD1Id = !config.includes("REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID")
+            && /"database_id"\s*:\s*"[0-9a-f-]{36}"/i.test(config);
+          if (!app || app.target?.provider !== "cloudflare-pages"
+            || app.target?.projectName !== "hyperfya-funnel-preview"
+            || app.target?.environment !== "preview"
+            || app.target?.readiness !== "verified"
+            || app.target?.deployEnabled !== true
+            || app.preview?.enabled !== true
+            || app.preview?.provider !== "cloudflare-pages"
+            || app.preview?.target !== "hyperfya-funnel-preview"
+            || !hasRealD1Id) {
+            console.error("Cloudflare Preview deployment blocked: verified registry approval and a real D1 database ID are required.");
+            process.exit(1);
+          }
+          NODE
+
       - name: Run tests
         run: npm test
 

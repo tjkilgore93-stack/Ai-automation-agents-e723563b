@@ -1,6 +1,6 @@
-# AI Agent Automation Funnel
+# Hyperfya Funnel — Cloudflare Pages Candidate
 
-Self-hosted Node.js funnel for the AI Agent Automation Bootcamp.
+Cloudflare Pages static funnel and Pages Functions migration candidate for Hyperfya. Preview deployment remains blocked until the isolated D1 binding and provider configuration are verified.
 
 ## Requirements
 
@@ -38,7 +38,7 @@ npm test
 - `/api/checkout` remains the one-time Bootcamp purchase flow and uses `STRIPE_PRICE_ID`.
 - `/api/subscription/checkout` creates a recurring Stripe Checkout session using `STRIPE_SUBSCRIPTION_PRICE_ID`; it fails closed with HTTP 503 until configured and never returns a demo payment URL.
 - Configure the Stripe webhook endpoint at `/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
-- Subscription records are currently written to the root funnel's JSON store on its configured persistent disk. This is a first billing-integration step, not yet a Supabase user-entitlement system or a multi-instance billing database.
+- The Cloudflare Pages migration uses Pages Functions and D1 for lead, order, subscription, and webhook state. The legacy Render service and its persistent disk remain preserved and untouched until data recovery and cutover are verified.
 - The legacy `/api/leads` endpoint sends the public HVAC Call-Handling Scorecard link. Production email delivery fails closed unless `BASE_URL` is a valid public HTTPS origin.
 - The isolated `/api/lead-agent/intake` endpoint stores structured lead context and a deterministic, explainable qualification result. It does not call an AI provider or send messages, and every result requires human approval. See [the Lead Conversion Agent MVP notes](docs/LEAD_CONVERSION_AGENT_MVP.md).
 - Resend requests use an 8-second timeout, provider diagnostics, and a stable per-lead idempotency key to prevent duplicate scorecards after retries. Delivery state is stored with the lead record; unresolved sends are not blindly retried beyond Resend's 24-hour idempotency window.
@@ -59,11 +59,11 @@ Run **Hyperfya Preview Release Controller** manually from the Actions tab or let
 - checks Auth app prerequisites without installing dependencies when its lockfile is absent;
 - uploads the static build and a release manifest tied to the exact source commit.
 
-It does **not** deploy a preview, run D1 migrations, access customer data, read secret values, resume Render, change DNS, or deploy to production. Auth and Pages targets remain blocked until their documented prerequisites are resolved. Production deployment and migrations are disabled in the registry.
+It does **not** automatically deploy a preview, run D1 migrations, access customer data, read secret values, change DNS, or deploy to production. The manual Cloudflare Pages workflow is a separate preview-only action; it requires Cloudflare credentials and a verified isolated preview target. Production deployment and migrations remain disabled in the registry.
 
 ## Cloudflare Pages deployment
 
-The separate **Deploy Cloudflare Pages** workflow currently downloads the Pages configuration, applies remote D1 migrations, and deploys the `hyperfya-funnel-preview` project. It is **not** called by the Hyperfya Preview Release Controller. Do not treat it as a safe build-only workflow: the remote migration step and placeholder D1 database ID must be resolved in a separately reviewed change before using it as part of an automated release path. Keep runtime secrets such as Stripe and Resend credentials in provider secret stores, not in GitHub or this repository.
+The separate **Deploy Cloudflare Pages Preview** workflow is manually dispatched from the reviewed `main` branch. It validates the release registry, runs tests, builds static assets, and deploys to the `hyperfya-funnel-preview` project on a commit-specific preview branch. It deliberately does not apply D1 migrations. Deployment remains blocked operationally until the placeholder D1 ID is replaced with a verified isolated preview database and required bindings/secrets are configured. Keep runtime secrets such as Stripe and Resend credentials in Cloudflare's secret store, not in GitHub or this repository.
 
 ## Browser form handling
 
@@ -71,7 +71,7 @@ The root `app.js` attaches submit handlers only when the corresponding form elem
 
 ## Hyperfy product architecture (planned)
 
-The repository also contains a Hyperfy landing page and a Supabase/Next.js auth app. A single repository with separate apps is the current proposed direction, but the migration is **not complete**. See [the engineering handbook](docs/ENGINEERING_HANDBOOK.md), [the multi-app migration plan](docs/MULTI_APP_MIGRATION.md), and [SKILLS.md](SKILLS.md) for current state, conventions, and staged steps. The existing root Node.js funnel remains in place during the migration; do not replace its root scripts or deployment configuration as part of the app move.
+The repository also contains a Hyperfy landing page and a Supabase/Next.js auth app. A single repository with separate apps is the current proposed direction, but the migration is **not complete**. See [the engineering handbook](docs/ENGINEERING_HANDBOOK.md), [the multi-app migration plan](docs/MULTI_APP_MIGRATION.md), and [SKILLS.md](SKILLS.md) for current state, conventions, and staged steps. The root funnel's Pages Functions migration is being validated separately from the auth app; do not point it at the auth Worker or modify the protected Ingestion Engine.
 
 ## License
 

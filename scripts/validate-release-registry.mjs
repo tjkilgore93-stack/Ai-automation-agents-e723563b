@@ -11,7 +11,7 @@ const APPROVED_PROVIDERS = new Set(["render", "cloudflare-pages", "cloudflare-wo
 const APPROVED_ENVIRONMENTS = new Set(["production", "preview"]);
 const REQUIRED_EXCLUSIONS = [
   "tjkilgore93-stack/Ingestion-engine",
-  "Render persistent disk srv-dajs25h42hec73fn6nkg"
+  "Legacy Render service srv-dajs25h42hec73fn6nkg and persistent disk dsk-dajs25h42hec73fn6o20 (preserve untouched; no data recovery verified)"
 ];
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 
