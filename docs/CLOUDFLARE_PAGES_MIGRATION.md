@@ -28,7 +28,7 @@ The output is `dist/`. Pages Functions remain in the repository-level `functions
 
 ## Local Pages + D1 preview (no Cloudflare account or production database required)
 
-The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from the remote Preview configuration; do not deploy with the local config. The remote Preview config omits `preview_database_id` so local tooling cannot silently reuse the remote Preview database.
+The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from the remote Preview configuration; do not deploy with the local config. The remote Wrangler config places the D1 binding under `env.preview.d1_databases`; it has no top-level D1 binding and no Production D1 binding. This prevents the Preview database from being inherited by Production. Local commands use only `wrangler.local.jsonc`.
 
 ```sh
 npm run build
@@ -45,7 +45,10 @@ The commands use `npx wrangler`; the first run may download Wrangler. If the loc
 The supplied Cloudflare configuration identifies the isolated Preview database as
 `hyperfya-funnel-preview` with ID
 `997e7344-50c6-4919-948a-00a97b655015`. The Pages Functions binding name is
-`HYPERFYA_DB`, matching the application code.
+`HYPERFYA_DB`, matching the application code. The binding is scoped to
+`env.preview.d1_databases` only. There is deliberately no top-level or
+`env.production` D1 binding in this migration; Production must not inherit the
+Preview database.
 
 This ID has been recorded in the candidate Wrangler configuration, but it has
 not been independently verified against the intended Cloudflare account. No
