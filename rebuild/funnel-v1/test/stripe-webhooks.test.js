@@ -72,3 +72,29 @@ test('partial refund does not revoke the full purchase entitlement', async () =>
   }, 'evt_partial_refund'));
   assert.equal(pool.statements.some(({ sql }) => sql.includes("UPDATE entitlements SET status='revoked'")), false);
 });
+
+test('subscription lifecycle event upserts ordered subscription and entitlement state', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('customer.subscription.updated', {
+    id: 'sub_test_1', customer: 'cus_test_1', status: 'active',
+    current_period_end: 1_800_086_400, cancel_at_period_end: true,
+    metadata: { customer_email: 'subscriber@example.com' }
+  }, 'evt_sub_updated'));
+  const upsert = pool.statements.find(({ sql }) => sql.includes('INSERT INTO subscriptions'));
+  assert.ok(upsert);
+  assert.match(upsert.sql, /last_event_created IS NULL OR EXCLUDED\.last_event_created > subscriptions\.last_event_created/);
+  assert.deepEqual(upsert.params, ['sub_test_1','cus_test_1','subscriber@example.com','active',true,1_800_086_400,1_800_000_000]);
+  const entitlement = pool.statements.find(({ sql }) => sql.includes('INSERT INTO subscription_entitlements'));
+  assert.ok(entitlement);
+  assert.match(entitlement.sql, /status IN \('active','trialing'\)/);
+});
+
+test('invoice payment result is durably associated with its subscription', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('invoice.payment_failed', {
+    id: 'in_test_1', subscription: 'sub_test_2'
+  }, 'evt_invoice_failed'));
+  const invoice = pool.statements.find(({ sql }) => sql.includes('INSERT INTO invoice_events'));
+  assert.ok(invoice);
+  assert.deepEqual(invoice.params, ['evt_invoice_failed','in_test_1','sub_test_2','payment_failed',1_800_000_000]);
+});
