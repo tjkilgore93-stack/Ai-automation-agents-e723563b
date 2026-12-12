@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { createAccessToken } from './security.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
@@ -25,15 +26,28 @@ async function claimOne() {
   finally { client.release(); }
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+
 async function deliver(item) {
-  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL) throw new Error('Email provider is not configured.');
+  if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !process.env.ACCESS_TOKEN_SECRET || !process.env.PUBLIC_BASE_URL) {
+    throw new Error('Email provider, access-token secret, and public base URL must be configured.');
+  }
+  if (item.template !== 'course-access' || !item.payload?.orderId) throw new Error('Unsupported email outbox template or missing order.');
+  const token = createAccessToken({
+    orderId: item.payload.orderId,
+    email: item.recipient,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400
+  }, process.env.ACCESS_TOKEN_SECRET);
+  const accessUrl = `${process.env.PUBLIC_BASE_URL.replace(/\\/$/, '')}/account?token=${encodeURIComponent(token)}`;
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': item.delivery_key },
     body: JSON.stringify({
       from: process.env.FROM_EMAIL, to: [item.recipient],
-      subject: 'Your Hyperfya purchase access',
-      html: '<p>Your purchase has been recorded. Sign in to your Hyperfya account to access your product.</p>'
+      subject: 'Your Hyperfya purchase access link',
+      html: `<p>Your payment has been recorded.</p><p><a href="${escapeHtml(accessUrl)}">Open your Hyperfya purchase access</a></p><p>This secure link expires in 24 hours. Keep it private.</p>`
     }),
     signal: AbortSignal.timeout(10000)
   });
