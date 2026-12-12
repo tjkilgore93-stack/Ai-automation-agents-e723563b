@@ -108,8 +108,17 @@ export function validateRegistry(registry, options = {}) {
     if (!["blocked", "verified"].includes(app.target?.readiness)) {
       errors.push(`${prefix}: target readiness must be blocked or verified.`);
     }
-    if (app.target?.deployEnabled !== false) {
-      errors.push(`${prefix}: target deployment must remain disabled in this phase.`);
+    if (app.target?.deployEnabled === true) {
+      if (app.target?.environment !== "preview") errors.push(`${prefix}: only Preview deployment may be enabled.`);
+      if (app.target?.readiness !== "verified" || app.status !== "verified") {
+        errors.push(`${prefix}: Preview deployment requires verified application and target status.`);
+      }
+      if (app.preview?.enabled !== true || app.preview?.provider !== "cloudflare-pages"
+        || app.preview?.target !== app.target?.projectName) {
+        errors.push(`${prefix}: enabled deployment must match its isolated Cloudflare Pages Preview target.`);
+      }
+    } else if (app.target?.deployEnabled !== false) {
+      errors.push(`${prefix}: target deployEnabled must be an explicit boolean.`);
     }
     if (app.preview?.enabled === true) {
       if (app.status !== "verified") errors.push(`${prefix}: preview deployment requires verified status.`);
