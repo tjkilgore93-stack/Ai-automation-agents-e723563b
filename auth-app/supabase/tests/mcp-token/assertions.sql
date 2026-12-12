@@ -67,6 +67,7 @@ BEGIN
  IF p2.organizations<>p1.organizations OR p2.memberships<>p1.memberships THEN
    RAISE EXCEPTION 'Backfill is not idempotent: pass1 %, pass2 %',p1,p2;
  END IF;
+ RAISE NOTICE 'backfill counts: before=(%,%), after_pass_1=(%,%), after_pass_2=(%,%)',b.organizations,b.memberships,p1.organizations,p1.memberships,p2.organizations,p2.memberships;
  IF (SELECT count(*) FROM public.organizations
      WHERE created_by='10000000-0000-0000-0000-000000000001'
        AND slug='personal-'||replace('10000000-0000-0000-0000-000000000001','-','')) <> 1 THEN
@@ -162,6 +163,7 @@ BEGIN
  EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
  IF state IS DISTINCT FROM '23505' THEN RAISE EXCEPTION 'duplicate slug SQLSTATE %, expected 23505',state; END IF;
+ RAISE NOTICE 'duplicate slug SQLSTATE=%',state;
  RAISE NOTICE 'duplicate_slug: SQLSTATE=% expected=23505',state;
  BEGIN
    INSERT INTO public.organization_memberships(organization_id,user_id,role,status)
@@ -171,5 +173,6 @@ BEGIN
  EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
  IF state IS DISTINCT FROM '23505' THEN RAISE EXCEPTION 'duplicate membership SQLSTATE %, expected 23505',state; END IF;
+ RAISE NOTICE 'duplicate membership SQLSTATE=%',state;
  RAISE NOTICE 'duplicate_membership_key: SQLSTATE=% expected=23505',state;
 END $$;
