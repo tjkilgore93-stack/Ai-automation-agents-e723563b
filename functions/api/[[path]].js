@@ -414,11 +414,11 @@ async function handleWebhook(request, env) {
   const results = await env.HYPERFYA_DB.batch(statements);
   const claimed = Boolean(results?.[0]?.meta?.changes);
   if (!claimed) {
-    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId);
+    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
     return json({ received: true, duplicate: true });
   }
 
-  if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId);
+  if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
   return json({ received: true });
 }
 async function handleCourseAccess(url, env) {
