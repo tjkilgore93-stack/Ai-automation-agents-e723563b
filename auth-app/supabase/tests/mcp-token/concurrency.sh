@@ -55,7 +55,7 @@ CREATE TEMP SEQUENCE seq_backfill_marker START 1;
 ALTER TABLE auth.users DISABLE TRIGGER auth_users_provision_personal_org;
 INSERT INTO auth.users(id,email) VALUES('50000000-0000-0000-0000-000000000005','rollback-backfill@test.invalid');
 ALTER TABLE auth.users ENABLE TRIGGER auth_users_provision_personal_org;
-DO $
+DO $$
 DECLARE before_marker bigint; after_marker bigint; state text; org_id uuid;
 BEGIN
  before_marker:=nextval('seq_backfill_marker');
