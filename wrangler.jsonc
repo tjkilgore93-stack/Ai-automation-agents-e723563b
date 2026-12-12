@@ -8,7 +8,7 @@
       "binding": "HYPERFYA_DB",
       "database_name": "hyperfya-funnel-preview",
       "database_id": "997e7344-50c6-4919-948a-00a97b655015",
-      "preview_database_id": "997e7344-50c6-4919-948a-00a97b655015"
+      "migrations_dir": "./migrations"
     }
   ]
 }
