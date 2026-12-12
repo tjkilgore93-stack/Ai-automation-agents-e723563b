@@ -65,6 +65,7 @@ jobs:
           bash -n auth-app/supabase/tests/mcp-token/run-drift-suite.sh
           test -s auth-app/supabase/tests/mcp-token/bootstrap.sql
           test -s auth-app/supabase/tests/mcp-token/assertions.sql
+          test -s auth-app/supabase/tests/mcp-token/force-rls-claims.sql
           test -s auth-app/supabase/tests/mcp-token/drift-tests.sql
           test -x auth-app/supabase/tests/mcp-token/concurrency.sh
           test -x auth-app/supabase/tests/mcp-token/run.sh
