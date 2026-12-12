@@ -162,6 +162,7 @@ BEGIN
  EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
  IF state IS DISTINCT FROM '23505' THEN RAISE EXCEPTION 'duplicate slug SQLSTATE %, expected 23505',state; END IF;
+ RAISE NOTICE 'duplicate_slug: SQLSTATE=% expected=23505',state;
  BEGIN
    INSERT INTO public.organization_memberships(organization_id,user_id,role,status)
    VALUES('20000000-0000-0000-0000-000000000002',
@@ -170,4 +171,5 @@ BEGIN
  EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
  IF state IS DISTINCT FROM '23505' THEN RAISE EXCEPTION 'duplicate membership SQLSTATE %, expected 23505',state; END IF;
+ RAISE NOTICE 'duplicate_membership_key: SQLSTATE=% expected=23505',state;
 END $$;
