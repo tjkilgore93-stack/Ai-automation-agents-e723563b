@@ -1,0 +1,16 @@
+{
+  "name": "@hyperfya/funnel-replacement",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "worker:outbox": "node src/outbox-worker.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/security.js && node --check src/stripe-webhooks.js && node --check src/outbox-worker.js"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}
