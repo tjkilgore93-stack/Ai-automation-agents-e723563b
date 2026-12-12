@@ -94,7 +94,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { url: checkoutUrl });
     }
     if (req.method === 'POST' && url.pathname === '/api/leads') {
-      const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
+      const input = await readJsonBody(req);
       const email = String(input.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
       const purpose = String(input.consentPurpose || '').trim();
