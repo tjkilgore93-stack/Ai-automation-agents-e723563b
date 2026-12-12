@@ -63,9 +63,9 @@ BEGIN
  VALUES(new_organization_id,NEW.id,'owner','active');
  RETURN NEW;
 END;
-$;
+$$;
 DROP SEQUENCE public.harness_seq_trigger_marker;
-DO $
+DO $$
 BEGIN
  IF NOT EXISTS (
    SELECT 1 FROM pg_trigger
@@ -128,7 +128,7 @@ BEGIN
  RAISE NOTICE 'mid_backfill_rollback: SQLSTATE=% marker_before=% marker_after=% organizations=0 memberships=0',
    state,before_marker,after_marker;
 END;
-$;
+$$;
 DROP SEQUENCE public.harness_seq_backfill_marker;
 SQL
 
