@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { createAccessToken } from './security.js';
+import { sendResendEmail } from './providers.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
@@ -49,19 +50,15 @@ async function deliver(item) {
   }, process.env.ACCESS_TOKEN_SECRET);
   const baseUrl = process.env.PUBLIC_BASE_URL.endsWith('/') ? process.env.PUBLIC_BASE_URL.slice(0, -1) : process.env.PUBLIC_BASE_URL;
   const accessUrl = `${baseUrl}/account?token=${encodeURIComponent(token)}`;
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': item.delivery_key },
-    body: JSON.stringify({
-      from: process.env.FROM_EMAIL, to: [item.recipient],
-      subject: subscriptionDelivery ? 'Your Hyperfya subscription access link' : 'Your Hyperfya purchase access link',
-      html: `<p>Your ${subscriptionDelivery ? 'subscription' : 'payment'} has been recorded.</p><p><a href="${escapeHtml(accessUrl)}">Open your Hyperfya access</a></p><p>This secure link expires ${subscriptionDelivery ? 'at the end of the current billing period or within 24 hours, whichever comes first' : 'in 24 hours'}. Keep it private.</p>`
-    }),
-    signal: AbortSignal.timeout(10000)
+  const providerMessageId = await sendResendEmail({
+    apiKey: process.env.RESEND_API_KEY,
+    from: process.env.FROM_EMAIL,
+    to: item.recipient,
+    subject: subscriptionDelivery ? 'Your Hyperfya subscription access link' : 'Your Hyperfya purchase access link',
+    html: `<p>Your ${subscriptionDelivery ? 'subscription' : 'payment'} has been recorded.</p><p><a href="${escapeHtml(accessUrl)}">Open your Hyperfya access</a></p><p>This secure link expires ${subscriptionDelivery ? 'at the end of the current billing period or within 24 hours, whichever comes first' : 'in 24 hours'}. Keep it private.</p>`,
+    idempotencyKey: item.delivery_key
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`Resend rejected delivery: HTTP ${response.status}`);
-  await pool.query("UPDATE email_outbox SET status='sent',provider_message_id=$1,sent_at=now(),locked_until=NULL,updated_at=now() WHERE id=$2", [body.id ?? null, item.id]);
+  await pool.query("UPDATE email_outbox SET status='sent',provider_message_id=$1,sent_at=now(),locked_until=NULL,updated_at=now() WHERE id=$2", [providerMessageId, item.id]);
 }
 
 async function run() {
