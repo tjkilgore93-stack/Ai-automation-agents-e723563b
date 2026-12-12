@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { verifyStripeSignature, verifyAccessToken } from './security.js';
 import { processStripeEvent } from './stripe-webhooks.js';
@@ -8,11 +10,26 @@ const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
 const port = Number(process.env.PORT || 8787);
 const maxBodyBytes = 256 * 1024;
+const root = fileURLToPath(new URL('../public/', import.meta.url));
+const pages = new Map([
+  ['/', 'index.html'], ['/success', 'success.html'], ['/cancel', 'cancel.html'],
+  ['/account', 'account.html'], ['/assets/app.css', 'app.css'], ['/assets/app.js', 'app.js']
+]);
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 function send(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(JSON.stringify(data));
+}
+async function sendPage(res, file) {
+  const path = resolve(root, file);
+  if (!path.startsWith(resolve(root) + '/')) return send(res, 404, { error: 'Not found.' });
+  try {
+    const content = await readFile(path);
+    const extension = file.slice(file.lastIndexOf('.'));
+    res.writeHead(200, { 'Content-Type': mime[extension], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" });
+    res.end(content);
+  } catch { send(res, 404, { error: 'Page not found.' }); }
 }
 async function readBody(req) {
   const chunks = []; let size = 0;
@@ -40,6 +57,7 @@ async function stripeCheckout({ email, priceId, mode, idempotencyKey }) {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && pages.has(url.pathname)) return sendPage(res, pages.get(url.pathname));
     if (req.method === 'GET' && url.pathname === '/api/health') {
       await pool.query('SELECT 1');
       return send(res, 200, { ok: true, service: 'hyperfya-funnel-v1' });
@@ -56,7 +74,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (url.pathname === '/api/checkout' || url.pathname === '/api/subscription/checkout')) {
       const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
       const email = String(input.email || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
       const idempotencyKey = req.headers['idempotency-key'];
       if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9._:-]{12,200}$/.test(idempotencyKey)) return send(res, 400, { error: 'A unique purchase-attempt Idempotency-Key is required.' });
       const subscription = url.pathname === '/api/subscription/checkout';
@@ -67,7 +85,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/leads') {
       const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
       const email = String(input.email || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
       const purpose = String(input.consentPurpose || '').trim();
       if (!purpose || purpose.length > 300) return send(res, 400, { error: 'A specific consent purpose is required.' });
       await pool.query(
@@ -78,13 +96,13 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/course-access') {
       const claims = verifyAccessToken(url.searchParams.get('token'), { secret: process.env.ACCESS_TOKEN_SECRET });
-      if (!claims || claims.email !== String(url.searchParams.get('email') || '').trim().toLowerCase()) return send(res, 401, { error: 'Invalid or expired access token.' });
+      if (!claims) return send(res, 401, { error: 'This access link is invalid or has expired. Request a fresh link.' });
       const result = await pool.query(
-        "SELECT o.id FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.id=$1 AND o.customer_email=$2 AND o.status='paid' AND e.status='active'",
+        "SELECT o.id, o.status, o.created_at FROM orders o JOIN entitlements e ON e.order_id=o.id WHERE o.id=$1 AND o.customer_email=$2 AND o.status='paid' AND e.status='active'",
         [claims.orderId, claims.email]
       );
-      if (!result.rowCount) return send(res, 403, { error: 'An active paid entitlement is required.' });
-      return send(res, 200, { ok: true, orderId: claims.orderId });
+      if (!result.rowCount) return send(res, 403, { error: 'No active paid entitlement was found for this access link.' });
+      return send(res, 200, { ok: true, order: { id: result.rows[0].id, purchasedAt: result.rows[0].created_at } });
     }
     return send(res, 404, { error: 'Not found.' });
   } catch (error) {
@@ -93,7 +111,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   server.listen(port, () => console.log(`Hyperfya replacement listening on ${port}`));
 }
 export { server };
