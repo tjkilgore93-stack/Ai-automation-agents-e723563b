@@ -6,7 +6,7 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='stage1_owner') THEN CREATE ROLE stage1_owner NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF;
-END $;
+END $$;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (
   id uuid PRIMARY KEY,
@@ -20,7 +20,7 @@ AS $$
     NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid,
     NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
   )::uuid
-$;
+$$;
 GRANT USAGE ON SCHEMA auth TO authenticated,stage1_owner;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated,stage1_owner;
 
