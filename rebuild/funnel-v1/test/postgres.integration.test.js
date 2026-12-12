@@ -158,6 +158,15 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
     const refundFirstEntitlement = await pool.query('SELECT count(*) FROM entitlements WHERE order_id=(SELECT id FROM orders WHERE checkout_session_id=$1)', ['cs_refund_first_' + suffix]);
     assert.equal(Number(refundFirstEntitlement.rows[0].count), 0);
 
+    const concurrentPaymentIntent = 'pi_concurrent_' + suffix;
+    const concurrentCheckout = { id: 'evt_concurrent_paid_' + suffix, type: 'checkout.session.completed', created: 1800000050, data: { object: { id: 'cs_concurrent_' + suffix, mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com', payment_intent: concurrentPaymentIntent, amount_total: 4900, currency: 'usd' } } };
+    const concurrentRefund = { id: 'evt_concurrent_refund_' + suffix, type: 'charge.refunded', created: 1800000060, data: { object: { payment_intent: concurrentPaymentIntent, amount: 4900, amount_refunded: 4900, refunded: true } } };
+    await Promise.all([processStripeEvent(pool, concurrentCheckout), processStripeEvent(pool, concurrentRefund)]);
+    const concurrentOrder = await pool.query('SELECT o.status,e.status AS entitlement_status FROM orders o LEFT JOIN entitlements e ON e.order_id=o.id WHERE o.checkout_session_id=$1', ['cs_concurrent_' + suffix]);
+    assert.equal(concurrentOrder.rowCount, 1);
+    assert.equal(concurrentOrder.rows[0].status, 'refunded');
+    assert.notEqual(concurrentOrder.rows[0].entitlement_status, 'active');
+
     const stale = { id: 'evt_sub_stale_' + suffix, type: 'customer.subscription.updated', created: 1800000005, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'past_due', current_period_end: 1800001000, metadata: { customer_email: 'subscriber@example.com' } } } };
     await processStripeEvent(pool, stale);
     const state = await pool.query('SELECT status FROM subscriptions WHERE stripe_subscription_id=$1', ['sub_' + suffix]);
