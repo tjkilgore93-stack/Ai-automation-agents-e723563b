@@ -1,5 +1,6 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
@@ -24,10 +25,29 @@ export async function signup(formData: FormData) {
   const password = String(formData.get('password') || '')
   const displayName = String(formData.get('display_name') || '').trim().slice(0, 120)
   if (!email || password.length < 12) redirect('/signup?error=invalid')
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
+
+  // Server Actions are same-origin checked by Next.js. Prefer the actual request
+  // origin so preview workers do not need a hard-coded workers.dev hostname.
+  const requestOrigin = (await headers()).get('origin')
+  let siteUrl = process.env.NEXT_PUBLIC_SITE_URL
+  if (requestOrigin) {
+    try {
+      siteUrl = new URL(requestOrigin).origin
+    } catch {
+      redirect('/signup?error=configuration')
+    }
+  }
   if (!siteUrl) redirect('/signup?error=configuration')
+
   const supabase = await createClient()
-  const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: new URL('/auth/confirm', siteUrl).toString(), data: { display_name: displayName } } })
+  const { error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: new URL('/auth/confirm', siteUrl).toString(),
+      data: { display_name: displayName },
+    },
+  })
   if (error) redirect('/signup?error=signup')
   redirect('/signup?message=check-email')
 }
