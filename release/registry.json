@@ -145,7 +145,7 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "auth-app/package-lock.json is absent; dependency installation is not currently reproducible with npm ci.",
+        "auth-app/package-lock.json is committed (lockfileVersion 3), matches package.json dependencies, and npm ci passed in the latest Auth CI run.",
         "Cloudflare Workers compatibility has not been validated; vinext remains a beta candidate.",
         "No isolated preview Worker deployment has passed auth acceptance tests."
       ]
