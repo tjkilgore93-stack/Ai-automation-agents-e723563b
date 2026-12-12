@@ -11,7 +11,7 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   try {
-    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql', '004_customer_sessions.sql']) {
+    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql', '004_customer_sessions.sql', '005_rate_limits.sql']) {
       const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
       await pool.query(sql);
     }
