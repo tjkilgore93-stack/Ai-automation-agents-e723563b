@@ -1,0 +1,9 @@
+const byId=(id)=>document.getElementById(id);
+async function submitForm(form, endpoint, body, buttonText){
+ const button=form.querySelector('button');const notice=byId('notice');button.disabled=true;button.textContent='Please wait…';
+ try{const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed.');return data;}
+ catch(error){notice.textContent=error.message;return null;}finally{button.disabled=false;button.textContent=buttonText;}
+}
+const checkout=byId('checkout-form');if(checkout)checkout.addEventListener('submit',async(event)=>{event.preventDefault();const email=byId('email').value.trim();const data=await submitForm(checkout,'/api/checkout',{email},'Continue to secure checkout');if(data?.url)location.assign(data.url);});
+const lead=byId('lead-form');if(lead)lead.addEventListener('submit',async(event)=>{event.preventDefault();const data=await submitForm(lead,'/api/leads',{email:byId('lead-email').value.trim(),consent:byId('consent').checked,consentPurpose:'Receive Hyperfya product and launch updates',source:'website'},'Request updates');if(data)byId('notice').textContent='Your request has been received.';});
+const account=byId('account-status');if(account){const token=new URLSearchParams(location.search).get('token');if(!token){account.textContent='Your access link is missing. Open the secure link from your purchase email.';}else{fetch('/api/course-access?token='+encodeURIComponent(token)).then(async(response)=>{const data=await response.json();if(!response.ok)throw new Error(data.error||'Unable to verify access.');account.textContent='Purchase verified. Your entitlement is active. Order reference: '+data.order.id;}).catch(error=>{account.textContent=error.message;});}}
