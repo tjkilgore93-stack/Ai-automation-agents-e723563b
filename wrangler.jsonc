@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hyperfya-funnel",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "env": {
+    "preview": {
+      "name": "hyperfya-funnel-preview",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "hyperfya-funnel-preview",
+          "database_id": "REPLACE_WITH_PREVIEW_D1_DATABASE_ID"
+        }
+      ],
+      "vars": {
+        "ENVIRONMENT": "preview"
+      }
+    }
+  }
+}
