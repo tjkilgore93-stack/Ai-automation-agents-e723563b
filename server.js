@@ -1,6 +1,6 @@
 import { createHmac, createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { qualifyLead } from './lead-agent/qualification.js';
@@ -65,7 +65,9 @@ async function loadStore() {
 
 async function saveStore(store) {
   await mkdir(dataDir, { recursive: true });
-  await writeFile(dataFile, JSON.stringify(store, null, 2));
+  const temporaryFile = join(dataDir, `.store-${randomUUID()}.tmp`);
+  await writeFile(temporaryFile, JSON.stringify(store, null, 2));
+  await rename(temporaryFile, dataFile);
 }
 
 function json(response, status, body) {
@@ -217,13 +219,16 @@ async function createCheckoutSession(email) {
 
 async function createSubscriptionCheckoutSession(email) {
   if (!subscriptionEnvReady()) throw new HttpError(503, 'Recurring checkout is not configured yet.');
+  if (!isEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
+  const publicUrl = getPublicBaseUrl();
+  if (!publicUrl) throw new HttpError(503, 'Public checkout URL is not configured.');
   const params = new URLSearchParams({
     mode: 'subscription',
     'line_items[0][price]': process.env.STRIPE_SUBSCRIPTION_PRICE_ID,
     'line_items[0][quantity]': '1',
     customer_email: email,
-    success_url: `${baseUrl}/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans`,
-    cancel_url: `${baseUrl}/#plans`,
+    success_url: `${publicUrl}/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans`,
+    cancel_url: `${publicUrl}/#plans`,
     'metadata[product]': 'Hyperfya Managed AI Automation',
     'subscription_data[metadata][product]': 'Hyperfya Managed AI Automation'
   });
@@ -324,6 +329,21 @@ async function withLeadDeliveryLock(key, operation) {
   }
 }
 
+let storeMutationQueue = Promise.resolve();
+
+async function withStoreMutation(operation) {
+  const previous = storeMutationQueue;
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  storeMutationQueue = previous.catch(() => {}).then(() => current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
+}
+
 async function sendLeadEmail(email, idempotencyKey) {
   if (!process.env.RESEND_API_KEY || !process.env.FROM_EMAIL || !courseAccessSecretReady()) {
     return { configured: false, sent: false };
@@ -383,48 +403,50 @@ async function handleLeadAgentIntake(request, response) {
 
   const leadInput = assessment.lead;
   return withLeadDeliveryLock(leadInput.email, async () => {
-    const store = await loadStore();
-    let record = store.leads.find((item) => item.email === leadInput.email);
-    if (record?.unsubscribedAt) {
-      return json(response, 409, { error: 'This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.' });
-    }
-    if (!record) {
-      record = {
-        id: randomUUID(),
-        email: leadInput.email,
-        consentAt: new Date().toISOString(),
-        source: leadInput.source
+    return withStoreMutation(async () => {
+      const store = await loadStore();
+      let record = store.leads.find((item) => item.email === leadInput.email);
+      if (record?.unsubscribedAt) {
+        return json(response, 409, { error: 'This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.' });
+      }
+      if (!record) {
+        record = {
+          id: randomUUID(),
+          email: leadInput.email,
+          consentAt: new Date().toISOString(),
+          source: leadInput.source
+        };
+        store.leads.push(record);
+      }
+
+      record.consentPurpose = leadInput.consentPurpose;
+      record.businessProfile = {
+        businessName: leadInput.businessName,
+        businessType: leadInput.businessType,
+        problem: leadInput.problem,
+        desiredOutcome: leadInput.desiredOutcome,
+        timeline: leadInput.timeline,
+        role: leadInput.role,
+        requestedNextStep: leadInput.requestedNextStep
       };
-      store.leads.push(record);
-    }
+      record.qualification = {
+        score: assessment.score,
+        scoring: assessment.scoring,
+        route: assessment.route,
+        missingFields: assessment.missingFields,
+        assessedAt: new Date().toISOString(),
+        requiresHumanApproval: true
+      };
+      await saveStore(store);
 
-    record.consentPurpose = leadInput.consentPurpose;
-    record.businessProfile = {
-      businessName: leadInput.businessName,
-      businessType: leadInput.businessType,
-      problem: leadInput.problem,
-      desiredOutcome: leadInput.desiredOutcome,
-      timeline: leadInput.timeline,
-      role: leadInput.role,
-      requestedNextStep: leadInput.requestedNextStep
-    };
-    record.qualification = {
-      score: assessment.score,
-      scoring: assessment.scoring,
-      route: assessment.route,
-      missingFields: assessment.missingFields,
-      assessedAt: new Date().toISOString(),
-      requiresHumanApproval: true
-    };
-    await saveStore(store);
-
-    return json(response, 201, {
-      ok: true,
-      score: assessment.score,
-      route: assessment.route,
-      missingFields: assessment.missingFields,
-      requiresHumanApproval: true,
-      message: 'Your request has been recorded for Hyperfya review. No automated message or appointment has been sent.'
+      return json(response, 201, {
+        ok: true,
+        score: assessment.score,
+        route: assessment.route,
+        missingFields: assessment.missingFields,
+        requiresHumanApproval: true,
+        message: 'Your request has been recorded for Hyperfya review. No automated message or appointment has been sent.'
+      });
     });
   });
 }
@@ -436,7 +458,8 @@ async function handleLead(request, response) {
   if (input.consent !== true) return json(response, 400, { error: 'Consent is required to receive the scorecard.' });
 
   return withLeadDeliveryLock(email, async () => {
-    const store = await loadStore();
+    return withStoreMutation(async () => {
+      const store = await loadStore();
     let lead = store.leads.find((item) => item.email === email);
     if (lead?.unsubscribedAt) {
       return json(response, 409, { error: 'This address is unsubscribed. Use a different address to opt in.' });
@@ -501,6 +524,7 @@ async function handleLead(request, response) {
     lead.emailDelivery.sentAt = new Date().toISOString();
     await saveStore(store);
     return json(response, 201, { ok: true, message: 'Your HVAC call-handling scorecard is on its way. Check your inbox.' });
+    });
   });
 }
 
@@ -534,6 +558,7 @@ async function handleWebhook(request, response) {
       object.mode === 'payment' && !courseAccessSecretReady()) {
     throw new HttpError(503, 'Course access is not configured.');
   }
+  return withStoreMutation(async () => {
   const store = await loadStore();
   if (typeof event.id === 'string' && store.processedWebhookEvents.includes(event.id)) {
     return json(response, 200, { received: true, duplicate: true });
@@ -555,7 +580,8 @@ async function handleWebhook(request, response) {
       const index = store.subscriptions.findIndex((item) => item.subscriptionId === object.subscription);
       if (index >= 0) store.subscriptions[index] = record;
       else store.subscriptions.push(record);
-    } else if (isEmail(email) && !store.orders.some((order) => order.sessionId === object.id)) {
+    } else if (object.mode === 'payment' && object.payment_status === 'paid' &&
+               isEmail(email) && !store.orders.some((order) => order.sessionId === object.id)) {
       store.orders.push({ sessionId: object.id, email, paidAt: new Date().toISOString(), product: product.name });
       await saveStore(store);
       await sendCourseEmail(email, accessToken(email));
@@ -594,6 +620,7 @@ async function handleWebhook(request, response) {
   }
   await saveStore(store);
   return json(response, 200, { received: true });
+  });
 }
 async function handleCourseAccess(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
@@ -609,11 +636,13 @@ async function handleUnsubscribe(url, response) {
   const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
   const token = String(url.searchParams.get('token') || '');
   if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
-  const store = await loadStore();
-  const lead = store.leads.find((item) => item.email === email);
-  if (lead) lead.unsubscribedAt = new Date().toISOString();
-  await saveStore(store);
-  return json(response, 200, { ok: true, message: 'You have been unsubscribed.' });
+  return withStoreMutation(async () => {
+    const store = await loadStore();
+    const lead = store.leads.find((item) => item.email === email);
+    if (lead) lead.unsubscribedAt = new Date().toISOString();
+    await saveStore(store);
+    return json(response, 200, { ok: true, message: 'You have been unsubscribed.' });
+  });
 }
 
 async function staticFile(pathname, response) {
