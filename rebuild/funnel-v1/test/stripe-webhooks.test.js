@@ -71,6 +71,21 @@ test('refund event revokes the matching order entitlement', async () => {
 });
 
 
+test('checkout and reversal events take the same payment-intent transaction lock', async () => {
+  const pool = fakePool();
+  const paymentIntent = 'pi_serialized_1';
+  await processStripeEvent(pool, event('checkout.session.completed', {
+    id: 'cs_serialized_1', mode: 'payment', payment_status: 'paid',
+    customer_email: 'buyer@example.com', payment_intent: paymentIntent
+  }, 'evt_serialized_paid'));
+  await processStripeEvent(pool, event('charge.refunded', {
+    payment_intent: paymentIntent, amount: 4900, amount_refunded: 4900, refunded: true
+  }, 'evt_serialized_refund'));
+  const locks = pool.statements.filter(({ sql }) => sql.includes('pg_advisory_xact_lock'));
+  assert.equal(locks.length, 2);
+  assert.deepEqual(locks.map(({ params }) => params[0]), [paymentIntent, paymentIntent]);
+});
+
 test('full refund received before checkout is retained and prevents later access grant', async () => {
   const pool = fakePool();
   await processStripeEvent(pool, event('charge.refunded', {
