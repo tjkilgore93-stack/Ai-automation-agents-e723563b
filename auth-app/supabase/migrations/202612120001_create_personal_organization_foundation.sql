@@ -182,7 +182,7 @@ BEGIN
     CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) acl
     WHERE c.oid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
       AND (
-        (acl.grantee=0 AND acl.privilege_type<>'SELECT')
+        (acl.grantee=0)
         OR (acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon'))
         OR (acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
             AND acl.privilege_type<>'SELECT')
@@ -198,6 +198,16 @@ BEGIN
     SELECT 1 FROM pg_policies
     WHERE schemaname='public' AND tablename IN ('organizations','organization_memberships')
       AND policyname NOT IN ('organizations_select_active_member','organization_membership_select_self')
+  ) OR EXISTS (
+    SELECT 1
+    FROM (VALUES ('organizations'),('organization_memberships')) AS expected(table_name)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM pg_class c
+      CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) acl
+      WHERE c.oid=('public.'||expected.table_name)::regclass
+        AND acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
+        AND acl.privilege_type='SELECT'
+    )
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: table ACLs or unexpected policies differ';
   END IF;
