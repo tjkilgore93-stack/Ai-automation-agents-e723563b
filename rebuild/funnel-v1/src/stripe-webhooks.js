@@ -25,7 +25,7 @@ export async function processStripeEvent(pool, event) {
                customer_email=CASE WHEN EXCLUDED.customer_email <> 'unknown' THEN EXCLUDED.customer_email ELSE orders.customer_email END,
                amount_total=COALESCE(EXCLUDED.amount_total,orders.amount_total),currency=COALESCE(EXCLUDED.currency,orders.currency),
                payment_status='paid',status='paid',updated_at=now(),last_event_created=EXCLUDED.last_event_created
-             WHERE orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created
+             WHERE orders.status NOT IN ('refunded','disputed') AND (orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created)
              RETURNING id,customer_email`,
             [object.id, typeof object.payment_intent === 'string' ? object.payment_intent : null, email, object.amount_total ?? null, object.currency ?? null, object.payment_status, event.created]
           );
@@ -44,7 +44,7 @@ export async function processStripeEvent(pool, event) {
     } else if (event.type === 'checkout.session.async_payment_failed') {
       if (object.id && object.mode === 'payment') {
         await client.query(
-          "INSERT INTO orders(checkout_session_id,customer_email,payment_status,status,last_event_created) VALUES($1,$2,'unpaid','failed',to_timestamp($3)) ON CONFLICT(checkout_session_id) DO UPDATE SET payment_status='unpaid',status='failed',updated_at=now(),last_event_created=EXCLUDED.last_event_created WHERE orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created",
+          "INSERT INTO orders(checkout_session_id,customer_email,payment_status,status,last_event_created) VALUES($1,$2,'unpaid','failed',to_timestamp($3)) ON CONFLICT(checkout_session_id) DO UPDATE SET payment_status='unpaid',status='failed',updated_at=now(),last_event_created=EXCLUDED.last_event_created WHERE orders.status NOT IN ('paid','refunded','disputed') AND (orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created)",
           [object.id, String(object.customer_details?.email || object.customer_email || 'unknown').trim().toLowerCase(), event.created]
         );
       }
