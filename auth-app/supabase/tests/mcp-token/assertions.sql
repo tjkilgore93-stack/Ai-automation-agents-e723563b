@@ -1,6 +1,8 @@
 \set ON_ERROR_STOP on
--- Seed users 1-3 before backfill. User 2 already owns the expected personal org;
--- User 3 has an external organization and must not receive a personal one.
+-- Seed users 1-3 as pre-existing accounts before backfill. Suppress the new-user
+-- trigger only for this seed phase; re-enable it before the backfill and User 4.
+-- User 2 already owns the expected personal org; User 3 has an external org only.
+ALTER TABLE auth.users DISABLE TRIGGER auth_users_provision_personal_org;
 INSERT INTO auth.users(id,email) VALUES
  ('10000000-0000-0000-0000-000000000001','u1@test.invalid'),
  ('10000000-0000-0000-0000-000000000002','u2@test.invalid'),
@@ -11,6 +13,7 @@ INSERT INTO public.organizations(id,name,slug,created_by) VALUES
 INSERT INTO public.organization_memberships(organization_id,user_id,role,status) VALUES
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','owner','active'),
  ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000003','member','active');
+ALTER TABLE auth.users ENABLE TRIGGER auth_users_provision_personal_org;
 
 CREATE TEMP TABLE backfill_counts(pass text PRIMARY KEY, organizations bigint, memberships bigint);
 INSERT INTO backfill_counts VALUES ('before',
