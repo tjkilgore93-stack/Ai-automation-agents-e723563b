@@ -59,11 +59,54 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=format('foundation drift: %s constraint differences',mismatch_count);
   END IF;
 
+  -- Validate constraint semantics, not merely names and types.
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint c
+    WHERE c.conrelid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+      AND (
+        (c.conname='organizations_name_check' AND
+          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%char_length(name)%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%1%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%120%'))
+        OR (c.conname='organizations_slug_check' AND
+          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%char_length(slug)%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%3%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%120%'))
+        OR (c.conname='organization_memberships_role_check' AND
+          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%owner%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%admin%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%member%'))
+        OR (c.conname='organization_memberships_status_check' AND
+          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%active%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%invited%'
+           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%suspended%'))
+        OR (c.conname='organizations_created_by_fkey' AND
+          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'r'))
+        OR (c.conname='organization_memberships_organization_id_fkey' AND
+          (c.confrelid<>'public.organizations'::regclass OR c.confdeltype<>'c'))
+        OR (c.conname='organization_memberships_user_id_fkey' AND
+          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'c'))
+      )
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: constraint definitions differ';
+  END IF;
+
+  -- Require the lookup index to have precisely the expected btree key order,
+  -- with no expression, predicate, uniqueness, or included columns.
   IF NOT EXISTS (
-    SELECT 1 FROM pg_indexes
-    WHERE schemaname='public' AND tablename='organization_memberships'
-      AND indexname='organization_memberships_user_lookup'
-      AND indexdef ILIKE '%(user_id, organization_id, status)%'
+    SELECT 1
+    FROM pg_index i
+    JOIN pg_class idx ON idx.oid=i.indexrelid
+    JOIN pg_am am ON am.oid=idx.relam
+    WHERE i.indrelid='public.organization_memberships'::regclass
+      AND idx.relname='organization_memberships_user_lookup'
+      AND am.amname='btree' AND NOT i.indisunique AND i.indisvalid
+      AND i.indpred IS NULL AND i.indexprs IS NULL
+      AND i.indnkeyatts=3 AND i.indnatts=3
+      AND (SELECT array_agg(a.attname ORDER BY k.ordinality)
+           FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum,ordinality)
+           JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum)
+          = ARRAY['user_id','organization_id','status']::name[]
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: membership lookup index missing or changed';
   END IF;
@@ -84,14 +127,16 @@ BEGIN
     SELECT 1 FROM pg_policies
     WHERE schemaname='public' AND tablename='organization_memberships'
       AND (policyname<>'organization_membership_select_self' OR cmd<>'SELECT'
-        OR NOT (roles @> ARRAY['authenticated']::name[])
-        OR qual NOT ILIKE '%auth.uid%' OR qual NOT ILIKE '%user_id%')
+        OR permissive<>'PERMISSIVE' OR roles<>ARRAY['authenticated']::name[]
+        OR qual NOT ILIKE '%auth.uid%' OR qual NOT ILIKE '%user_id%'
+        OR with_check IS NOT NULL OR qual ILIKE '%true%' OR qual ILIKE '% OR %')
   ) OR EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname='public' AND tablename='organizations'
       AND (policyname<>'organizations_select_active_member' OR cmd<>'SELECT'
-        OR NOT (roles @> ARRAY['authenticated']::name[])
-        OR qual NOT ILIKE '%is_active_org_member%')
+        OR permissive<>'PERMISSIVE' OR roles<>ARRAY['authenticated']::name[]
+        OR qual NOT ILIKE '%is_active_org_member%'
+        OR with_check IS NOT NULL OR qual ILIKE '%true%' OR qual ILIKE '% OR %')
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: RLS policies differ from expected active-member policies';
   END IF;
@@ -108,6 +153,10 @@ BEGIN
       AND p.prosecdef AND pg_get_userbyid(p.proowner)=current_user
       AND p.proconfig @> ARRAY['search_path=""']::text[]
       AND pg_get_triggerdef(t.oid,true) ILIKE '%AFTER INSERT%'
+      AND pg_get_triggerdef(t.oid,true) ILIKE '%FOR EACH ROW%'
+      AND p.prosrc ILIKE '%insert into public.organizations%'
+      AND p.prosrc ILIKE '%insert into public.organization_memberships%'
+      AND p.prosrc ILIKE '%new.id%'
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: auth.users trigger or trigger function differs';
   END IF;
@@ -117,8 +166,40 @@ BEGIN
     WHERE p.oid=to_regprocedure('public.is_active_org_member(uuid)')
       AND p.prosecdef AND pg_get_userbyid(p.proowner)=current_user
       AND p.proconfig @> ARRAY['search_path=""']::text[]
+      AND p.prosrc ILIKE '%public.organization_memberships%'
+      AND p.prosrc ILIKE '%auth.uid%'
+      AND p.prosrc ILIKE '%status%'
+      AND p.prosrc ILIKE '%active%'
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: active-membership function differs';
+  END IF;
+
+  -- Table ACLs must expose SELECT only to authenticated users; no
+  -- PUBLIC/anon access and no authenticated writes.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) acl
+    WHERE c.oid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+      AND (
+        (acl.grantee=0 AND acl.privilege_type<>'SELECT')
+        OR (acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon'))
+        OR (acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
+            AND acl.privilege_type<>'SELECT')
+      )
+  ) OR EXISTS (
+    SELECT 1
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) acl
+    WHERE c.oid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+      AND acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
+      AND acl.privilege_type<>'SELECT'
+  ) OR EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename IN ('organizations','organization_memberships')
+      AND policyname NOT IN ('organizations_select_active_member','organization_membership_select_self')
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: table ACLs or unexpected policies differ';
   END IF;
 
   IF EXISTS (
@@ -267,4 +348,9 @@ select
 from public.organizations organizations
 where organizations.created_by is not null
   and organizations.slug = 'personal-' || replace(organizations.created_by::text, '-', '')
+  and not exists (
+    select 1
+    from public.organization_memberships existing_membership
+    where existing_membership.user_id = organizations.created_by
+  )
 on conflict (organization_id, user_id) do nothing;
