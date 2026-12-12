@@ -36,8 +36,11 @@ async function sendPage(res, file) {
 }
 async function readJsonBody(req) {
   const raw = await readBody(req);
-  try { return JSON.parse(raw.toString('utf8')); }
-  catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
+  try {
+    const value = JSON.parse(raw.toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a JSON object.');
+    return value;
+  } catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
 }
 async function readBody(req) {
   const chunks = []; let size = 0;
@@ -83,7 +86,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/session/exchange') {
       const input = await readJsonBody(req);
-      const claims = verifyAccessToken(input.token, { secret: process.env.ACCESS_TOKEN_SECRET });
+      const claims = typeof input.token === 'string' && input.token.length <= 2048 ? verifyAccessToken(input.token, { secret: process.env.ACCESS_TOKEN_SECRET }) : null;
       if (!claims) return send(res, 401, { error: 'This access link is invalid or has expired. Request a fresh link.' });
       let entitlement;
       if (claims.subscriptionId) entitlement = await pool.query("SELECT s.stripe_subscription_id AS reference FROM subscriptions s JOIN subscription_entitlements e USING(stripe_subscription_id) WHERE s.stripe_subscription_id=$1 AND lower(s.customer_email)=lower($2) AND e.status='active' AND s.status IN ('active','trialing') AND (e.access_until IS NULL OR e.access_until > now())", [claims.subscriptionId, claims.email]);
