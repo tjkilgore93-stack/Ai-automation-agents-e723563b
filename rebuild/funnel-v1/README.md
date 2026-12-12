@@ -12,7 +12,7 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 1. Copy `.env.example` to `.env` and supply local/test credentials.
 2. Create an empty PostgreSQL database.
 3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`.
-4. Run `npm install`, `npm test`, and `npm start`.
+4. Run `npm ci`, `npm test`, and `npm start`.
 5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
 Never point preview at the legacy Render disk, production database, or live Stripe account.
@@ -36,6 +36,6 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - The public page supports one-time and subscription checkout; each option remains hidden until its corresponding Stripe price ID is configured. Final price and billing terms are shown in Stripe Checkout.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
 - Add Stripe test-mode and Resend delivery end-to-end tests, backup/restore drills, and a security review. PostgreSQL migration, transaction, webhook deduplication, entitlement, invoice snapshot, and stale-event integration tests run in CI against a disposable PostgreSQL 16 service.
-- A committed dependency lockfile and reproducible `npm ci` path are still required.
+- A committed `package-lock.json` and CI-verified reproducible `npm ci` installation path are in place.
 
 No production migration or deployment is included. The old Render service and disk remain untouched.
