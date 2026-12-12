@@ -42,13 +42,17 @@ The commands use `npx wrangler`; the first run may download Wrangler. If the loc
 
 ## D1 setup (manual, not performed)
 
-Create a D1 database named `hyperfya-funnel` in the intended Cloudflare account. Apply:
+The supplied Cloudflare configuration identifies the isolated Preview database as
+`hyperfya-funnel-preview` with ID
+`997e7344-50c6-4919-948a-00a97b655015`. The Pages Functions binding name is
+`HYPERFYA_DB`, matching the application code.
 
-```sh
-npx wrangler d1 migrations apply hyperfya-funnel --remote
-```
-
-Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by Cloudflare. Do not run the command until the account and database target have been confirmed.
+This ID has been recorded in the candidate Wrangler configuration, but it has
+not been independently verified against the intended Cloudflare account. No
+remote migration command is authorized or included here. Before any migration,
+verify the database identity in the Cloudflare account, inspect the complete
+migration set, confirm the Preview-only binding, and obtain explicit approval.
+Never use this Preview database as the Production database.
 
 ## Required Pages secrets and variables
 
