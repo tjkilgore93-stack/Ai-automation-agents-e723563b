@@ -51,12 +51,12 @@ trg AS (
              SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
              FROM aclexplode(COALESCE(
                (SELECT d.defaclacl FROM pg_default_acl d WHERE d.defaclrole=p.proowner
-                 AND d.defobjtype='f' AND d.defaclnamespace=0),
+                 AND d.defaclobjtype='f' AND d.defaclnamespace=0),
                acldefault('f',p.proowner))) a WHERE p.proacl IS NULL
              UNION ALL
              SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
              FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
-             WHERE p.proacl IS NULL AND d.defaclrole=p.proowner AND d.defobjtype='f'
+             WHERE p.proacl IS NULL AND d.defaclrole=p.proowner AND d.defaclobjtype='f'
                AND d.defaclnamespace=p.pronamespace
            ) x),
           '[]'::jsonb) AS effective_acl_set,
@@ -64,7 +64,7 @@ trg AS (
           (SELECT jsonb_agg(jsonb_build_object('schema',d.defaclnamespace,
                     'acl',d.defaclacl::text) ORDER BY d.defaclnamespace)
            FROM pg_default_acl d
-           WHERE d.defaclrole=p.proowner AND d.defobjtype='f'
+           WHERE d.defaclrole=p.proowner AND d.defaclobjtype='f'
              AND d.defaclnamespace IN (0,p.pronamespace)),
           '[]'::jsonb) AS matching_default_acl
  FROM pg_trigger t
