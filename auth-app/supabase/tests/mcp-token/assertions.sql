@@ -6,13 +6,17 @@ ALTER TABLE auth.users DISABLE TRIGGER auth_users_provision_personal_org;
 INSERT INTO auth.users(id,email) VALUES
  ('10000000-0000-0000-0000-000000000001','u1@test.invalid'),
  ('10000000-0000-0000-0000-000000000002','u2@test.invalid'),
- ('10000000-0000-0000-0000-000000000003','u3@test.invalid');
+ ('10000000-0000-0000-0000-000000000003','u3@test.invalid'),
+ ('10000000-0000-0000-0000-000000000005','u5@test.invalid');
 INSERT INTO public.organizations(id,name,slug,created_by) VALUES
  ('20000000-0000-0000-0000-000000000002','User 2 Personal','personal-10000000000000000000000000000002','10000000-0000-0000-0000-000000000002'),
- ('20000000-0000-0000-0000-000000000003','User 3 External','external-user-3','10000000-0000-0000-0000-000000000003');
+ ('20000000-0000-0000-0000-000000000003','User 3 External','external-user-3','10000000-0000-0000-0000-000000000003'),
+ ('20000000-0000-0000-0000-000000000005','User 5 Personal','personal-10000000000000000000000000000005','10000000-0000-0000-0000-000000000005'),
+ ('30000000-0000-0000-0000-000000000005','User 5 External','external-user-5','10000000-0000-0000-0000-000000000005');
 INSERT INTO public.organization_memberships(organization_id,user_id,role,status) VALUES
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','owner','active'),
- ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000003','member','active');
+ ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000003','member','active'),
+ ('30000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000005','member','active');
 ALTER TABLE auth.users ENABLE TRIGGER auth_users_provision_personal_org;
 
 CREATE TEMP TABLE backfill_counts(pass text PRIMARY KEY, organizations bigint, memberships bigint);
@@ -33,6 +37,10 @@ SELECT o.id,o.created_by,'owner','active'
 FROM public.organizations o
 WHERE o.created_by IS NOT NULL
  AND o.slug='personal-'||replace(o.created_by::text,'-','')
+ AND NOT EXISTS (
+   SELECT 1 FROM public.organization_memberships existing_membership
+   WHERE existing_membership.user_id=o.created_by
+ )
 ON CONFLICT(organization_id,user_id) DO NOTHING;
 INSERT INTO backfill_counts VALUES ('after_pass_1',
  (SELECT count(*) FROM public.organizations),(SELECT count(*) FROM public.organization_memberships));
@@ -51,6 +59,10 @@ SELECT o.id,o.created_by,'owner','active'
 FROM public.organizations o
 WHERE o.created_by IS NOT NULL
  AND o.slug='personal-'||replace(o.created_by::text,'-','')
+ AND NOT EXISTS (
+   SELECT 1 FROM public.organization_memberships existing_membership
+   WHERE existing_membership.user_id=o.created_by
+ )
 ON CONFLICT(organization_id,user_id) DO NOTHING;
 INSERT INTO backfill_counts VALUES ('after_pass_2',
  (SELECT count(*) FROM public.organizations),(SELECT count(*) FROM public.organization_memberships));
@@ -104,6 +116,20 @@ BEGIN
           AND user_id='10000000-0000-0000-0000-000000000002'
           AND role='owner' AND status='active') <> 1 THEN
    RAISE EXCEPTION 'User 2 pre-seeded organization/membership changed';
+ END IF;
+ IF (SELECT count(*) FROM public.organizations
+     WHERE id='20000000-0000-0000-0000-000000000005'
+       AND slug='personal-'||replace('10000000-0000-0000-0000-000000000005','-','')) <> 1
+    OR (SELECT count(*) FROM public.organization_memberships
+        WHERE organization_id='20000000-0000-0000-0000-000000000005'
+          AND user_id='10000000-0000-0000-0000-000000000005') <> 0
+    OR (SELECT count(*) FROM public.organization_memberships
+        WHERE organization_id='30000000-0000-0000-0000-000000000005'
+          AND user_id='10000000-0000-0000-0000-000000000005'
+          AND role='member' AND status='active') <> 1
+    OR (SELECT count(*) FROM public.organization_memberships
+        WHERE user_id='10000000-0000-0000-0000-000000000005') <> 1 THEN
+   RAISE EXCEPTION 'User 5 existing external membership/personal-org invariant failed';
  END IF;
 END $$;
 
