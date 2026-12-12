@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStripeCheckout, sendResendEmail } from '../src/providers.js';
+import { createStripeCheckout, createStripeBillingPortal, sendResendEmail } from '../src/providers.js';
 
 test('Stripe Checkout uses testable form contract, auth, and idempotency', async () => {
   let request;
@@ -63,4 +63,22 @@ test('Resend provider failures are surfaced for outbox retry', async () => {
     idempotencyKey: 'course-access:cs_preview_2',
     fetchImpl: async () => ({ ok: false, status: 429, async json() { return { message: 'rate limited' }; } })
   }), /HTTP 429/);
+});
+
+test('Stripe billing portal is created for the authenticated customer and returns to account', async () => {
+  let request;
+  const url = await createStripeBillingPortal({
+    customerId: 'cus_test_123', returnUrl: 'https://preview.example.test/account',
+    secretKey: 'sk_test_preview',
+    fetchImpl: async (target, options) => {
+      request = { target, options };
+      return { ok: true, async json() { return { url: 'https://billing.stripe.test/session' }; } };
+    }
+  });
+  assert.equal(url, 'https://billing.stripe.test/session');
+  assert.equal(request.target, 'https://api.stripe.com/v1/billing_portal/sessions');
+  assert.equal(request.options.headers.Authorization, 'Bearer sk_test_preview');
+  const form = new URLSearchParams(request.options.body);
+  assert.equal(form.get('customer'), 'cus_test_123');
+  assert.equal(form.get('return_url'), 'https://preview.example.test/account');
 });
