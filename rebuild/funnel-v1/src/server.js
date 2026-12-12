@@ -103,6 +103,8 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true, email: result.rows[0].customer_email, expiresAt: result.rows[0].expires_at, orderId: result.rows[0].order_id, subscriptionId: result.rows[0].stripe_subscription_id });
     }
     if (req.method === 'POST' && url.pathname === '/api/session/logout') {
+      const origin = req.headers.origin;
+      if (origin && origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'Cross-origin sign-out requests are not allowed.' });
       const session = parseCookies(req.headers.cookie)[sessionCookie];
       if (session) await pool.query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [hashSession(session)]);
       res.setHeader('Set-Cookie', sessionCookie + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
@@ -154,4 +156,4 @@ const server = createServer(async (req, res) => {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   server.listen(port, () => console.log(`Hyperfya replacement listening on ${port}`));
 }
-export { server };
+export { server, pool };
