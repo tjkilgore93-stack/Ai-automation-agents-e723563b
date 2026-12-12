@@ -88,6 +88,8 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
       const subscriptionExchange = await fetch(base + '/api/session/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: subscriptionToken }) });
       assert.equal(subscriptionExchange.status, 200);
       const subscriptionCookie = subscriptionExchange.headers.get('set-cookie').split(';')[0];
+      const crossOriginBilling = await fetch(base + '/api/customer/billing-portal', { method: 'POST', headers: { Cookie: subscriptionCookie, Origin: 'https://attacker.example' } });
+      assert.equal(crossOriginBilling.status, 403);
       const nativeFetch = globalThis.fetch;
       let billingRequest;
       globalThis.fetch = async (target, options) => {
