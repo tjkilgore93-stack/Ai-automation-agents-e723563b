@@ -13,18 +13,29 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 2. Create an empty PostgreSQL database.
 3. Apply `migrations/001_initial.sql`.
 4. Run `npm ci`, `npm test`, and `npm start`.
+5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
 Never point preview at the legacy Render disk, production database, or live Stripe account.
 
 ## Implemented foundation
+- Black-and-gold responsive landing, checkout-return, and purchase-access pages.
+- Stripe Checkout endpoint with required request idempotency key.
 - Raw-body Stripe signature verification with timestamp tolerance.
 - Durable webhook-event deduplication in PostgreSQL transactions.
-- Payment-status-gated order and entitlement creation.
+- Payment-status-gated one-time order and entitlement creation.
 - Delayed payment success/failure event handling.
-- Durable email outbox with atomic worker claims and retry state.
-- Checkout request idempotency key requirement.
-- Consent-aware lead capture.
-- Signed, expiring, order-specific access tokens.
+- Full-refund and dispute entitlement revocation; partial refunds do not automatically revoke full access.
+- Durable email outbox with atomic worker claims, lease recovery, retries, and provider idempotency keys.
+- Purchase-bound signed access links with a 24-hour expiry and server-side entitlement verification.
+- Consent-purpose capture for marketing leads.
+- Basic security response headers and bounded request-body reads.
 
 ## Not yet release-ready
-The replacement still requires browser/UI integration, authenticated customer account flows, operational monitoring, real PostgreSQL integration tests, Stripe test-mode end-to-end tests, Resend delivery tests, backup/restore drills, and security review. No production migration or deployment is included.
+- Customer passwordless account/session management is not implemented; purchase access currently uses expiring email links.
+- Subscription lifecycle handling is incomplete: event records and subscription state are stored, but subscription entitlements, invoice reconciliation, customer identity mapping, and cancellation/access policy need completion.
+- The public product page currently has one-time checkout only; price IDs and copy must be configured for the actual offer.
+- Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
+- Add real PostgreSQL transaction/integration tests, Stripe test-mode end-to-end tests, Resend delivery tests, backup/restore drills, and a security review.
+- A committed dependency lockfile and reproducible `npm ci` path are still required.
+
+No production migration or deployment is included. The old Render service and disk remain untouched.
