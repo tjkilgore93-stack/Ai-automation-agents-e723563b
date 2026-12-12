@@ -25,16 +25,20 @@ jobs:
       run:
         working-directory: auth-app
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Runtime contract tests
         run: npm run test:runtime
       - name: Workspace authorization tests
         run: npm run test:workspace
+      - name: Organization access tests
+        run: npm run test:organizations
+      - name: API identity route tests
+        run: npm run test:me
       - name: Auth failure classification tests
         run: npm run test:auth
       - name: Type-check

@@ -50,9 +50,24 @@ npm test
 - GitHub JavaScript actions use the Node.js 24-compatible major releases.
 - The release workflow runs verification and attempts `npm publish` only when the package is not marked `private`. Private repositories therefore verify successfully without publishing to npm.
 
+## Hyperfya preview release controller
+
+Run **Hyperfya Preview Release Controller** manually from the Actions tab or let it run on a matching pull request targeting `main`. It is intentionally build-and-evidence only:
+
+- validates `release/registry.json` and the fail-closed safety rules;
+- installs from the root npm lockfile, runs root tests, and builds static landing assets;
+- checks Auth app prerequisites without installing dependencies when its lockfile is absent;
+- uploads the static build and a release manifest tied to the exact source commit.
+
+It does **not** deploy a preview, run D1 migrations, access customer data, read secret values, resume Render, change DNS, or deploy to production. Auth and Pages targets remain blocked until their documented prerequisites are resolved. Production deployment and migrations are disabled in the registry.
+
+## Cloudflare Pages deployment
+
+The separate **Deploy Cloudflare Pages** workflow currently downloads the Pages configuration, applies remote D1 migrations, and deploys the `hyperfya-funnel-preview` project. It is **not** called by the Hyperfya Preview Release Controller. Do not treat it as a safe build-only workflow: the remote migration step and placeholder D1 database ID must be resolved in a separately reviewed change before using it as part of an automated release path. Keep runtime secrets such as Stripe and Resend credentials in provider secret stores, not in GitHub or this repository.
+
 ## Browser form handling
 
-The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite is run with `npm test`.
+The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite, including release-registry safety and email-validation regression coverage, is run with `npm test`.
 
 ## Hyperfy product architecture (planned)
 
