@@ -59,7 +59,7 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
+        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
         "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
         "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision.",
         "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
@@ -101,7 +101,7 @@
       "requiredEnvironmentVariableNames": [],
       "migrationMode": "none",
       "blockers": [
-        "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
+        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
         "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
       ]
     },
