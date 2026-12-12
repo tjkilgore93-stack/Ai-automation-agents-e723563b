@@ -14,10 +14,12 @@ export function verifyStripeSignature(rawBody, header, secret, nowSeconds = Math
   });
 }
 
-export function createAccessToken({ orderId, email, expiresAt }, secret) {
+export function createAccessToken({ orderId, subscriptionId, email, expiresAt }, secret) {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error('ACCESS_TOKEN_SECRET must contain at least 32 bytes.');
-  if (!orderId || !email || !Number.isInteger(expiresAt)) throw new TypeError('A purchase order, email, and integer expiry are required.');
-  const payload = Buffer.from(JSON.stringify({ orderId, email: email.trim().toLowerCase(), expiresAt })).toString('base64url');
+  const hasOrder = typeof orderId === 'string' && orderId.length > 0;
+  const hasSubscription = typeof subscriptionId === 'string' && subscriptionId.length > 0;
+  if (hasOrder === hasSubscription || !email || !Number.isInteger(expiresAt)) throw new TypeError('Exactly one purchase or subscription reference, an email, and an integer expiry are required.');
+  const payload = Buffer.from(JSON.stringify({ ...(hasOrder ? { orderId } : { subscriptionId }), email: email.trim().toLowerCase(), expiresAt })).toString('base64url');
   const signature = createHmac('sha256', secret).update(payload).digest('base64url');
   return payload + '.' + signature;
 }
@@ -32,7 +34,9 @@ export function verifyAccessToken(token, { secret, nowSeconds = Math.floor(Date.
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
   try {
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!claims.orderId || !claims.email || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= nowSeconds) return null;
+    const hasOrder = typeof claims.orderId === 'string' && claims.orderId.length > 0;
+    const hasSubscription = typeof claims.subscriptionId === 'string' && claims.subscriptionId.length > 0;
+    if (hasOrder === hasSubscription || !claims.email || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= nowSeconds) return null;
     return claims;
   } catch { return null; }
 }
