@@ -65,27 +65,34 @@ BEGIN
     WHERE c.conrelid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
       AND (
         (c.conname='organizations_name_check' AND
-          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%char_length(name)%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%1%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%120%'))
+          pg_get_expr(c.conbin,c.conrelid) !~* 'char_length\\(name\\).*>= 1.*char_length\\(name\\).*<= 120')
         OR (c.conname='organizations_slug_check' AND
-          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%char_length(slug)%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%3%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%120%'))
+          pg_get_expr(c.conbin,c.conrelid) !~* 'slug IS NULL.*char_length\\(slug\\).*>= 3.*char_length\\(slug\\).*<= 120')
         OR (c.conname='organization_memberships_role_check' AND
-          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%owner%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%admin%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%member%'))
+          pg_get_expr(c.conbin,c.conrelid) !~* 'role = ANY.*owner.*admin.*member')
         OR (c.conname='organization_memberships_status_check' AND
-          (pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%active%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%invited%'
-           OR pg_get_expr(c.conbin,c.conrelid) NOT ILIKE '%suspended%'))
+          pg_get_expr(c.conbin,c.conrelid) !~* 'status = ANY.*active.*invited.*suspended')
+        OR (c.conname='organizations_pkey' AND c.conkey <>
+          ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='id')]::smallint[])
+        OR (c.conname='organizations_slug_key' AND c.conkey <>
+          ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='slug')]::smallint[])
+        OR (c.conname='organization_memberships_pkey' AND c.conkey <>
+          ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='id')]::smallint[])
+        OR (c.conname='organization_memberships_organization_id_user_id_key' AND c.conkey <>
+          ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='organization_id'),
+                (SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='user_id')]::smallint[])
         OR (c.conname='organizations_created_by_fkey' AND
-          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'r'))
+          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'r'
+           OR c.conkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='created_by')]::smallint[]
+           OR c.confkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.confrelid AND attname='id')]::smallint[]))
         OR (c.conname='organization_memberships_organization_id_fkey' AND
-          (c.confrelid<>'public.organizations'::regclass OR c.confdeltype<>'c'))
+          (c.confrelid<>'public.organizations'::regclass OR c.confdeltype<>'c'
+           OR c.conkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='organization_id')]::smallint[]
+           OR c.confkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.confrelid AND attname='id')]::smallint[]))
         OR (c.conname='organization_memberships_user_id_fkey' AND
-          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'c'))
+          (c.confrelid<>'auth.users'::regclass OR c.confdeltype<>'c'
+           OR c.conkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='user_id')]::smallint[]
+           OR c.confkey<>ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.confrelid AND attname='id')]::smallint[]))
       )
   ) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: constraint definitions differ';
