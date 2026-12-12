@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  deployments: write
 
 concurrency:
   group: hyperfya-auth-preview
@@ -24,13 +23,19 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: |
           missing=0
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::CLOUDFLARE_API_TOKEN is not configured"; missing=1; fi
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::error::CLOUDFLARE_ACCOUNT_ID is not configured"; missing=1; fi
           if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then echo "::error::NEXT_PUBLIC_SUPABASE_URL is not configured"; missing=1; fi
           if [ -z "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ]; then echo "::error::NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not configured"; missing=1; fi
-          exit "$missing"
+          if [ -z "$NEXT_PUBLIC_SITE_URL" ]; then echo "::error::NEXT_PUBLIC_SITE_URL is not configured"; missing=1; fi
+          if [ "$missing" -eq 0 ]; then
+            node -e 'const value = process.env.NEXT_PUBLIC_SITE_URL; let url; try { url = new URL(value); } catch { console.error("::error::NEXT_PUBLIC_SITE_URL must be a valid HTTPS origin"); process.exit(1); } if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash || value.endsWith("/")) { console.error("::error::NEXT_PUBLIC_SITE_URL must be an HTTPS origin with no path, query, fragment, or trailing slash"); process.exit(1); }'
+          else
+            exit 1
+          fi
 
   deploy:
     needs: preflight
