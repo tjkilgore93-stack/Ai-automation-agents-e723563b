@@ -117,6 +117,37 @@ test("duplicate webhook retries email with the same idempotency key without a se
   }
 });
 
+
+test("concurrent deliveries produce one D1 event claim and use a shared provider idempotency key", async () => {
+  const db = makeDatabase();
+  const event = {
+    id: "evt_checkout_race",
+    type: "checkout.session.completed",
+    created: Math.floor(Date.now() / 1000),
+    data: { object: { id: "cs_checkout_race", mode: "payment", customer_email: "buyer@example.com" } }
+  };
+  const originalFetch = globalThis.fetch;
+  const deliveries = [];
+  globalThis.fetch = async (_url, options) => {
+    deliveries.push(options.headers["Idempotency-Key"]);
+    return new Response(JSON.stringify({ id: "email_test" }), { status: 200 });
+  };
+  try {
+    const responses = await Promise.all([
+      onRequest({ request: makeEventRequest(event, "whsec_test_secret"), env: makeEnv(db) }),
+      onRequest({ request: makeEventRequest(event, "whsec_test_secret"), env: makeEnv(db) })
+    ]);
+    assert.deepEqual(responses.map((response) => response.status), [200, 200]);
+    assert.equal(db.batches.length, 2);
+    assert.equal(db.processed.size, 1);
+    const claims = db.batches.map((batch) => batch[0]);
+    assert.equal(claims.filter((claim) => claim.sql.includes("INSERT OR IGNORE INTO processed_webhook_events")).length, 2);
+    assert.deepEqual(deliveries, ["course-access/cs_checkout_race", "course-access/cs_checkout_race"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("request body limit is enforced by UTF-8 byte size, not JavaScript character count", async () => {
   const payload = JSON.stringify({ value: "é".repeat(50_050) });
   assert.ok(payload.length < 100_000);
