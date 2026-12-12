@@ -21,7 +21,7 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM public.organization_memberships WHERE organization_id=org_id AND user_id=NEW.id) THEN
    RAISE EXCEPTION 'trigger writes not visible before marker';
  END IF;
- marker:=nextval('seq_trigger_marker');
+ marker:=nextval('pg_temp.seq_trigger_marker');
  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='injected trigger failure after writes';
 END $$;
 DROP TRIGGER auth_users_provision_personal_org ON auth.users;
@@ -30,12 +30,12 @@ CREATE TRIGGER auth_users_provision_personal_org AFTER INSERT ON auth.users
 DO $$
 DECLARE before_marker bigint; after_marker bigint; state text;
 BEGIN
- before_marker:=nextval('seq_trigger_marker');
+ before_marker:=nextval('pg_temp.seq_trigger_marker');
  BEGIN
    INSERT INTO auth.users(id,email) VALUES('40000000-0000-0000-0000-000000000001','rollback-trigger@test.invalid');
  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS state=RETURNED_SQLSTATE;
  END;
- after_marker:=last_value FROM seq_trigger_marker;
+ SELECT last_value INTO after_marker FROM pg_temp.seq_trigger_marker;
  IF state IS DISTINCT FROM 'P0001' THEN RAISE EXCEPTION 'trigger failure state %, expected P0001',state; END IF;
  IF after_marker<=before_marker THEN RAISE EXCEPTION 'trigger marker did not advance'; END IF;
  IF EXISTS(SELECT 1 FROM auth.users WHERE id='40000000-0000-0000-0000-000000000001')

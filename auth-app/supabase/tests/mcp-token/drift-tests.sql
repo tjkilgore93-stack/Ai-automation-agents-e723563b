@@ -40,11 +40,26 @@ trg AS (
         pg_get_userbyid(p.proowner) AS function_owner,p.prosecdef,p.proconfig,
         pg_get_functiondef(p.oid) AS function_definition,
         COALESCE(
-          (SELECT jsonb_agg(jsonb_build_object('grantor',x.grantor,'grantee',x.grantee,
+          (SELECT jsonb_agg(DISTINCT jsonb_build_object('grantor',x.grantor,'grantee',x.grantee,
                     'privilege',x.privilege_type,'grantable',x.is_grantable)
-                    ORDER BY x.grantor,x.grantee,x.privilege_type,x.is_grantable)
-           FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) x),
-          '[]'::jsonb) AS explicit_acl_expansion,
+                    ORDER BY jsonb_build_object('grantor',x.grantor,'grantee',x.grantee,
+                    'privilege',x.privilege_type,'grantable',x.is_grantable))
+           FROM (
+             SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
+             FROM aclexplode(p.proacl) a WHERE p.proacl IS NOT NULL
+             UNION ALL
+             SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
+             FROM aclexplode(COALESCE(
+               (SELECT d.defaclacl FROM pg_default_acl d WHERE d.defaclrole=p.proowner
+                 AND d.defobjtype='f' AND d.defaclnamespace=0),
+               acldefault('f',p.proowner))) a WHERE p.proacl IS NULL
+             UNION ALL
+             SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
+             FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+             WHERE p.proacl IS NULL AND d.defaclrole=p.proowner AND d.defobjtype='f'
+               AND d.defaclnamespace=p.pronamespace
+           ) x),
+          '[]'::jsonb) AS effective_acl_set,
         COALESCE(
           (SELECT jsonb_agg(jsonb_build_object('schema',d.defaclnamespace,
                     'acl',d.defaclacl::text) ORDER BY d.defaclnamespace)
@@ -55,7 +70,7 @@ trg AS (
  FROM pg_trigger t
  JOIN pg_proc p ON p.oid=t.tgfoid
  JOIN pg_namespace n ON n.oid=p.pronamespace
- WHERE t.tgrelid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+ WHERE t.tgrelid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass,'auth.users'::regclass)
    AND NOT t.tgisinternal
  ORDER BY t.tgname
 )
