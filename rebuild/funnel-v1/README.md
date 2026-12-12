@@ -31,6 +31,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Hashed customer sessions in PostgreSQL, delivered only through Secure, HttpOnly, SameSite cookies; sessions expire after 30 days and entitlement state is rechecked on every session read.
 - Customer sign-out revokes the stored session; raw session and access-link tokens are not stored in the database.
 - Customers can request a fresh sign-in link by email; responses do not reveal whether an account exists, and resend requests are rate-limited.
+- Authenticated subscription customers can open the Stripe Billing Portal to manage payment methods and cancellation settings; the portal route rechecks active subscription entitlement and request origin.
 - The outbox worker prunes long-expired sessions and stale rate-limit buckets when run.
 - Consent-purpose capture for marketing leads.
 - PostgreSQL-backed per-email request limits: five checkout attempts per hour and three lead submissions per day, with `429` responses and `Retry-After` guidance; only SHA-256 email-derived bucket keys are stored.
