@@ -97,7 +97,7 @@ async function courseTokenFor(env, email, sessionId, expiresAt) {
   if (!configured(env, "COURSE_ACCESS_SECRET") || encoder.encode(env.COURSE_ACCESS_SECRET).length < 32) {
     throw httpError(503, "Course access is not configured.");
   }
-  const payload = `${email.toLowerCase()}\\n${sessionId}\\n${expiresAt}`;
+  const payload = `${email.toLowerCase()}\n${sessionId}\n${expiresAt}`;
   return `${expiresAt}.${await hmacHex(env.COURSE_ACCESS_SECRET, payload)}`;
 }
 
