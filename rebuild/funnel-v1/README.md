@@ -32,7 +32,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 
 ## Not yet release-ready
 - Customer passwordless account/session management is not implemented; purchase access currently uses expiring email links.
-- Subscription lifecycle handling is incomplete: event records and subscription state are stored, but subscription entitlements, invoice reconciliation, customer identity mapping, and cancellation/access policy need completion.
+- Subscription lifecycle events now upsert ordered subscription state and create separate active/revoked subscription entitlements; cancellation-at-period-end and invoice events are recorded. Invoice reconciliation, billing grace policy, customer identity mapping, and subscription-specific customer access still need completion.
 - The public product page currently has one-time checkout only; price IDs and copy must be configured for the actual offer.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
 - Add real PostgreSQL transaction/integration tests, Stripe test-mode end-to-end tests, Resend delivery tests, backup/restore drills, and a security review.
