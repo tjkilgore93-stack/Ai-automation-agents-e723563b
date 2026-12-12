@@ -1,0 +1,83 @@
+name: MCP and organization foundation isolation (PostgreSQL 16)
+
+on:
+  push:
+    branches:
+      - feat/stage1-mcp-isolation-harness
+    paths:
+      - 'auth-app/supabase/tests/mcp-token/**'
+      - 'auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql'
+      - '.github/workflows/mcp-token-isolation-ci.yml'
+  pull_request:
+    branches:
+      - feat/hyperfya-auth-vinext-preview
+    paths:
+      - 'auth-app/supabase/tests/mcp-token/**'
+      - 'auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql'
+      - '.github/workflows/mcp-token-isolation-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-token-isolation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  postgres16:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: stage1-ephemeral-only
+          POSTGRES_DB: stage1_control
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d stage1_control"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:stage1-ephemeral-only@localhost:5432/stage1_control
+      ARTIFACT_DIR: stage1-artifacts
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Initialize evidence directory
+        run: mkdir -p stage1-artifacts
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql --version
+          psql "$DATABASE_URL" -X -Atqc 'SHOW server_version' 
+      - name: Verify harness files and executable bits
+        run: |
+          bash -n auth-app/supabase/tests/mcp-token/concurrency.sh
+          bash -n auth-app/supabase/tests/mcp-token/run.sh
+          bash -n auth-app/supabase/tests/mcp-token/run-drift-suite.sh
+          test -s auth-app/supabase/tests/mcp-token/bootstrap.sql
+          test -s auth-app/supabase/tests/mcp-token/assertions.sql
+          test -s auth-app/supabase/tests/mcp-token/force-rls-claims.sql
+          test -s auth-app/supabase/tests/mcp-token/drift-tests.sql
+          test -x auth-app/supabase/tests/mcp-token/concurrency.sh
+          test -x auth-app/supabase/tests/mcp-token/run.sh
+          test -x auth-app/supabase/tests/mcp-token/run-drift-suite.sh
+          test -s .github/workflows/mcp-token-isolation-ci.yml
+      - name: Run isolated PostgreSQL 16 suites
+        run: auth-app/supabase/tests/mcp-token/run.sh
+      - name: Upload raw logs, SQLSTATE traces, and catalog snapshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage1-postgresql16-evidence-${{ github.run_id }}
+          path: stage1-artifacts/
+          if-no-files-found: error
+          retention-days: 30
