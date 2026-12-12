@@ -96,6 +96,35 @@ const server = createServer(async (req, res) => {
       res.setHeader('Set-Cookie', sessionCookie + '=' + session + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + sessionLifetimeSeconds);
       return send(res, 200, { ok: true, email: claims.email, expiresAt });
     }
+    if (req.method === 'POST' && url.pathname === '/api/access/resend') {
+      const input = await readJsonBody(req);
+      const email = String(input.email || '').trim().toLowerCase();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
+      const resendLimit = await consumeRateLimit(pool, { key: hashSession('access-resend:' + email), limit: 3, windowSeconds: 3600 });
+      if (!resendLimit.allowed) { res.setHeader('Retry-After', String(resendLimit.retryAfterSeconds)); return send(res, 429, { error: 'Too many access-link requests. Try again later.' }); }
+      const active = await pool.query(
+        `SELECT kind,order_id,subscription_id,customer_email FROM (
+           SELECT 'purchase'::text AS kind,o.id AS order_id,NULL::text AS subscription_id,o.customer_email,o.created_at AS sort_at
+           FROM orders o JOIN entitlements e ON e.order_id=o.id
+           WHERE lower(o.customer_email)=lower($1) AND o.status='paid' AND e.status='active'
+           UNION ALL
+           SELECT 'subscription'::text,NULL::uuid,s.stripe_subscription_id,s.customer_email,s.updated_at
+           FROM subscriptions s JOIN subscription_entitlements e USING(stripe_subscription_id)
+           WHERE lower(s.customer_email)=lower($1) AND s.status IN ('active','trialing') AND e.status='active' AND (e.access_until IS NULL OR e.access_until > now())
+         ) eligible ORDER BY sort_at DESC LIMIT 1`,
+        [email]
+      );
+      if (active.rowCount) {
+        const record = active.rows[0];
+        const template = record.kind === 'subscription' ? 'subscription-access' : 'course-access';
+        const payload = record.kind === 'subscription' ? { subscriptionId: record.subscription_id } : { orderId: record.order_id };
+        await pool.query(
+          'INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,$3,$4::jsonb)',
+          ['access-resend:' + randomBytes(16).toString('hex'), record.customer_email, template, JSON.stringify(payload)]
+        );
+      }
+      return send(res, 202, { ok: true, message: 'If an active purchase or subscription matches that email, a fresh access link will be sent.' });
+    }
     if (req.method === 'GET' && url.pathname === '/api/session') {
       const session = parseCookies(req.headers.cookie)[sessionCookie];
       if (!session) return send(res, 401, { error: 'No active customer session.' });
