@@ -14,6 +14,7 @@ jobs:
   deploy:
     name: Build and deploy the isolated Preview Pages site
     runs-on: ubuntu-latest
+    environment: cloudflare-preview
     timeout-minutes: 20
     steps:
       - name: Require the reviewed main branch
@@ -28,12 +29,27 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the dispatched commit is the current main tip
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          git -c safe.directory="$GITHUB_WORKSPACE" fetch origin main
+          MAIN_SHA=$(git rev-parse origin/main)
+          test "$SOURCE_SHA" = "$MAIN_SHA" || {
+            echo "Preview deployment requires the current tip of main."
+            echo "dispatched=$SOURCE_SHA"
+            echo "main=$MAIN_SHA"
+            exit 1
+          }
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 22.16.0
           cache: npm
 
       - name: Validate Cloudflare credentials
@@ -51,13 +67,24 @@ jobs:
           }
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate release registry
+        run: npm run validate:release
 
       - name: Run tests
         run: npm test
 
       - name: Build static site
         run: npm run build
+
+      - name: Preserve build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudflare-pages-preview-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
       # Remote D1 migrations are intentionally excluded. Preview and Production
       # database IDs must be independently verified and migrated as a separate,
