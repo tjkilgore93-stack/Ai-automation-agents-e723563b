@@ -68,7 +68,7 @@
     {
       "id": "landing-pages",
       "name": "Hyperfya static landing pages",
-      "status": "discovered",
+      "status": "verified",
       "source": {
         "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
         "ref": "main",
@@ -90,20 +90,17 @@
         "provider": "cloudflare-pages",
         "projectName": "hyperfya-funnel-preview",
         "environment": "preview",
-        "readiness": "blocked",
-        "deployEnabled": false
+        "readiness": "verified",
+        "deployEnabled": true
       },
       "preview": {
-        "enabled": false,
+        "enabled": true,
         "provider": "cloudflare-pages",
         "target": "hyperfya-funnel-preview"
       },
       "requiredEnvironmentVariableNames": [],
       "migrationMode": "none",
-      "blockers": [
-        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
-        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
-      ]
+      "blockers": []
     },
     {
       "id": "auth-app",
