@@ -11,7 +11,7 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   try {
-    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql']) {
+    for (const name of ['001_initial.sql', '002_subscription_entitlements.sql', '003_invoice_reconciliation.sql', '004_customer_sessions.sql']) {
       const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
       await pool.query(sql);
     }
@@ -34,6 +34,21 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
     assert.equal(Number(snapshot.rows[0].amount_due), 4900);
     assert.equal(snapshot.rows[0].attempt_count, 1);
     assert.ok(snapshot.rows[0].next_payment_attempt);
+
+    const sessionHash = 'a'.repeat(64);
+    const accessHash = 'b'.repeat(64);
+    const createdSession = await pool.query(
+      'INSERT INTO customer_sessions(token_hash,access_token_hash,customer_email,order_id,expires_at) VALUES($1,$2,$3,(SELECT id FROM orders WHERE checkout_session_id=$4),now()+interval \'1 day\') RETURNING id',
+      [sessionHash, accessHash, 'buyer@example.com', 'cs_' + suffix]
+    );
+    assert.equal(createdSession.rowCount, 1);
+    await assert.rejects(
+      pool.query(
+        'INSERT INTO customer_sessions(token_hash,access_token_hash,customer_email,order_id,expires_at) VALUES($1,$2,$3,(SELECT id FROM orders WHERE checkout_session_id=$4),now()+interval \'1 day\')',
+        ['c'.repeat(64), accessHash, 'buyer@example.com', 'cs_' + suffix]
+      ),
+      (error) => error.code === '23505'
+    );
 
     const stale = { id: 'evt_sub_stale_' + suffix, type: 'customer.subscription.updated', created: 1800000005, data: { object: { id: 'sub_' + suffix, customer: 'cus_' + suffix, status: 'past_due', current_period_end: 1800001000, metadata: { customer_email: 'subscriber@example.com' } } } };
     await processStripeEvent(pool, stale);
