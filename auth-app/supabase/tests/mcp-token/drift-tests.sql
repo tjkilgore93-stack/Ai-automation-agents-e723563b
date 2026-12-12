@@ -88,5 +88,7 @@ $$;
 -- migration attempt. The shell runner compares canonical JSON bytes and fails
 -- closed if either snapshot is missing or differs.
 \if :{?snapshot_path}
-\copy (SELECT public.harness_catalog_snapshot()) TO :'snapshot_path'
+\pset format unaligned
+\pset tuples_only on
+SELECT public.harness_catalog_snapshot() \g :snapshot_path
 \endif

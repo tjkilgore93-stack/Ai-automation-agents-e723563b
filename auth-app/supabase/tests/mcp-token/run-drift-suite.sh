@@ -22,10 +22,16 @@ for scenario in missing_column unexpected_column wrong_type wrong_nullability mi
  esac
  psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/drift-tests.sql" -v snapshot_path="$OUT/$scenario-before.json" >"$OUT/$scenario-before.log" 2>&1
  set +e
- psql "$url" -X -v ON_ERROR_STOP=1 -f "$MIGRATION" >"$OUT/$scenario-migration.log" 2>&1
+ psql "$url" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$MIGRATION" >"$OUT/$scenario-migration.log" 2>&1
  status=$?
  set -e
- if [[ "$status" -eq 0 ]]; then echo "$scenario: migration accepted drift" | tee -a "$OUT/drift-failures.log"; exit 1; fi
  psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/drift-tests.sql" -v snapshot_path="$OUT/$scenario-after.json" >"$OUT/$scenario-after.log" 2>&1
+ if [[ "$status" -eq 0 ]]; then echo "$scenario: migration accepted drift (expected fail-closed rejection)" | tee -a "$OUT/drift-failures.log"; exit 1; fi
+ if [[ ! -s "$OUT/$scenario-before.json" || ! -s "$OUT/$scenario-after.json" ]]; then echo "$scenario: missing catalog snapshot" | tee -a "$OUT/drift-failures.log"; exit 1; fi
  cmp -s "$OUT/$scenario-before.json" "$OUT/$scenario-after.json" || { echo "$scenario: catalog changed after failed migration" | tee -a "$OUT/drift-failures.log"; exit 1; }
+ case "$scenario" in
+  missing_column) grep -q '42703' "$OUT/$scenario-migration.log" || { echo "$scenario: expected SQLSTATE 42703" | tee -a "$OUT/drift-failures.log"; exit 1; } ;;
+  missing_unique) grep -q '42P10' "$OUT/$scenario-migration.log" || { echo "$scenario: expected SQLSTATE 42P10" | tee -a "$OUT/drift-failures.log"; exit 1; } ;;
+  *) grep -q '55000' "$OUT/$scenario-migration.log" || { echo "$scenario: expected explicit drift SQLSTATE 55000, got another failure" | tee -a "$OUT/drift-failures.log"; exit 1; } ;;
+ esac
 done
