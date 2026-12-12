@@ -120,6 +120,24 @@ test("duplicate webhook retries email with the same idempotency key without a se
 
 test("concurrent deliveries produce one D1 event claim and use a shared provider idempotency key", async () => {
   const db = makeDatabase();
+  let reads = 0;
+  let releaseReads;
+  const readBarrier = new Promise((resolve) => { releaseReads = resolve; });
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("FROM processed_webhook_events")) {
+      const originalFirst = statement.first.bind(statement);
+      statement.first = async () => {
+        const snapshot = await originalFirst();
+        reads += 1;
+        if (reads === 2) releaseReads();
+        await readBarrier;
+        return snapshot;
+      };
+    }
+    return statement;
+  };
   const event = {
     id: "evt_checkout_race",
     type: "checkout.session.completed",
