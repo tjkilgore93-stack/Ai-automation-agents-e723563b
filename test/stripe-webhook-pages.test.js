@@ -58,6 +58,57 @@ function makeEnv(db) {
   };
 }
 
+
+function makeCourseToken(email, sessionId, expiresAt, secret) {
+  const payload = `${email.toLowerCase()}\\n${sessionId}\\n${expiresAt}`;
+  const signature = createHmac("sha256", secret).update(payload).digest("hex");
+  return `${expiresAt}.${signature}`;
+}
+
+test("course access requires an unexpired token bound to the exact purchased session", async () => {
+  const secret = "course-access-secret-at-least-32-bytes-long";
+  const sessionId = "cs_test_session123";
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+  const token = makeCourseToken("buyer@example.com", sessionId, expiresAt, secret);
+  const env = {
+    COURSE_ACCESS_SECRET: secret,
+    HYPERFYA_DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              async first() {
+                assert.match(sql, /WHERE session_id = \\? AND email = \\?/);
+                assert.deepEqual(values, [sessionId, "buyer@example.com"]);
+                return { product: "AI Agent Automation Bootcamp" };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await onRequest({
+    request: new Request(`https://preview.example.com/api/course-access?email=buyer%40example.com&session_id=${sessionId}&token=${token}`),
+    env
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).ok, true);
+
+  const wrongSession = await onRequest({
+    request: new Request(`https://preview.example.com/api/course-access?email=buyer%40example.com&session_id=cs_test_other123&token=${token}`),
+    env
+  });
+  assert.equal(wrongSession.status, 401);
+
+  const expiredToken = makeCourseToken("buyer@example.com", sessionId, Math.floor(Date.now() / 1000) - 1, secret);
+  const expired = await onRequest({
+    request: new Request(`https://preview.example.com/api/course-access?email=buyer%40example.com&session_id=${sessionId}&token=${expiredToken}`),
+    env
+  });
+  assert.equal(expired.status, 401);
+});
+
 test("webhook event claim and database effects are submitted in one D1 batch", async () => {
   const db = makeDatabase();
   const event = {
