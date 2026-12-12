@@ -1,14 +1,16 @@
 name: Deploy Hyperfya Auth Preview
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - feat/hyperfya-auth-vinext-preview
 
 permissions:
   contents: read
 
 concurrency:
   group: hyperfya-auth-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   preflight:
@@ -42,11 +44,13 @@ jobs:
     name: Build and deploy auth preview
     environment: cloudflare-preview
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: auth-app
     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
@@ -69,11 +73,5 @@ jobs:
           npm run test:me
           npm run test:runtime
           npm run typecheck
-      - name: Build auth app
-        run: npm run build
-      - name: Require Cloudflare adapter
-        run: |
-          if [ ! -f cloudflare.config.ts ]; then
-            echo "::error::Cloudflare adapter is not configured. Run the vinext compatibility and init gate before preview deployment."
-            exit 1
-          fi
+      - name: Build and deploy dedicated preview Worker
+        run: npm run deploy:vinext
