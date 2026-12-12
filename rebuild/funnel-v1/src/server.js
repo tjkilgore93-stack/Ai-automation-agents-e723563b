@@ -88,7 +88,8 @@ const server = createServer(async (req, res) => {
       if (!entitlement?.rowCount) return send(res, 403, { error: 'No active entitlement was found for this access link.' });
       const session = randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + sessionLifetimeSeconds * 1000);
-      await pool.query('INSERT INTO customer_sessions(token_hash,customer_email,order_id,stripe_subscription_id,expires_at) VALUES($1,$2,$3,$4,$5)', [hashSession(session), claims.email, claims.orderId ?? null, claims.subscriptionId ?? null, expiresAt]);
+      const created = await pool.query('INSERT INTO customer_sessions(token_hash,access_token_hash,customer_email,order_id,stripe_subscription_id,expires_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(access_token_hash) DO NOTHING RETURNING id', [hashSession(session), hashSession(input.token), claims.email, claims.orderId ?? null, claims.subscriptionId ?? null, expiresAt]);
+      if (!created.rowCount) return send(res, 409, { error: 'This access link has already been used. Request a fresh link if needed.' });
       res.setHeader('Set-Cookie', sessionCookie + '=' + session + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + sessionLifetimeSeconds);
       return send(res, 200, { ok: true, email: claims.email, expiresAt });
     }
