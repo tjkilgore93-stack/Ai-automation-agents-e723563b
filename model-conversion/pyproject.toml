@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "hyperfya-coreai-conversion"
 version = "0.1.0"
 description = "Isolated PyTorch to Core AI conversion pipeline for Hyperfya"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
