@@ -38,6 +38,7 @@ BEGIN
   FROM (VALUES
     ('organizations','organizations_pkey','p'),('organizations','organizations_name_check','c'),
     ('organizations','organizations_slug_check','c'),('organizations','organizations_slug_key','u'),
+    ('organizations','organizations_created_by_fkey','f'),
     ('organization_memberships','organization_memberships_pkey','p'),
     ('organization_memberships','organization_memberships_organization_id_fkey','f'),
     ('organization_memberships','organization_memberships_user_id_fkey','f'),
