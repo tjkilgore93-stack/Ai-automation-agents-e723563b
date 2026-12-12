@@ -16,7 +16,7 @@ record_failure() {
   echo "$1" | tee -a "$OUT/drift-failures.log"
   failed=1
 }
-for scenario in missing_column unexpected_column wrong_type wrong_nullability missing_fk missing_unique wrong_policy wrong_owner; do
+for scenario in missing_column unexpected_column wrong_type wrong_nullability missing_fk missing_unique wrong_policy wrong_owner wrong_check_definition wrong_lookup_index public_select_grant; do
   db="mcp_drift_$scenario"
   recreate_db "$db"
   url="${DATABASE_URL%/*}/$db"
@@ -31,6 +31,9 @@ for scenario in missing_column unexpected_column wrong_type wrong_nullability mi
     missing_unique) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organization_memberships DROP CONSTRAINT organization_memberships_organization_id_user_id_key' >>"$OUT/$scenario-setup.log" 2>&1 ;;
     wrong_policy) psql "$url" -X -v ON_ERROR_STOP=1 -c 'DROP POLICY organization_membership_select_self ON public.organization_memberships; CREATE POLICY organization_membership_select_self ON public.organization_memberships FOR SELECT TO authenticated USING (true)' >>"$OUT/$scenario-setup.log" 2>&1 ;;
     wrong_owner) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations OWNER TO anon' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+    wrong_check_definition) psql "$url" -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.organizations DROP CONSTRAINT organizations_name_check; ALTER TABLE public.organizations ADD CONSTRAINT organizations_name_check CHECK (char_length(name) <= 120)' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+    wrong_lookup_index) psql "$url" -X -v ON_ERROR_STOP=1 -c 'DROP INDEX public.organization_memberships_user_lookup; CREATE INDEX organization_memberships_user_lookup ON public.organization_memberships (status, organization_id, user_id)' >>"$OUT/$scenario-setup.log" 2>&1 ;;
+    public_select_grant) psql "$url" -X -v ON_ERROR_STOP=1 -c 'GRANT SELECT ON public.organizations TO PUBLIC' >>"$OUT/$scenario-setup.log" 2>&1 ;;
   esac
   psql "$url" -X -v ON_ERROR_STOP=1 -f "$ROOT/drift-tests.sql" -v snapshot_path="$OUT/$scenario-before.json" >"$OUT/$scenario-before.log" 2>&1
   set +e
