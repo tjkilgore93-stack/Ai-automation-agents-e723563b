@@ -11,7 +11,7 @@ A clean, isolated replacement for the inaccessible Render funnel source. This is
 ## Local setup
 1. Copy `.env.example` to `.env` and supply local/test credentials.
 2. Create an empty PostgreSQL database.
-3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`.
+3. Apply `migrations/001_initial.sql`, then `migrations/002_subscription_entitlements.sql`, then `migrations/003_invoice_reconciliation.sql`, then `migrations/004_customer_sessions.sql`.
 4. Run `npm ci`, `npm test`, and `npm start`.
 5. Run `npm run worker:outbox` separately to deliver purchase-access emails.
 
@@ -26,12 +26,14 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Delayed payment success/failure event handling.
 - Full-refund and dispute entitlement revocation; partial refunds do not automatically revoke full access.
 - Durable email outbox with atomic worker claims, lease recovery, retries, and provider idempotency keys.
-- Purchase-bound signed access links with a 24-hour expiry and server-side entitlement verification.
+- Purchase-bound signed access links with a 24-hour expiry, single-use exchange, and server-side entitlement verification.
+- Hashed customer sessions in PostgreSQL, delivered only through Secure, HttpOnly, SameSite cookies; sessions expire after 30 days and entitlement state is rechecked on every session read.
+- Customer sign-out revokes the stored session; raw session and access-link tokens are not stored in the database.
 - Consent-purpose capture for marketing leads.
 - Basic security response headers and bounded request-body reads.
 
 ## Not yet release-ready
-- Customer passwordless account/session management is not implemented; purchase access currently uses expiring email links.
+- Session foundation is implemented: emailed links exchange once for a 30-day browser session, with logout and live entitlement checks. Broader self-service account management (profile, billing portal, email changes, and support flows) is not implemented.
 - Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are retained as an append-only event log and update an ordered invoice snapshot with amounts, retry count, billing period, and next retry time. No grace-period promise is made; retry policy and customer self-service identity management still require business-policy review.
 - The public page supports one-time and subscription checkout; each option remains hidden until its corresponding Stripe price ID is configured. Final price and billing terms are shown in Stripe Checkout.
 - Add request rate limiting, bot protection, email unsubscribe/preferences, and operational alerting.
