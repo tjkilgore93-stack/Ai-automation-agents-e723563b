@@ -17,7 +17,7 @@ The migration is deliberately separate from the Supabase authentication applicat
 
 ## Local build
 
-Requires Node.js 20+.
+Requires Node.js 22 or newer, matching the repository engine requirement.
 
 ```sh
 npm ci
@@ -28,7 +28,7 @@ The output is `dist/`. Pages Functions remain in the repository-level `functions
 
 ## Local Pages + D1 preview (no Cloudflare account or production database required)
 
-The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from `wrangler.jsonc`; do not deploy with the local config.
+The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from the remote Preview configuration; do not deploy with the local config. The remote Preview config omits `preview_database_id` so local tooling cannot silently reuse the remote Preview database.
 
 ```sh
 npm run build
@@ -94,6 +94,6 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 ## Known implementation boundaries
 
 - This migration does not import Render's JSON store. No data export has been verified.
-- The Pages configuration contains a placeholder D1 database ID and is not deploy-ready.
+- The supplied Preview D1 ID is recorded but has not been independently verified against the intended Cloudflare account; Preview deployment remains disabled until verification and acceptance tests.
 - A successful source build is not proof that a Pages deployment, D1 binding, Stripe webhook, or Resend sender is configured.
 - Do not merge or deploy until the verification gates pass.
