@@ -46,7 +46,7 @@ function requiredEnv(name) {
   return value;
 }
 async function stripeCheckout({ email, priceId, mode, idempotencyKey }) {
-  const form = new URLSearchParams({ mode, success_url: `${requiredEnv('PUBLIC_BASE_URL')}/success?session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${requiredEnv('PUBLIC_BASE_URL')}/cancel`, customer_email: email, 'line_items[0][price]': priceId, 'line_items[0][quantity]': '1' });
+  const form = new URLSearchParams({ ...(mode === 'subscription' ? { 'subscription_data[metadata][customer_email]': email } : {}), mode, success_url: `${requiredEnv('PUBLIC_BASE_URL')}/success?session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${requiredEnv('PUBLIC_BASE_URL')}/cancel`, customer_email: email, 'line_items[0][price]': priceId, 'line_items[0][quantity]': '1' });
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST', headers: { Authorization: `Bearer ${requiredEnv('STRIPE_SECRET_KEY')}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': idempotencyKey }, body: form
   });
