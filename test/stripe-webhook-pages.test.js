@@ -151,8 +151,10 @@ test("duplicate webhook retries email with the same idempotency key without a se
   };
   const originalFetch = globalThis.fetch;
   const deliveries = [];
+  const emailBodies = [];
   globalThis.fetch = async (_url, options) => {
     deliveries.push(options.headers["Idempotency-Key"]);
+    emailBodies.push(JSON.parse(options.body));
     return new Response(JSON.stringify({ id: "email_test" }), { status: 200 });
   };
   try {
@@ -163,6 +165,8 @@ test("duplicate webhook retries email with the same idempotency key without a se
     assert.equal((await second.json()).duplicate, true);
     assert.equal(db.batches.length, 1);
     assert.deepEqual(deliveries, ["course-access/cs_checkout_duplicate", "course-access/cs_checkout_duplicate"]);
+    assert.equal(emailBodies.length, 2);
+    assert.equal(emailBodies[0].html, emailBodies[1].html, "webhook retries must reuse the exact same expiring token");
   } finally {
     globalThis.fetch = originalFetch;
   }
