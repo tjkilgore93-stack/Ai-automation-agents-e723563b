@@ -11,6 +11,7 @@ function fakePool({ duplicate = false } = {}) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: params[0] }] };
       }
       if (String(sql).includes('SELECT customer_email,status,current_period_end FROM subscriptions')) { return { rowCount: 1, rows: [{ customer_email: 'subscriber@example.com', status: 'active', current_period_end: new Date(1_800_086_400 * 1000) }] }; }
+      if (String(sql).includes('UPDATE orders') && String(sql).includes('RETURNING id')) return { rowCount: 1, rows: [{ id: 'order-test-1' }] };
       if (String(sql).includes('INSERT INTO orders') && String(sql).includes('RETURNING id')) {
         return { rowCount: 1, rows: [{ id: 'order-test-1', customer_email: 'buyer@example.com' }] };
       }
@@ -63,7 +64,7 @@ test('refund event revokes the matching order entitlement', async () => {
   await processStripeEvent(pool, event('charge.refunded', { payment_intent: 'pi_test_4', amount: 4900, amount_refunded: 4900, refunded: true }));
   const revoke = pool.statements.find(({ sql }) => sql.includes("UPDATE entitlements SET status='revoked'"));
   assert.ok(revoke);
-  assert.deepEqual(revoke.params, ['refunded', 'pi_test_4']);
+  assert.deepEqual(revoke.params, ['refunded', ['order-test-1']]);
 });
 
 test('partial refund does not revoke the full purchase entitlement', async () => {
