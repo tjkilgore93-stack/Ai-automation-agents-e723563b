@@ -74,7 +74,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (url.pathname === '/api/checkout' || url.pathname === '/api/subscription/checkout')) {
       const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
       const email = String(input.email || '').trim().toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
       const idempotencyKey = req.headers['idempotency-key'];
       if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9._:-]{12,200}$/.test(idempotencyKey)) return send(res, 400, { error: 'A unique purchase-attempt Idempotency-Key is required.' });
       const subscription = url.pathname === '/api/subscription/checkout';
@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/leads') {
       const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
       const email = String(input.email || '').trim().toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
       const purpose = String(input.consentPurpose || '').trim();
       if (!purpose || purpose.length > 300) return send(res, 400, { error: 'A specific consent purpose is required.' });
       await pool.query(
