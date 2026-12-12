@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { verifyStripeSignature, verifyAccessToken } from './security.js';
 import { processStripeEvent } from './stripe-webhooks.js';
+import { consumeRateLimit } from './rate-limit.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -120,6 +121,8 @@ const server = createServer(async (req, res) => {
       const input = await readJsonBody(req);
       const email = String(input.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
+      const checkoutLimit = await consumeRateLimit(pool, { key: hashSession('checkout:' + email), limit: 5, windowSeconds: 3600 });
+      if (!checkoutLimit.allowed) { res.setHeader('Retry-After', String(checkoutLimit.retryAfterSeconds)); return send(res, 429, { error: 'Too many checkout attempts. Try again later.' }); }
       const idempotencyKey = req.headers['idempotency-key'];
       if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9._:-]{12,200}$/.test(idempotencyKey)) return send(res, 400, { error: 'A unique purchase-attempt Idempotency-Key is required.' });
       const subscription = url.pathname === '/api/subscription/checkout';
@@ -131,6 +134,8 @@ const server = createServer(async (req, res) => {
       const input = await readJsonBody(req);
       const email = String(input.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || input.consent !== true) return send(res, 400, { error: 'Valid email and explicit consent are required.' });
+      const leadLimit = await consumeRateLimit(pool, { key: hashSession('lead:' + email), limit: 3, windowSeconds: 86400 });
+      if (!leadLimit.allowed) { res.setHeader('Retry-After', String(leadLimit.retryAfterSeconds)); return send(res, 429, { error: 'Too many update requests. Try again tomorrow.' }); }
       const purpose = String(input.consentPurpose || '').trim();
       if (!purpose || purpose.length > 300) return send(res, 400, { error: 'A specific consent purpose is required.' });
       await pool.query(
