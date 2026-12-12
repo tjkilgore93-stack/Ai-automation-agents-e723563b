@@ -60,9 +60,9 @@
       "migrationMode": "none",
       "blockers": [
         "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
-        "Preview-only D1 binding isolation and migration target must be independently reviewed before any remote migration.",
         "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
-        "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision."
+        "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision.",
+        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
       ]
     },
     {
@@ -102,7 +102,7 @@
       "migrationMode": "none",
       "blockers": [
         "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
-        "Preview-only D1 binding isolation and migration target must be independently reviewed before any remote migration."
+        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
       ]
     },
     {
