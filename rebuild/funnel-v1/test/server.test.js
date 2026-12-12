@@ -27,7 +27,9 @@ test('checkout options expose only configured mode availability', async (t) => {
   assert.doesNotMatch(page, /style="width:auto"/);
 });
 
-test('JSON API responses prevent caching, MIME sniffing, and referrer leakage', async () => {
+test('JSON API responses prevent caching, MIME sniffing, and referrer leakage', async (t) => {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
   const address = server.address();
   const response = await fetch(`http://127.0.0.1:${address.port}/api/checkout-options`);
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -36,7 +38,9 @@ test('JSON API responses prevent caching, MIME sniffing, and referrer leakage', 
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
 });
 
-test('malformed checkout JSON returns a client error rather than an internal error', async () => {
+test('malformed checkout JSON returns a client error rather than an internal error', async (t) => {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
   const address = server.address();
   const response = await fetch(`http://127.0.0.1:${address.port}/api/checkout`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'preview-request-0001' }, body: '{invalid'
