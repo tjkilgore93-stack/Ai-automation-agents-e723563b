@@ -18,7 +18,7 @@ const pages = new Map([
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 function send(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" });
   res.end(JSON.stringify(data));
 }
 async function sendPage(res, file) {
@@ -30,6 +30,11 @@ async function sendPage(res, file) {
     res.writeHead(200, { 'Content-Type': mime[extension], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" });
     res.end(content);
   } catch { send(res, 404, { error: 'Page not found.' }); }
+}
+async function readJsonBody(req) {
+  const raw = await readBody(req);
+  try { return JSON.parse(raw.toString('utf8')); }
+  catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
 }
 async function readBody(req) {
   const chunks = []; let size = 0;
@@ -78,7 +83,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { received: true });
     }
     if (req.method === 'POST' && (url.pathname === '/api/checkout' || url.pathname === '/api/subscription/checkout')) {
-      const raw = await readBody(req); const input = JSON.parse(raw.toString('utf8'));
+      const input = await readJsonBody(req);
       const email = String(input.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'A valid email is required.' });
       const idempotencyKey = req.headers['idempotency-key'];
