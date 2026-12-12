@@ -44,14 +44,15 @@ export async function processStripeEvent(pool, event) {
     } else if (event.type.startsWith('customer.subscription.')) {
       await client.query(
         `INSERT INTO subscriptions(stripe_subscription_id,stripe_customer_id,customer_email,status,current_period_end,last_event_created)
-         VALUES($1,$2,$3,$4,CASE WHEN $5::bigint IS NULL THEN NULL ELSE to_timestamp($5) END,to_timestamp($6))
+         VALUES($1,$2,$3,$4,$5,CASE WHEN $6::bigint IS NULL THEN NULL ELSE to_timestamp($6) END,to_timestamp($7))
          ON CONFLICT(stripe_subscription_id) DO UPDATE SET
            stripe_customer_id=COALESCE(EXCLUDED.stripe_customer_id,subscriptions.stripe_customer_id),
            customer_email=COALESCE(EXCLUDED.customer_email,subscriptions.customer_email),
+           cancel_at_period_end=EXCLUDED.cancel_at_period_end,
            status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
            last_event_created=EXCLUDED.last_event_created,updated_at=now()
          WHERE subscriptions.last_event_created IS NULL OR EXCLUDED.last_event_created > subscriptions.last_event_created`,
-        [object.id, object.customer ?? null, object.metadata?.customer_email ?? null, object.status ?? 'unknown', object.current_period_end ?? null, event.created]
+        [object.id, object.customer ?? null, object.metadata?.customer_email ?? null, object.status ?? 'unknown', object.cancel_at_period_end === true, object.current_period_end ?? null, event.created]
       );
       await client.query(
         `INSERT INTO subscription_entitlements(stripe_subscription_id,status,access_until)
