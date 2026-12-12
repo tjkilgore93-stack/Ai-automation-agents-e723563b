@@ -105,7 +105,7 @@ async function validCourseToken(env, email, sessionId, token) {
   if (!validEmail(email) || typeof sessionId !== "string" || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId) ||
       typeof token !== "string") return false;
   const [expiryText, signature, extra] = token.split(".");
-  if (extra !== undefined || !/^\\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  if (extra !== undefined || !/^\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
   const expiresAt = Number(expiryText);
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 31 * 24 * 60 * 60) return false;
