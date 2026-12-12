@@ -38,7 +38,7 @@ Never point preview at the legacy Render disk, production database, or live Stri
 - Basic security response headers and bounded request-body reads.
 
 ## Not yet release-ready
-- Session foundation is implemented: emailed links exchange once for a 30-day browser session, with logout and live entitlement checks. Broader self-service account management (profile, billing portal, email changes, and support flows) is not implemented.
+- Customer account foundation is implemented: emailed links exchange once for a 30-day browser session, with logout, fresh-link recovery, and live entitlement checks. Authenticated subscription customers can use Stripe Billing Portal for payment-method and cancellation management. Broader profile, email-change, and support workflows are not implemented.
 - Subscription lifecycle events upsert ordered state and active/revoked entitlements. Active/trialing subscriptions receive signed, expiring email access links, revalidated against active entitlement state on each request. Invoice events are retained as an append-only event log and update an ordered invoice snapshot with amounts, retry count, billing period, and next retry time. No grace-period promise is made; retry policy and customer self-service identity management still require business-policy review.
 - The public page supports one-time and subscription checkout; each option remains hidden until its corresponding Stripe price ID is configured. Final price and billing terms are shown in Stripe Checkout.
 - Add broader IP/device-based abuse controls and bot protection; current database limits are per normalized email, not a substitute for edge-level abuse prevention.
