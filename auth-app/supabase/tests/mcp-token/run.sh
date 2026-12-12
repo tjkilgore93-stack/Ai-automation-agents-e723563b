@@ -75,18 +75,18 @@ for collision in active_function provision_function auth_trigger; do
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users(id uuid PRIMARY KEY,email text UNIQUE,created_at timestamptz NOT NULL DEFAULT now());
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT NULL::uuid $;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;
 SQL
   case "$collision" in
     active_function)
-      psql "$url" -X -v ON_ERROR_STOP=1 -c 'CREATE FUNCTION public.is_active_org_member(uuid) RETURNS boolean LANGUAGE sql AS $ SELECT true $' >>"$OUT/$collision-setup.log" 2>&1
+      psql "$url" -X -v ON_ERROR_STOP=1 -c 'CREATE FUNCTION public.is_active_org_member(uuid) RETURNS boolean LANGUAGE sql AS $fn$ SELECT true $fn$' >>"$OUT/$collision-setup.log" 2>&1
       ;;
     provision_function)
-      psql "$url" -X -v ON_ERROR_STOP=1 -c 'CREATE FUNCTION public.provision_personal_organization() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NEW; END $' >>"$OUT/$collision-setup.log" 2>&1
+      psql "$url" -X -v ON_ERROR_STOP=1 -c 'CREATE FUNCTION public.provision_personal_organization() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN RETURN NEW; END $fn$' >>"$OUT/$collision-setup.log" 2>&1
       ;;
     auth_trigger)
       psql "$url" -X -v ON_ERROR_STOP=1 <<'SQL' >>"$OUT/$collision-setup.log" 2>&1
-CREATE FUNCTION public.preexisting_collision_trigger() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NEW; END $;
+CREATE FUNCTION public.preexisting_collision_trigger() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN RETURN NEW; END $fn$;
 CREATE TRIGGER auth_users_provision_personal_org AFTER INSERT ON auth.users
 FOR EACH ROW EXECUTE FUNCTION public.preexisting_collision_trigger();
 SQL
