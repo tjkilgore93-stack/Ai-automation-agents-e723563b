@@ -18,31 +18,34 @@ export async function processStripeEvent(pool, event) {
         const email = String(object.customer_details?.email || object.customer_email || '').trim().toLowerCase();
         if (paid && object.id && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           const order = await client.query(
-            `INSERT INTO orders(checkout_session_id,payment_intent_id,customer_email,amount_total,currency,payment_status,status)
-             VALUES($1,$2,$3,$4,$5,$6,'paid')
+            `INSERT INTO orders(checkout_session_id,payment_intent_id,customer_email,amount_total,currency,payment_status,status,last_event_created)
+             VALUES($1,$2,$3,$4,$5,$6,'paid',to_timestamp($7))
              ON CONFLICT(checkout_session_id) DO UPDATE SET
                payment_intent_id=COALESCE(EXCLUDED.payment_intent_id,orders.payment_intent_id),
                customer_email=CASE WHEN EXCLUDED.customer_email <> 'unknown' THEN EXCLUDED.customer_email ELSE orders.customer_email END,
                amount_total=COALESCE(EXCLUDED.amount_total,orders.amount_total),currency=COALESCE(EXCLUDED.currency,orders.currency),
-               payment_status='paid',status='paid',updated_at=now()
+               payment_status='paid',status='paid',updated_at=now(),last_event_created=EXCLUDED.last_event_created
+             WHERE orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created
              RETURNING id,customer_email`,
-            [object.id, typeof object.payment_intent === 'string' ? object.payment_intent : null, email, object.amount_total ?? null, object.currency ?? null, object.payment_status]
+            [object.id, typeof object.payment_intent === 'string' ? object.payment_intent : null, email, object.amount_total ?? null, object.currency ?? null, object.payment_status, event.created]
           );
-          await client.query(
-            "INSERT INTO entitlements(order_id,status) VALUES($1,'active') ON CONFLICT(order_id) DO UPDATE SET status='active',revoked_at=NULL,revoke_reason=NULL",
-            [order.rows[0].id]
-          );
-          await client.query(
-            "INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,'course-access',$3::jsonb) ON CONFLICT(delivery_key) DO NOTHING",
-            [`course-access:${object.id}`, email, JSON.stringify({ orderId: order.rows[0].id, checkoutSessionId: object.id })]
-          );
+          if (order.rowCount) {
+            await client.query(
+              "INSERT INTO entitlements(order_id,status) VALUES($1,'active') ON CONFLICT(order_id) DO UPDATE SET status='active',revoked_at=NULL,revoke_reason=NULL",
+              [order.rows[0].id]
+            );
+            await client.query(
+              "INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,'course-access',$3::jsonb) ON CONFLICT(delivery_key) DO NOTHING",
+              [`course-access:${object.id}`, email, JSON.stringify({ orderId: order.rows[0].id, checkoutSessionId: object.id })]
+            );
+          }
         }
       }
     } else if (event.type === 'checkout.session.async_payment_failed') {
       if (object.id && object.mode === 'payment') {
         await client.query(
-          "INSERT INTO orders(checkout_session_id,customer_email,payment_status,status) VALUES($1,$2,'unpaid','failed') ON CONFLICT(checkout_session_id) DO UPDATE SET payment_status='unpaid',status='failed',updated_at=now()",
-          [object.id, String(object.customer_details?.email || object.customer_email || 'unknown').trim().toLowerCase()]
+          "INSERT INTO orders(checkout_session_id,customer_email,payment_status,status,last_event_created) VALUES($1,$2,'unpaid','failed',to_timestamp($3)) ON CONFLICT(checkout_session_id) DO UPDATE SET payment_status='unpaid',status='failed',updated_at=now(),last_event_created=EXCLUDED.last_event_created WHERE orders.last_event_created IS NULL OR EXCLUDED.last_event_created >= orders.last_event_created",
+          [object.id, String(object.customer_details?.email || object.customer_email || 'unknown').trim().toLowerCase(), event.created]
         );
       }
     } else if (event.type.startsWith('customer.subscription.')) {
@@ -109,12 +112,17 @@ export async function processStripeEvent(pool, event) {
         || (Number.isFinite(object.amount) && Number.isFinite(object.amount_refunded) && object.amount_refunded >= object.amount);
       if (typeof paymentIntent === 'string' && fullRefund) {
         const status = event.type === 'charge.refunded' ? 'refunded' : 'disputed';
-        await client.query('UPDATE orders SET status=$1,updated_at=now() WHERE payment_intent_id=$2', [status, paymentIntent]);
-        await client.query(
-          `UPDATE entitlements SET status='revoked',revoked_at=now(),revoke_reason=$1
-           WHERE order_id IN (SELECT id FROM orders WHERE payment_intent_id=$2)`,
-          [status, paymentIntent]
+        const affected = await client.query(
+          'UPDATE orders SET status=$1,updated_at=now(),last_event_created=to_timestamp($3) WHERE payment_intent_id=$2 AND (last_event_created IS NULL OR last_event_created <= to_timestamp($3)) RETURNING id',
+          [status, paymentIntent, event.created]
         );
+        if (affected.rowCount) {
+          await client.query(
+            `UPDATE entitlements SET status='revoked',revoked_at=now(),revoke_reason=$1
+             WHERE order_id = ANY($2::uuid[])`,
+            [status, affected.rows.map((row) => row.id)]
+          );
+        }
       }
     }
 
