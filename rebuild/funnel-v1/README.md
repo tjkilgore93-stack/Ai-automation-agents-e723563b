@@ -2,6 +2,8 @@
 
 A clean, isolated replacement for the inaccessible Render funnel source. This is a source-code rebuild only; it is not deployed and does not connect to production services.
 
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the isolated preview deployment runbook, environment configuration, webhook setup, worker scheduling, and acceptance checklist.
+
 ## Runtime
 - Node.js 22+
 - PostgreSQL (separate preview database required)
