@@ -34,3 +34,18 @@ export async function sendResendEmail({ apiKey, from, to, subject, html, idempot
   if (!response.ok) throw new Error('Resend rejected delivery: HTTP ' + response.status);
   return body.id ?? null;
 }
+
+export async function createStripeBillingPortal({ customerId, returnUrl, secretKey, fetchImpl = fetch }) {
+  if (!customerId || !returnUrl || !secretKey) throw new Error('Stripe billing portal configuration is incomplete.');
+  const destination = new URL(returnUrl);
+  if (destination.protocol !== 'https:' && destination.hostname !== 'localhost' && destination.hostname !== '127.0.0.1') throw new Error('Billing portal return URL must use HTTPS.');
+  const form = new URLSearchParams({ customer: customerId, return_url: destination.toString() });
+  const response = await fetchImpl('https://api.stripe.com/v1/billing_portal/sessions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + secretKey, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.url) throw new Error('Billing portal session could not be created.');
+  return data.url;
+}
