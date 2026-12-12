@@ -2,6 +2,22 @@
 
 This repository includes a root `AGENTS.md`. Codex CLI reads it automatically when started from this repository (or a subdirectory), so the project boundaries and working conventions are available without copying instructions into each prompt.
 
+## iPhone-only setup with GitHub Codespaces
+
+If you are using iSH on iPhone and do not have a separate Linux/macOS computer, use GitHub Codespaces. iSH is not a supported Codex CLI environment.
+
+1. Open the repository on GitHub in Safari.
+2. Switch to `feat/hyperfya-auth-vinext-preview`.
+3. Open the green **Code** menu, choose **Codespaces**, then **Create codespace on feat/hyperfya-auth-vinext-preview**.
+4. Wait for the browser-based VS Code environment to finish creating. The repository's `.devcontainer/devcontainer.json` selects Node.js 22 and installs Codex CLI after creation.
+5. Open the integrated terminal and run `codex --version`, then `codex`.
+6. Complete Codex sign-in in the browser flow. Do not paste API keys or Cloudflare tokens into the terminal or repository.
+7. In Codex, run `/plugins` and install Cloudflare if it is available in the plugin catalog. Authenticate the Cloudflare connection through its supported sign-in flow.
+
+Codespaces availability depends on GitHub account access, organization policy, and included usage/billing. Creating a Codespace may consume billable usage. Do not enable paid usage or add billing details without founder approval.
+
+The Codespace is a remote development environment, not an iSH installation. Keep work on the feature branch and follow the production guardrails in the root `AGENTS.md`.
+
 ## Local installation
 
 Requirements: Node.js 22+ and npm.
