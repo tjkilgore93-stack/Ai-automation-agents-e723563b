@@ -3,12 +3,16 @@
   "name": "hyperfya-funnel-preview",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-06",
-  "d1_databases": [
-    {
-      "binding": "HYPERFYA_DB",
-      "database_name": "hyperfya-funnel-preview",
-      "database_id": "997e7344-50c6-4919-948a-00a97b655015",
-      "migrations_dir": "./migrations"
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "HYPERFYA_DB",
+          "database_name": "hyperfya-funnel-preview",
+          "database_id": "997e7344-50c6-4919-948a-00a97b655015",
+          "migrations_dir": "./migrations"
+        }
+      ]
     }
-  ]
+  }
 }
