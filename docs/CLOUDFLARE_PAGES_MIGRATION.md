@@ -10,7 +10,7 @@ The migration is deliberately separate from the Supabase authentication applicat
 
 - Cloudflare Pages serves the existing static landing page and scorecard.
 - `functions/api/[[path]].js` implements the existing API paths.
-- D1 stores leads, orders, subscriptions, and processed Stripe webhook IDs.
+- D1 stores leads, orders, subscriptions, and processed Stripe webhook IDs. Stripe webhook processing uses atomic event claims, retryable processing leases, and event timestamps to avoid duplicate concurrent effects and stale subscription updates.
 - Stripe Checkout remains hosted by Stripe. Stripe webhook signatures are verified with Web Crypto.
 - Resend continues to deliver scorecards and course-access emails.
 - Secrets are configured in the Cloudflare dashboard; never commit secret values.
@@ -36,7 +36,7 @@ npm run db:migrate:local
 npm run dev:pages
 ```
 
-Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
+Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Wrangler applies the tracked migrations in order, including `0002_webhook_claims.sql` for atomic webhook processing and out-of-order event protection. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
 The local Pages and D1 commands invoke Wrangler `4.171.1` explicitly for reproducible behavior. The first run may download that pinned CLI version. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the remote Preview configuration.
 
