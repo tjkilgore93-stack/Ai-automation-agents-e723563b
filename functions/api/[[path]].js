@@ -317,8 +317,11 @@ async function verifyStripeSignature(raw, signature, secret) {
   return signatures.some((candidate) => safeEqual(expected, candidate));
 }
 
-async function sendCourseAccessEmail(env, email, sessionId) {
-  const expiresAt = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+async function sendCourseAccessEmail(env, email, sessionId, eventCreated) {
+  const expiresAt = eventCreated + 30 * 24 * 60 * 60;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
+    throw httpError(503, "Course access link has expired; payment support is required.");
+  }
   const token = await courseTokenFor(env, email, sessionId, expiresAt);
   let origin;
   try { origin = new URL(env.BASE_URL).origin; } catch {
@@ -361,7 +364,7 @@ async function handleWebhook(request, env) {
   if (priorEvent) {
     // A previous attempt may have committed the purchase but failed during email delivery.
     // Resend's idempotency key makes this recovery safe if delivery actually succeeded.
-    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId);
+    if (courseEmail) await sendCourseAccessEmail(env, courseEmail.email, courseEmail.sessionId, event.created);
     return json({ received: true, duplicate: true });
   }
 
