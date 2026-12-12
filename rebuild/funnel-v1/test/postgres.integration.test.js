@@ -151,7 +151,7 @@ test('PostgreSQL migrations, webhook transactions, deduplication, and invoice sn
 
     const refundFirst = { id: 'evt_refund_first_' + suffix, type: 'charge.refunded', created: 1800000040, data: { object: { payment_intent: 'pi_refund_first_' + suffix, amount: 4900, amount_refunded: 4900, refunded: true } } };
     await processStripeEvent(pool, refundFirst);
-    const paidAfterRefund = { id: 'evt_paid_after_refund_' + suffix, type: 'checkout.session.completed', created: 1800000030, data: { object: { id: 'cs_refund_first_' + suffix, mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com', payment_intent: 'pi_refund_first_' + suffix, amount_total: 4900, currency: 'usd' } } };
+    const paidAfterRefund = { id: 'evt_paid_after_refund_' + suffix, type: 'checkout.session.completed', created: 1800000041, data: { object: { id: 'cs_refund_first_' + suffix, mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com', payment_intent: 'pi_refund_first_' + suffix, amount_total: 4900, currency: 'usd' } } };
     await processStripeEvent(pool, paidAfterRefund);
     const refundFirstOrder = await pool.query('SELECT status FROM orders WHERE checkout_session_id=$1', ['cs_refund_first_' + suffix]);
     assert.equal(refundFirstOrder.rows[0].status, 'refunded');
