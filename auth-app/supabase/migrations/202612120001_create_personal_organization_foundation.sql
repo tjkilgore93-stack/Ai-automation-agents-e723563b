@@ -1,3 +1,148 @@
+-- Refuse partial or drifted existing foundations before any DDL.
+DO $$
+DECLARE
+  mismatch_count integer;
+BEGIN
+  IF to_regclass('public.organizations') IS NULL
+     AND to_regclass('public.organization_memberships') IS NULL THEN
+    RETURN;
+  END IF;
+  IF to_regclass('public.organizations') IS NULL
+     OR to_regclass('public.organization_memberships') IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: only one foundation table exists';
+  END IF;
+
+  SELECT count(*) INTO mismatch_count
+  FROM (VALUES
+    ('organizations','id','uuid','NO'),('organizations','name','text','NO'),
+    ('organizations','slug','text','YES'),('organizations','created_by','uuid','NO'),
+    ('organizations','created_at','timestamptz','NO'),('organizations','updated_at','timestamptz','NO'),
+    ('organization_memberships','id','uuid','NO'),('organization_memberships','organization_id','uuid','NO'),
+    ('organization_memberships','user_id','uuid','NO'),('organization_memberships','role','text','NO'),
+    ('organization_memberships','status','text','NO'),('organization_memberships','created_at','timestamptz','NO'),
+    ('organization_memberships','updated_at','timestamptz','NO')
+  ) AS expected(table_name,column_name,udt_name,is_nullable)
+  FULL JOIN (
+    SELECT table_name,column_name,udt_name,is_nullable
+    FROM information_schema.columns
+    WHERE table_schema='public' AND table_name IN ('organizations','organization_memberships')
+  ) actual USING (table_name,column_name)
+  WHERE expected.column_name IS NULL OR actual.column_name IS NULL
+     OR expected.udt_name IS DISTINCT FROM actual.udt_name
+     OR expected.is_nullable IS DISTINCT FROM actual.is_nullable;
+  IF mismatch_count <> 0 THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=format('foundation drift: %s column differences',mismatch_count);
+  END IF;
+
+  SELECT count(*) INTO mismatch_count
+  FROM (VALUES
+    ('organizations','organizations_pkey','p'),('organizations','organizations_name_check','c'),
+    ('organizations','organizations_slug_check','c'),('organizations','organizations_slug_key','u'),
+    ('organization_memberships','organization_memberships_pkey','p'),
+    ('organization_memberships','organization_memberships_organization_id_fkey','f'),
+    ('organization_memberships','organization_memberships_user_id_fkey','f'),
+    ('organization_memberships','organization_memberships_role_check','c'),
+    ('organization_memberships','organization_memberships_status_check','c'),
+    ('organization_memberships','organization_memberships_organization_id_user_id_key','u')
+  ) AS expected(table_name,constraint_name,constraint_type)
+  FULL JOIN (
+    SELECT CASE WHEN conrelid='public.organizations'::regclass THEN 'organizations'
+                ELSE 'organization_memberships' END AS table_name,
+           conname AS constraint_name,contype AS constraint_type
+    FROM pg_constraint
+    WHERE conrelid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+  ) actual USING (table_name,constraint_name)
+  WHERE expected.constraint_name IS NULL OR actual.constraint_name IS NULL
+     OR expected.constraint_type IS DISTINCT FROM actual.constraint_type;
+  IF mismatch_count <> 0 THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=format('foundation drift: %s constraint differences',mismatch_count);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname='public' AND tablename='organization_memberships'
+      AND indexname='organization_memberships_user_lookup'
+      AND indexdef ILIKE '%(user_id, organization_id, status)%'
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: membership lookup index missing or changed';
+  END IF;
+
+  SELECT count(*) INTO mismatch_count
+  FROM pg_class c
+  WHERE c.oid IN ('public.organizations'::regclass,'public.organization_memberships'::regclass)
+    AND c.relkind='r' AND c.relrowsecurity AND NOT c.relforcerowsecurity
+    AND pg_get_userbyid(c.relowner)=current_user;
+  IF mismatch_count <> 2 THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: table owner or RLS mode mismatch';
+  END IF;
+
+  SELECT count(*) INTO mismatch_count
+  FROM pg_policies
+  WHERE schemaname='public' AND tablename IN ('organizations','organization_memberships');
+  IF mismatch_count <> 2 OR EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='organization_memberships'
+      AND (policyname<>'organization_membership_select_self' OR cmd<>'SELECT'
+        OR NOT (roles @> ARRAY['authenticated']::name[])
+        OR qual NOT ILIKE '%auth.uid%' OR qual NOT ILIKE '%user_id%')
+  ) OR EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='organizations'
+      AND (policyname<>'organizations_select_active_member' OR cmd<>'SELECT'
+        OR NOT (roles @> ARRAY['authenticated']::name[])
+        OR qual NOT ILIKE '%is_active_org_member%')
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: RLS policies differ from expected active-member policies';
+  END IF;
+
+  IF to_regclass('auth.users') IS NULL OR NOT EXISTS (
+    SELECT 1
+    FROM pg_trigger t
+    JOIN pg_proc p ON p.oid=t.tgfoid
+    JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE t.tgrelid='auth.users'::regclass
+      AND t.tgname='auth_users_provision_personal_org'
+      AND NOT t.tgisinternal
+      AND n.nspname='public' AND p.proname='provision_personal_organization'
+      AND p.prosecdef AND pg_get_userbyid(p.proowner)=current_user
+      AND p.proconfig @> ARRAY['search_path=""']::text[]
+      AND pg_get_triggerdef(t.oid,true) ILIKE '%AFTER INSERT%'
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: auth.users trigger or trigger function differs';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    WHERE p.oid=to_regprocedure('public.is_active_org_member(uuid)')
+      AND p.prosecdef AND pg_get_userbyid(p.proowner)=current_user
+      AND p.proconfig @> ARRAY['search_path=""']::text[]
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: active-membership function differs';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE p.oid IN (to_regprocedure('public.is_active_org_member(uuid)'),
+                    to_regprocedure('public.provision_personal_organization()'))
+      AND acl.grantee IN (0,(SELECT oid FROM pg_roles WHERE rolname='anon'))
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE p.oid=to_regprocedure('public.is_active_org_member(uuid)')
+      AND acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
+      AND acl.privilege_type='EXECUTE'
+  ) OR EXISTS (
+    SELECT 1 FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE p.oid=to_regprocedure('public.provision_personal_organization()')
+      AND acl.grantee=(SELECT oid FROM pg_roles WHERE rolname='authenticated')
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='foundation drift: security-definer function ACLs differ';
+  END IF;
+END;
+$$;
+
 -- Personal organization foundation.
 -- This migration is additive and deliberately remains unapplied until an
 -- explicit Supabase environment rollout is reviewed and approved.
