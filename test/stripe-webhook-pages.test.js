@@ -60,7 +60,7 @@ function makeEnv(db) {
 
 
 function makeCourseToken(email, sessionId, expiresAt, secret) {
-  const payload = `${email.toLowerCase()}\\n${sessionId}\\n${expiresAt}`;
+  const payload = `${email.toLowerCase()}\n${sessionId}\n${expiresAt}`;
   const signature = createHmac("sha256", secret).update(payload).digest("hex");
   return `${expiresAt}.${signature}`;
 }
@@ -78,7 +78,7 @@ test("course access requires an unexpired token bound to the exact purchased ses
           bind(...values) {
             return {
               async first() {
-                assert.match(sql, /WHERE session_id = \\? AND email = \\?/);
+                assert.match(sql, /WHERE session_id = \? AND email = \?/);
                 assert.deepEqual(values, [sessionId, "buyer@example.com"]);
                 return { product: "AI Agent Automation Bootcamp" };
               }
