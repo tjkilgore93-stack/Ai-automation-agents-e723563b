@@ -47,4 +47,7 @@ test('malformed checkout JSON returns a client error rather than an internal err
   });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: 'Invalid JSON request body.' });
+  const leadResponse = await fetch(`http://127.0.0.1:${address.port}/api/leads`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid' });
+  assert.equal(leadResponse.status, 400);
+  assert.deepEqual(await leadResponse.json(), { error: 'Invalid JSON request body.' });
 });
