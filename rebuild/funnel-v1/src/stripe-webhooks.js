@@ -64,6 +64,22 @@ export async function processStripeEvent(pool, event) {
            status=EXCLUDED.status,access_until=EXCLUDED.access_until,updated_at=now()`,
         [object.id]
       );
+      const current = await client.query(
+        'SELECT customer_email,status,current_period_end FROM subscriptions WHERE stripe_subscription_id=$1',
+        [object.id]
+      );
+      const subscription = current.rows[0];
+      if (subscription && subscription.customer_email && ['active','trialing'].includes(subscription.status)) {
+        const accessUntil = subscription.current_period_end
+          ? Math.floor(new Date(subscription.current_period_end).getTime() / 1000)
+          : Math.floor(Date.now() / 1000) + 86400;
+        if (accessUntil > Math.floor(Date.now() / 1000)) {
+          await client.query(
+            "INSERT INTO email_outbox(delivery_key,recipient,template,payload) VALUES($1,$2,'subscription-access',$3::jsonb) ON CONFLICT(delivery_key) DO NOTHING",
+            ['subscription-access:' + object.id + ':' + accessUntil, subscription.customer_email, JSON.stringify({ subscriptionId: object.id, accessUntil })]
+          );
+        }
+      }
     } else if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
       const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.parent?.subscription_details?.subscription ?? null;
       await client.query(
