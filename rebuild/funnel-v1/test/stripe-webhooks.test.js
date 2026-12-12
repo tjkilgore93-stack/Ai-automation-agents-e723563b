@@ -98,6 +98,10 @@ test('invoice payment result is durably associated with its subscription', async
   const invoice = pool.statements.find(({ sql }) => sql.includes('INSERT INTO invoice_events'));
   assert.ok(invoice);
   assert.deepEqual(invoice.params, ['evt_invoice_failed','in_test_1','sub_test_2','payment_failed',1_800_000_000]);
+  const snapshot = pool.statements.find(({ sql }) => sql.includes('INSERT INTO stripe_invoices'));
+  assert.ok(snapshot);
+  assert.match(snapshot.sql, /last_event_created IS NULL OR EXCLUDED\.last_event_created > stripe_invoices\.last_event_created/);
+  assert.deepEqual(snapshot.params, ['in_test_1','sub_test_2',null,'payment_failed',null,null,null,0,null,null,null,1_800_000_000]);
 });
 
 test('active subscription queues one period-bound access email', async () => {
