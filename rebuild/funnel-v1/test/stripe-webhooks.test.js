@@ -116,3 +116,19 @@ test('active subscription queues one period-bound access email', async () => {
   assert.equal(delivery.params[1], 'subscriber@example.com');
   assert.match(delivery.params[2], /subscriptionId/);
 });
+
+test('delayed payment success repairs placeholder customer identity from failed checkout', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('checkout.session.async_payment_failed', {
+    id: 'cs_delayed_1', mode: 'payment', customer_email: null
+  }, 'evt_delayed_failed'));
+  await processStripeEvent(pool, event('checkout.session.async_payment_succeeded', {
+    id: 'cs_delayed_1', mode: 'payment', payment_status: 'paid', customer_email: 'buyer@example.com',
+    payment_intent: 'pi_delayed_1', amount_total: 4900, currency: 'usd'
+  }, 'evt_delayed_paid'));
+  const successUpsert = pool.statements.find(({ sql, params }) => sql.includes('INSERT INTO orders') && params[0] === 'cs_delayed_1' && params[2] === 'buyer@example.com');
+  assert.ok(successUpsert);
+  assert.match(successUpsert.sql, /customer_email=CASE WHEN EXCLUDED\.customer_email <> 'unknown' THEN EXCLUDED\.customer_email ELSE orders\.customer_email END/);
+  assert.match(successUpsert.sql, /payment_intent_id=COALESCE\(EXCLUDED\.payment_intent_id,orders\.payment_intent_id\)/);
+  assert.ok(pool.statements.some(({ sql, params }) => sql.includes('INSERT INTO email_outbox') && params[1] === 'buyer@example.com'));
+});
