@@ -93,6 +93,25 @@ async function validToken(env, email, token) {
   return safeEqual(await tokenFor(env, email.trim().toLowerCase()), token);
 }
 
+async function courseTokenFor(env, email, sessionId, expiresAt) {
+  if (!configured(env, "COURSE_ACCESS_SECRET") || encoder.encode(env.COURSE_ACCESS_SECRET).length < 32) {
+    throw httpError(503, "Course access is not configured.");
+  }
+  const payload = `${email.toLowerCase()}\\n${sessionId}\\n${expiresAt}`;
+  return `${expiresAt}.${await hmacHex(env.COURSE_ACCESS_SECRET, payload)}`;
+}
+
+async function validCourseToken(env, email, sessionId, token) {
+  if (!validEmail(email) || typeof sessionId !== "string" || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId) ||
+      typeof token !== "string") return false;
+  const [expiryText, signature, extra] = token.split(".");
+  if (extra !== undefined || !/^\\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  const expiresAt = Number(expiryText);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 31 * 24 * 60 * 60) return false;
+  return safeEqual(await courseTokenFor(env, email.trim().toLowerCase(), sessionId, expiresAt), token);
+}
+
 async function sendEmail(env, message, idempotencyKey) {
   if (!configured(env, "RESEND_API_KEY", "FROM_EMAIL")) return { configured: false, sent: false };
   const headers = {
@@ -299,7 +318,8 @@ async function verifyStripeSignature(raw, signature, secret) {
 }
 
 async function sendCourseAccessEmail(env, email, sessionId) {
-  const token = await tokenFor(env, email);
+  const expiresAt = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+  const token = await courseTokenFor(env, email, sessionId, expiresAt);
   let origin;
   try { origin = new URL(env.BASE_URL).origin; } catch {
     throw httpError(503, "Course access email delivery is not configured.");
@@ -310,7 +330,7 @@ async function sendCourseAccessEmail(env, email, sessionId) {
   const delivery = await sendEmail(env, {
     to: [email],
     subject: `Your ${PRODUCT.name} access`,
-    html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(email)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
+    html: `<p>Welcome to ${PRODUCT.name}.</p><p><a href="${origin}/course.html?email=${encodeURIComponent(email)}&session_id=${encodeURIComponent(sessionId)}&token=${token}">Start the course</a></p><p>Keep this email for access.</p>`
   }, `course-access/${sessionId}`);
   if (!delivery.sent) throw httpError(503, "Course access email delivery could not be confirmed.");
 }
@@ -399,10 +419,14 @@ async function handleWebhook(request, env) {
   return json({ received: true });
 }
 async function handleCourseAccess(url, env) {
+  if (!env.HYPERFYA_DB) throw httpError(503, "Course access is not configured.");
   const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+  const sessionId = String(url.searchParams.get("session_id") || "");
   const token = String(url.searchParams.get("token") || "");
-  if (!await validToken(env, email, token)) throw httpError(401, "Invalid course access.");
-  const order = await env.HYPERFYA_DB.prepare("SELECT product FROM orders WHERE email = ? ORDER BY paid_at DESC LIMIT 1").bind(email).first();
+  if (!await validCourseToken(env, email, sessionId, token)) throw httpError(401, "Invalid or expired course access.");
+  const order = await env.HYPERFYA_DB.prepare(
+    "SELECT product FROM orders WHERE session_id = ? AND email = ?"
+  ).bind(sessionId, email).first();
   if (!order) throw httpError(403, "A completed purchase is required.");
   return json({ ok: true, product: order.product, email });
 }
