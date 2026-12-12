@@ -60,7 +60,7 @@
       "migrationMode": "none",
       "blockers": [
         "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
-        "The existing Pages workflow applies remote D1 migrations before deployment; replace or disable that workflow path until migrations are reviewed and explicitly approved.",
+        "Preview-only D1 binding isolation and migration target must be independently reviewed before any remote migration.",
         "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
         "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision."
       ]
@@ -102,7 +102,7 @@
       "migrationMode": "none",
       "blockers": [
         "The supplied preview D1 database ID has not yet been independently verified against the intended Cloudflare account; verify it before deployment.",
-        "The existing Pages workflow applies remote D1 migrations before deployment; do not run it until the migration path is reviewed."
+        "Preview-only D1 binding isolation and migration target must be independently reviewed before any remote migration."
       ]
     },
     {
