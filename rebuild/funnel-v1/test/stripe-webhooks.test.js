@@ -10,6 +10,7 @@ function fakePool({ duplicate = false } = {}) {
       if (String(sql).includes('INSERT INTO stripe_events')) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: params[0] }] };
       }
+      if (String(sql).includes('SELECT customer_email,status,current_period_end FROM subscriptions')) { return { rowCount: 1, rows: [{ customer_email: 'subscriber@example.com', status: 'active', current_period_end: new Date(1_800_086_400 * 1000) }] }; }
       if (String(sql).includes('INSERT INTO orders') && String(sql).includes('RETURNING id')) {
         return { rowCount: 1, rows: [{ id: 'order-test-1', customer_email: 'buyer@example.com' }] };
       }
@@ -97,4 +98,17 @@ test('invoice payment result is durably associated with its subscription', async
   const invoice = pool.statements.find(({ sql }) => sql.includes('INSERT INTO invoice_events'));
   assert.ok(invoice);
   assert.deepEqual(invoice.params, ['evt_invoice_failed','in_test_1','sub_test_2','payment_failed',1_800_000_000]);
+});
+
+test('active subscription queues one period-bound access email', async () => {
+  const pool = fakePool();
+  await processStripeEvent(pool, event('customer.subscription.updated', {
+    id: 'sub_access_1', customer: 'cus_access_1', status: 'active', current_period_end: 1_800_086_400,
+    metadata: { customer_email: 'subscriber@example.com' }
+  }, 'evt_sub_access'));
+  const delivery = pool.statements.find(({ sql }) => sql.includes('INSERT INTO email_outbox'));
+  assert.ok(delivery);
+  assert.equal(delivery.params[0], 'subscription-access:sub_access_1:1800086400');
+  assert.equal(delivery.params[1], 'subscriber@example.com');
+  assert.match(delivery.params[2], /subscriptionId/);
 });
