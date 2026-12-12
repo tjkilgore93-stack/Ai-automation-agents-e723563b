@@ -149,7 +149,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/customer/billing-portal') {
       const origin = req.headers.origin;
-      if (origin && origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'Cross-origin billing requests are not allowed.' });
+      if (origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'A same-origin request is required to manage billing.' });
       const session = parseCookies(req.headers.cookie)[sessionCookie];
       if (!session) return send(res, 401, { error: 'Sign in to manage your subscription.' });
       const active = await pool.query(
@@ -168,7 +168,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/session/logout') {
       const origin = req.headers.origin;
-      if (origin && origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'Cross-origin sign-out requests are not allowed.' });
+      if (origin !== new URL(requiredEnv('PUBLIC_BASE_URL')).origin) return send(res, 403, { error: 'A same-origin request is required to sign out.' });
       const session = parseCookies(req.headers.cookie)[sessionCookie];
       if (session) await pool.query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [hashSession(session)]);
       res.setHeader('Set-Cookie', sessionCookie + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
