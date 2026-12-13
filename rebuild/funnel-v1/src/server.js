@@ -218,6 +218,6 @@ const server = createServer(async (req, res) => {
 });
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  server.listen(port, () => console.log(`Hyperfya replacement listening on ${port}`));
+  server.listen(port, '0.0.0.0', () => console.log(`Hyperfya replacement listening on 0.0.0.0:${port}`));
 }
 export { server, pool };
