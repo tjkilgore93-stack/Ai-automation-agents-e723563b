@@ -23,11 +23,11 @@ try {
 
   const ledger = await client.query("SELECT to_regclass('public.schema_migrations') AS table_name");
   if (!dryRun && !ledger.rows[0].table_name) {
-    await client.query(\`CREATE TABLE schema_migrations (
+    await client.query(`CREATE TABLE schema_migrations (
       version text PRIMARY KEY,
       checksum text NOT NULL,
       applied_at timestamptz NOT NULL DEFAULT now()
-    )\`);
+    )`);
   }
 
   const applied = ledger.rows[0].table_name
@@ -46,28 +46,28 @@ try {
     const checksum = createHash('sha256').update(sql).digest('hex');
     const existingChecksum = appliedByVersion.get(filename);
     if (existingChecksum) {
-      if (existingChecksum !== checksum) throw new Error(\`Applied migration was modified: \${filename}\`);
-      console.log(\`Already applied: \${filename}\`);
+      if (existingChecksum !== checksum) throw new Error(`Applied migration was modified: ${filename}`);
+      console.log(`Already applied: ${filename}`);
       continue;
     }
 
     pending += 1;
     if (dryRun) {
-      console.log(\`Would apply: \${filename}\`);
+      console.log(`Would apply: ${filename}`);
       continue;
     }
 
-    console.log(\`Applying: \${filename}\`);
+    console.log(`Applying: ${filename}`);
     try {
       await client.query(sql);
       await client.query('INSERT INTO schema_migrations(version, checksum) VALUES($1, $2)', [filename, checksum]);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
-      throw new Error(\`Migration failed: \${filename}: \${error.message}\`, { cause: error });
+      throw new Error(`Migration failed: ${filename}: ${error.message}`, { cause: error });
     }
-    console.log(\`Applied: \${filename}\`);
+    console.log(`Applied: ${filename}`);
   }
-  console.log(dryRun ? \`Dry run complete; \${pending} migration(s) pending. No schema changes were made.\` : 'Migration run complete.');
+  console.log(dryRun ? `Dry run complete; ${pending} migration(s) pending. No schema changes were made.` : 'Migration run complete.');
 } finally {
   if (connected) {
     if (lockAcquired) await client.query('SELECT pg_advisory_unlock($1::bigint)', [advisoryLockId]).catch(() => {});
