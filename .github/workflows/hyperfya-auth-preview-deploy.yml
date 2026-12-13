@@ -77,6 +77,39 @@ jobs:
             echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN or the token is inactive. Recreate it and update the cloudflare-preview environment secret."
             exit 1
           fi
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const env = Object.fromEntries(
+            readFileSync(".env.example", "utf8")
+              .split(/\r?\n/)
+              .filter(line => line && !line.startsWith("#") && line.includes("="))
+              .map(line => {
+                const index = line.indexOf("=");
+                return [line.slice(0, index), line.slice(index + 1)];
+              })
+          );
+          const url = env.NEXT_PUBLIC_SUPABASE_URL;
+          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
+          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
+          console.log("Preview Supabase URL and publishable key are present.");
+          NODE
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit locked npm dependencies
+        run: npm audit --audit-level=high
+
+      - name: Run auth and authorization checks
+        run: |
+          npm run test:organizations
+          npm run test:workspace
+          npm run test:auth
+          npm run test:me
+          npm run test:runtime
+          npm run typecheck
+
       - name: Load public Supabase settings for the build
         run: |
           node --input-type=module <<'NODE'
