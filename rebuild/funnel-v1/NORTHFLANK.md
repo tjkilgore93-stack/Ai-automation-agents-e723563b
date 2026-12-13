@@ -12,6 +12,7 @@ This configuration targets a **new isolated staging deployment only**. It does n
 - Health check: `GET /api/health` (requires PostgreSQL connectivity)
 - Web process: `npm start`
 - Outbox worker: separate worker process using `npm run worker:outbox`
+- Migration dry-run: `npm run db:migrate:dry-run` (read-only)
 - Migration job: `npm run db:migrate`
 
 ## Staging environment
