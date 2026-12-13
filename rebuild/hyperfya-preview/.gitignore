@@ -1,0 +1,4 @@
+/dist/
+/worker/index.js
+.env*
+/evidence/
