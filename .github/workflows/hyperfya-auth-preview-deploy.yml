@@ -47,179 +47,27 @@ jobs:
 
       - name: Verify Cloudflare API token is active
         run: |
-          # Try each token scope independently. Never concatenate a failed HTTP response
-          # body with the fallback response: that produces invalid JSON on user-token fallback.
+          # Keep each endpoint response isolated so a 401 body cannot corrupt fallback JSON.
           base="https://api.cloudflare.com/client/v4"
           verify_token_endpoint() {
-            local endpoint="$1" response http_status body
-            response=$(curl --silent --show-error --write-out 
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          const url = env.NEXT_PUBLIC_SUPABASE_URL;
-          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
-          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
-          console.log("Preview Supabase URL and publishable key are present.");
-          NODE
-
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run auth and authorization checks
-        run: |
-          npm run test:organizations
-          npm run test:workspace
-          npm run test:auth
-          npm run test:me
-          npm run test:runtime
-          npm run typecheck
-
-      - name: Load public Supabase settings for the build
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
-            appendFileSync(process.env.GITHUB_ENV, `${name}=${env[name]}\n`);
-          }
-          NODE
-
-      - name: Build and deploy dedicated preview Worker
-        run: npm run deploy:vinext
-\\n%{http_code}' \
+            local endpoint="$1" body_file http_status parse_status
+            body_file=$(mktemp)
+            http_status=$(curl --silent --show-error --output "$body_file" --write-out "%{http_code}" \
               --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              "$base$endpoint") || return 1
-            http_status="${response##*
-          node --input-type=module <<'NODE'
+              "$base$endpoint") || { rm -f "$body_file"; return 1; }
+            if [[ "$http_status" != 2* ]]; then rm -f "$body_file"; return 1; fi
+            node --input-type=module - "$body_file" <<'NODE'
           import { readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          const url = env.NEXT_PUBLIC_SUPABASE_URL;
-          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
-          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
-          console.log("Preview Supabase URL and publishable key are present.");
+          let valid = false;
+          try {
+            const result = JSON.parse(readFileSync(process.argv[2], "utf8"));
+            valid = result.success === true && result.result?.status === "active";
+          } catch {}
+          process.exit(valid ? 0 : 1);
           NODE
-
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run auth and authorization checks
-        run: |
-          npm run test:organizations
-          npm run test:workspace
-          npm run test:auth
-          npm run test:me
-          npm run test:runtime
-          npm run typecheck
-
-      - name: Load public Supabase settings for the build
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
-            appendFileSync(process.env.GITHUB_ENV, `${name}=${env[name]}\n`);
-          }
-          NODE
-
-      - name: Build and deploy dedicated preview Worker
-        run: npm run deploy:vinext
-\\n'}"
-            body="${response%
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          const url = env.NEXT_PUBLIC_SUPABASE_URL;
-          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
-          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
-          console.log("Preview Supabase URL and publishable key are present.");
-          NODE
-
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run auth and authorization checks
-        run: |
-          npm run test:organizations
-          npm run test:workspace
-          npm run test:auth
-          npm run test:me
-          npm run test:runtime
-          npm run typecheck
-
-      - name: Load public Supabase settings for the build
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
-            appendFileSync(process.env.GITHUB_ENV, `${name}=${env[name]}\n`);
-          }
-          NODE
-
-      - name: Build and deploy dedicated preview Worker
-        run: npm run deploy:vinext
-\\n'*}"
-            [[ "$http_status" == 2* ]] || return 1
-            printf '%s' "$body" | node --input-type=module -e '
-              let input = "";
-              for await (const chunk of process.stdin) input += chunk;
-              try {
-                const result = JSON.parse(input);
-                if (result.success && result.result?.status === "active") process.exit(0);
-              } catch {}
-              process.exit(1);
-            '
+            parse_status=$?
+            rm -f "$body_file"
+            return "$parse_status"
           }
 
           if verify_token_endpoint "/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" ||
@@ -229,36 +77,6 @@ jobs:
             echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN or the token is inactive. Recreate it and update the cloudflare-preview environment secret."
             exit 1
           fi
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          const url = env.NEXT_PUBLIC_SUPABASE_URL;
-          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
-          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
-          console.log("Preview Supabase URL and publishable key are present.");
-          NODE
-
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run auth and authorization checks
-        run: |
-          npm run test:organizations
-          npm run test:workspace
-          npm run test:auth
-          npm run test:me
-          npm run test:runtime
-          npm run typecheck
-
       - name: Load public Supabase settings for the build
         run: |
           node --input-type=module <<'NODE'
