@@ -10,10 +10,14 @@ if (!databaseUrl) throw new Error('DATABASE_URL is required.');
 
 const client = new Client({ connectionString: databaseUrl, application_name: 'hyperfya-db-migrate' });
 const advisoryLockId = '728451902';
+let connected = false;
+let lockAcquired = false;
 
 try {
   await client.connect();
+  connected = true;
   await client.query('SELECT pg_advisory_lock($1::bigint)', [advisoryLockId]);
+  lockAcquired = true;
   await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version text PRIMARY KEY,
     checksum text NOT NULL,
@@ -46,8 +50,8 @@ try {
     console.log(`Applied: ${filename}`);
   }
 } finally {
-  if (client._connected) {
-    await client.query('SELECT pg_advisory_unlock($1::bigint)', [advisoryLockId]).catch(() => {});
+  if (connected) {
+    if (lockAcquired) await client.query('SELECT pg_advisory_unlock($1::bigint)', [advisoryLockId]).catch(() => {});
     await client.end().catch(() => {});
   }
 }
