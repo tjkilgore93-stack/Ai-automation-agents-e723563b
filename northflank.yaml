@@ -1,0 +1,8 @@
+# Northflank CLI defaults for the isolated Hyperfya staging funnel.
+# No credentials, secrets, or service URLs belong in this file.
+context:
+  team: hyperfya
+  project: hyperfya-staging
+  service: hyperfya-web
+  job: hyperfya-db-migrate
+  addon: hyperfya-postgres
