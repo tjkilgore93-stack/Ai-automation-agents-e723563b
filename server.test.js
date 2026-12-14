@@ -474,6 +474,9 @@ test('homepage serves one Hyperfya business automation landing page with lead-ag
   assert.equal((html.match(/id="lead-agent-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
+  assert.match(html, /contact me to respond to my selected request/);
+  assert.match(html, /does not sign me up for marketing/);
+  assert.match(html, />Submit my request/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
@@ -483,6 +486,7 @@ test('homepage serves one Hyperfya business automation landing page with lead-ag
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
   assert.ok(appScript.includes('/api/subscription/checkout'));
+  assert.ok(appScript.includes('Submitting your request...'));
 });
 test('HVAC call-handling scorecard is publicly served from the explicit asset allowlist', async () => {
   const response = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));

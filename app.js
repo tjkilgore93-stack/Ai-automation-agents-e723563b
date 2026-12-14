@@ -19,7 +19,7 @@ if (leadAgentForm) {
   leadAgentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = new FormData(leadAgentForm);
-    setStatus(leadAgentForm, 'Submitting your audit request...');
+    setStatus(leadAgentForm, 'Submitting your request...');
     const button = leadAgentForm.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
