@@ -41,6 +41,8 @@ jobs:
           cat ci/hyperfya-crm-postgres17/membership-assertions.sql >> "$kit/assertions.sql"
           chmod -R a+rX "$kit"
           sh -n "$kit/run-local.sh"
+      - name: Test organization intake route contract (mock RPC, no network)
+        run: node --test ci/hyperfya-crm-postgres17/intake-handler.test.mjs
       - name: Run PostgreSQL 17 security and concurrency assertions
         shell: bash
         run: |
