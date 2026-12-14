@@ -1,0 +1,13 @@
+import {mkdir,readFile,writeFile,copyFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const base='ci/hyperfya-crm-postgres17/';
+const route='auth-app/app/api/integrations/lead-intake/';
+await mkdir(route,{recursive:true});
+await copyFile(base+'intake-handler.mjs',route+'intake-handler.mjs');
+await copyFile(base+'intake-handler.d.mts',route+'intake-handler.d.mts');
+await copyFile(base+'route.candidate.ts',route+'route.ts');
+const file='auth-app/lib/supabase/proxy.ts';
+const original=await readFile(file,'utf8');
+const anchor='  const path = request.nextUrl.pathname\n';
+assert.equal(original.split(anchor).length,2,'proxy anchor changed');
+await writeFile(file,original.replace(anchor,anchor+"  // This exact machine endpoint authenticates independently in its route handler.\n  if (path === '/api/integrations/lead-intake') return response\n"));

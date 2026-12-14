@@ -51,3 +51,36 @@ jobs:
           docker run --rm --network none --user postgres --entrypoint sh \
             --mount "type=bind,source=$RUNNER_TEMP/hyperfya-crm-test-kit,target=/work,readonly" \
             postgres:17 /work/run-local.sh
+
+  nextjs-http:
+    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:54392
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Install reviewed route into disposable application checkout
+        run: node ci/hyperfya-crm-postgres17/install-route.mjs
+      - name: Install locked application dependencies
+        working-directory: auth-app
+        run: npm ci --no-audit --no-fund
+      - name: Existing application regressions
+        working-directory: auth-app
+        run: npm run test:all
+      - name: Typecheck candidate application
+        working-directory: auth-app
+        run: npm run typecheck
+      - name: Build candidate application
+        working-directory: auth-app
+        run: npm run build
+      - name: Exercise compiled route over loopback HTTP
+        run: node --test ci/hyperfya-crm-postgres17/next-http.test.mjs
