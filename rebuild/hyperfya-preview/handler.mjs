@@ -2,6 +2,15 @@ async function signupRef(user,email){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([user,email])))
  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
 }
+const evidenceStatuses=['Unreviewed','Supported','Overstated','Contradicted','Insufficient']
+function validEvidence(e){
+ if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).length!==4||!evidenceStatuses.includes(e.verdict))return false
+ const nonblank=(s,n)=>typeof s==='string'&&s.length<=n&&s.trim()===s&&s.length>0
+ if(!nonblank(e.claim,400)||!nonblank(e.excerpt,1000)||!nonblank(e.url,1000))return false
+ if(/[\s\u0000-\u001f\u007f]/u.test(e.url)||!/^https:\/\//i.test(e.url))return false
+ try{const u=new URL(e.url);return u.protocol==='https:'&&Boolean(u.hostname)&&!u.username&&!u.password}catch{return false}
+}
+const sameEvidence=(a,b)=>!a&&!b||Boolean(a&&b&&['claim','excerpt','url','verdict'].every(k=>a[k]===b[k]))
 export default {async fetch(request,env){
  const user=request.headers.get('oai-authenticated-user-id')
  const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
@@ -11,6 +20,45 @@ export default {async fetch(request,env){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user))
   const expected=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
   if(request.headers.get('X-Preview-Account')!==expected)return Response.json({error:'account_changed'},{status:412,headers})
+ }
+ if(path==='/api/paper-search'){
+  const reply=(value,status=200)=>Response.json(value,{headers,status})
+  if(request.method!=='POST')return reply({},405)
+  if(request.headers.get('origin')!==new URL(request.url).origin||
+     request.headers.get('content-type')!=='application/json'||!request.headers.has('X-Preview-Account'))return reply({},403)
+  if(env?.PAPER_SEARCH_ENABLED!=='true')return reply({error:'paper_search_disabled'},503)
+  let input
+  const reader=request.body?.getReader()
+  if(!reader)return reply({},400)
+  const decoder=new TextDecoder()
+  let raw='',size=0
+  try{
+   while(true){
+    const {done,value}=await reader.read()
+    if(done)break
+    size+=value.byteLength
+    if(size>1024){void reader.cancel().catch(()=>{});return reply({},413)}
+    raw+=decoder.decode(value,{stream:true})
+   }
+   input=JSON.parse(raw+decoder.decode())
+  }catch{return reply({},400)}
+  const query=typeof input?.query==='string'?input.query.trim():''
+  if(!input||Object.keys(input).length!==1||!query||query.length>160||/[\u0000-\u001f\u007f]/u.test(query))return reply({},422)
+  const endpoint=new URL('https://www.ebi.ac.uk/europepmc/webservices/rest/search')
+  endpoint.search=new URLSearchParams({query,format:'json',resultType:'lite',pageSize:'5'})
+  try{
+   const response=await fetch(endpoint,{headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)})
+   if(!response.ok)throw Error('upstream')
+   const rows=(await response.json())?.resultList?.result
+   if(!Array.isArray(rows))throw Error('invalid response')
+   const results=rows.slice(0,5).flatMap(r=>{
+    if(!r||typeof r.source!=='string'||!/^[A-Z]{2,8}$/.test(r.source)||typeof r.id!=='string'||!/^[A-Za-z0-9_-]{1,48}$/.test(r.id)||
+       typeof r.title!=='string'||!r.title.trim())return []
+    const title=r.title.trim().slice(0,300)
+    return [{title,url:'https://europepmc.org/article/'+r.source+'/'+r.id,preprint:r.source==='PPR'}]
+   })
+   return reply({results})
+  }catch{return reply({error:'paper_search_unavailable'},502)}
  }
  if(path==='/api/role-preview'){
   const reply=(data,status=200)=>Response.json(data,{headers,status})
@@ -43,7 +91,7 @@ export default {async fetch(request,env){
     for(const e of entries.results)refs.add(await signupRef(user,e.email))
    }
    return reply({rev:row?.revision||0,workspaces:spaces.map(w=>(w.crm||[]).filter(r=>r.draft).map(r=>({
-    id:r.id,status:r.status,signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
+    id:r.id,status:r.status,canApprove:!r.evidence||r.evidence.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
    })))})
   }
   const body=await request.text()
@@ -56,6 +104,7 @@ export default {async fetch(request,env){
   const w=spaces[workspace],r=w?.crm?.find(x=>x.id===id),d=w?.deals.find(x=>x[6]===id)
   if(!r||!d)return reply({},404)
   if(r.status!=='Pending'||!r.draft.trim())return reply({},409)
+  if(decision==='Approved'&&r.evidence&&r.evidence.verdict!=='Supported')return reply({error:'evidence_not_supported'},422)
   r.status=decision;d[5]=decision==='Approved'
   r.events.unshift([new Date().toISOString(),'Draft '+decision.toLowerCase()+' · no delivery'])
   r.events=r.events.slice(0,40)
@@ -148,6 +197,7 @@ export default {async fetch(request,env){
   if(!Array.isArray(crm)||crm.length>ids.size)return reply({},422)
   for(const r of crm){
    if(!r||!ids.delete(r.id)||!['Manual','Signup','Referral','Website','Other'].includes(r.source)||!date(r.booking)||!['None','Pending','Approved','Rejected'].includes(r.status)||typeof r.draft!=='string'||r.draft.length>2000)return reply({},422)
+   if(r.evidence!==undefined&&(!r.draft.trim()||!validEvidence(r.evidence)))return reply({error:'invalid_evidence'},422)
    if(r.ref!==undefined&&(typeof r.ref!=='string'||!/^[a-f0-9]{64}$/.test(r.ref)))return reply({},422)
    if(!Array.isArray(r.events)||r.events.length>40||!r.events.every(e=>Array.isArray(e)&&e.length===2&&str(e[0],30)&&Number.isFinite(Date.parse(e[0]))&&str(e[1],400)))return reply({},422)
   }
@@ -164,7 +214,7 @@ export default {async fetch(request,env){
     const priorDraft=old?.crm?.find(x=>x.id===r.id)
     const previous=old?.deals.find(d=>d[6]===r.id)
     const current=w.deals.find(d=>d[6]===r.id)
-    if(!previous||!priorDraft||priorDraft.status!==r.status||priorDraft.draft!==r.draft||priorDraft.ref!==r.ref||[0,1,2,3].some(k=>previous[k]!==current[k]))return reply({},422)
+    if(!previous||!priorDraft||priorDraft.status!==r.status||priorDraft.draft!==r.draft||priorDraft.ref!==r.ref||!sameEvidence(priorDraft.evidence,r.evidence)||[0,1,2,3].some(k=>previous[k]!==current[k]))return reply({},422)
    }
   }
  }

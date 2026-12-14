@@ -11,3 +11,7 @@
 #accountForm input{display:block;width:100%;margin:8px 0;padding:12px;background:#121212;color:white;border:1px solid #554832;border-radius:9px;font:16px system-ui}#inbox b{overflow-wrap:anywhere}
 .modules{display:flex;gap:18px;flex-wrap:wrap;margin:16px 0}.modules a{color:#edc67a;font-size:14px;padding:7px 0}.board{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.board article{padding:14px}.board a{display:block;padding:12px 8px;border-top:1px solid #52432f;color:#edc67a;overflow-wrap:anywhere}.entry label{display:block;margin-bottom:12px;color:#d8c9ab}.entry input,.entry select{display:block;width:100%;margin-top:6px;background:#101010;border:1px solid #4c432c;border-radius:9px;font:16px system-ui;min-height:44px;padding:9px}.event{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid #393224}section,article{overflow-wrap:anywhere}@media(max-width:700px){.board{grid-template-columns:1fr 1fr}.board article{padding:10px}.modules{justify-content:space-between;gap:5px}}
 button:disabled{opacity:.52;cursor:default}#reviewState{font-weight:600}
+
+/* Keep source URLs and evidence fields inside narrow phone layouts. */
+fieldset { min-inline-size: 0; }
+.event { overflow-wrap: anywhere; }

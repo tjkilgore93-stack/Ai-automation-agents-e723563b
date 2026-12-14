@@ -1,4 +1,4 @@
-# Hyperfya Business OS • private preview 13
+# Hyperfya Business OS • private preview 14 (review candidate)
 
 This directory is an additive candidate for tjkilgore93-stack/Ai-automation-agents-e723563b under rebuild/hyperfya-preview. It preserves the existing rebuild/funnel-v1 service. Source snapshot 838cffa5130b415d7a9b6a1ab30bf1c16aa89d83. The proposed GitHub workflow runs verification only. No live data, credentials or deployment settings are included.
 
@@ -22,7 +22,13 @@ Submit a sample update request. Open the lead inbox and create a deal for the cu
 ## Message reviews
 The server checks the current account, snapshot revision and pending draft before recording a decision. No message delivery is implemented. Update signup status is informational only. Decisions from earlier versions are retained. Test stale decisions and consent removal in isolation.
 
-## Version 13
+## Version 13 foundation
 Team role previews use the signed-in owner's saved snapshot. Manager sees all task titles, Contributor sees assigned titles and Viewer sees summary counts only. These are simulated views. No grants, shared access or invitations are issued. Dashboard requests carry an account fingerprint to detect a changed sign-in. Trusted authentication still comes from the hosting platform.
 
 Run bash scripts/verify.sh in this directory to execute the same checks as CI. The generated review archive has no live hosting identity. The workflow uploads that archive and its SHA-256 digest for three days. No publishing step is present.
+
+## Version 14 evidence and review hardening
+
+A draft can carry one factual claim, an HTTPS source URL, a supporting passage and an owner-entered assessment. If evidence is attached, approval requires Supported. This is manual assessment, not automated fact checking. Edits require fresh review. Controls are locked during a pending decision and quoted company labels are escaped.
+
+Paper-link import accepts Europe PMC article and arXiv abstract URLs. Direct paper search is off unless PAPER_SEARCH_ENABLED is explicitly true; keep it off until an isolated hosted check. No message is sent, live billing enabled, shared access granted, or production database changed. Run the existing Node 24 verification workflow. See PAPER-SEARCH.md and PLATFORM-RELEASE.md.
