@@ -84,3 +84,42 @@ jobs:
         run: npm run build
       - name: Exercise compiled route over loopback HTTP
         run: node --test ci/hyperfya-crm-postgres17/next-http.test.mjs
+
+      - name: Prepare exact Python client and database fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/hf-e2e"
+          mkdir -p "$kit/db" "$kit/python"
+          archive=ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz
+          echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
+          tar -xzf "$archive" --no-same-owner -C "$kit/db"
+          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
+          cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/db/fixture.sql"
+          client=ci/hyperfya-crm-postgres17/v2.2-client.tar.gz
+          echo "241b65c4409e6b110334559f3c655f907030426cc34519517da11d031affb424  $client" | sha256sum -c -
+          tar -xzf "$client" --no-same-owner -C "$kit/python"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$kit/key.pem" -out "$kit/cert.pem" >/dev/null 2>&1
+      - name: Start disposable PostgreSQL 17 with no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          docker run --rm -d --name hf-crm-e2e --network none --user postgres --entrypoint sh postgres:17 -c 'initdb -D /tmp/hfdata -U hf_test -A trust --no-locale >/dev/null && exec postgres -D /tmp/hfdata -c listen_addresses="" -k /tmp -p 55439'
+          for i in $(seq 1 40); do
+            if docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres
+          for file in fixture.sql organization_crm.candidate.sql; do
+            docker exec -i hf-crm-e2e psql -X -v ON_ERROR_STOP=1 -h /tmp -p 55439 -U hf_test -d postgres < "$RUNNER_TEMP/hf-e2e/db/$file"
+          done
+      - name: Run Python HTTPS to compiled API to real PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/hf-e2e/python" python3 ci/hyperfya-crm-postgres17/e2e.py "$RUNNER_TEMP/hf-e2e"
+      - name: Remove disposable PostgreSQL
+        if: always()
+        run: docker rm -f hf-crm-e2e >/dev/null 2>&1 || true
