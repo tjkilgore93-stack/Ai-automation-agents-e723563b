@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ci/hyperfya-crm-postgres17-v33
+      - fix/crm-pg17-private-schema-assertion-20261214
     paths:
       - '.github/workflows/hyperfya-crm-postgres17-isolated.yml'
       - 'ci/hyperfya-crm-postgres17/**'
@@ -17,7 +18,7 @@ concurrency:
 
 jobs:
   postgres:
-    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33'
+    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33' || github.ref == 'refs/heads/fix/crm-pg17-private-schema-assertion-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -61,7 +62,7 @@ jobs:
             postgres:17 /work/run-local.sh
 
   nextjs-http:
-    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33'
+    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33' || github.ref == 'refs/heads/fix/crm-pg17-private-schema-assertion-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
