@@ -169,3 +169,27 @@ jobs:
           docker rm -f hf-postgrest hf-crm-e2e >/dev/null 2>&1 || true
           docker network rm hf-crm-rest-test >/dev/null 2>&1 || true
           rm -rf "$RUNNER_TEMP/hf-e2e/postgrest"
+
+      - name: Assemble deterministic review-only release twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/hyperfya-crm-postgres17/assemble-release.py "$RUNNER_TEMP/hf-review-a.zip"
+          python3 ci/hyperfya-crm-postgres17/assemble-release.py "$RUNNER_TEMP/hf-review-b.zip"
+          cmp "$RUNNER_TEMP/hf-review-a.zip" "$RUNNER_TEMP/hf-review-b.zip"
+          python3 - "$RUNNER_TEMP/hf-review-a.zip" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          paths = ['auth-app/app/api/integrations/lead-intake/route.ts',
+                   'auth-app/app/api/integrations/lead-intake/intake-handler.mjs',
+                   'auth-app/app/api/integrations/lead-intake/intake-handler.d.mts',
+                   'auth-app/lib/supabase/proxy.ts', 'auth-app/package-lock.json']
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for path in paths:
+                  if z.read(path) != Path(path).read_bytes():
+                      raise SystemExit('Compiled checkout differs: '+path)
+              if any('organization_crm.candidate.sql' in p and '/migrations/' in p for p in z.namelist()):
+                  raise SystemExit('Unsafe automatic migration placement')
+          print('PASS: two byte-identical bundles; assembled application matches compiled checkout.')
+          PY
+          sha256sum "$RUNNER_TEMP/hf-review-a.zip"
