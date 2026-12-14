@@ -123,3 +123,49 @@ jobs:
       - name: Remove disposable PostgreSQL
         if: always()
         run: docker rm -f hf-crm-e2e >/dev/null 2>&1 || true
+
+      - name: Start real PostgREST and isolated PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/hf-e2e"
+          mkdir -m 700 "$kit/postgrest"
+          cp "$kit/cert.pem" "$kit/key.pem" "$kit/postgrest/"
+          umask 077
+          openssl rand -hex 32 > "$kit/postgrest/jwt-secret"
+          docker pull postgres:17
+          docker pull postgrest/postgrest:v14.18
+          docker network create --internal hf-crm-rest-test
+          docker run --rm -d --name hf-crm-e2e --network hf-crm-rest-test --user postgres --entrypoint sh postgres:17 -c 'printf "%s\n" "ci-only-bootstrap-password" >/tmp/hf-pw && initdb -D /tmp/hfdata -U hf_test --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/hf-pw --no-locale >/dev/null && rm /tmp/hf-pw && exec postgres -D /tmp/hfdata -c listen_addresses="*" -k /tmp -p 55439'
+          for i in $(seq 1 40); do
+            if docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres
+          for file in "$kit/db/fixture.sql" "$kit/db/organization_crm.candidate.sql" ci/hyperfya-crm-postgres17/postgrest-fixture.sql; do
+            docker exec -i hf-crm-e2e psql -X -v ON_ERROR_STOP=1 -h /tmp -p 55439 -U hf_test -d postgres < "$file"
+          done
+          docker run --rm -d --name hf-postgrest --network hf-crm-rest-test \
+            -e PGRST_DB_URI=postgres://hf_authenticator:ci-only-rest-password@hf-crm-e2e:55439/postgres \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e "PGRST_JWT_SECRET=$(cat "$kit/postgrest/jwt-secret")" \
+            postgrest/postgrest:v14.18
+          rest_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' hf-postgrest)
+          test -n "$rest_ip"
+          printf '%s\n' "$rest_ip" > "$kit/postgrest/rest-ip"
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 2 "http://$rest_ip:3000/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 3 "http://$rest_ip:3000/" >/dev/null
+      - name: Verify real PostgREST JWTs and complete Python synchronization
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/hf-e2e/python" python3 ci/hyperfya-crm-postgres17/postgrest-e2e.py "$RUNNER_TEMP/hf-e2e/postgrest"
+      - name: Clean real PostgREST and isolated database
+        if: always()
+        run: |
+          docker rm -f hf-postgrest hf-crm-e2e >/dev/null 2>&1 || true
+          docker network rm hf-crm-rest-test >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/hf-e2e/postgrest"
