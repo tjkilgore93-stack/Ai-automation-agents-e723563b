@@ -1,0 +1,67 @@
+name: Hyperfya Funnel v1 CI
+
+on:
+  pull_request:
+    paths:
+      - 'rebuild/funnel-v1/**'
+      - '.github/workflows/hyperfya-funnel-v1-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rebuild/funnel-v1/**'
+      - '.github/workflows/hyperfya-funnel-v1-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-funnel-v1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hyperfya_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hyperfya_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: rebuild/funnel-v1
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/hyperfya_test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rebuild/funnel-v1/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Syntax checks
+        run: npm run check
+      - name: Verify read-only migration plan
+        run: npm run db:migrate:dry-run
+      - name: Apply tracked migrations twice to verify idempotency
+        run: npm run db:migrate && npm run db:migrate
+      - name: Unit and PostgreSQL integration tests
+        run: npm test
+      - name: Build production container
+        working-directory: .
+        run: docker build --tag hyperfya-funnel-v1:${{ github.sha }} ./rebuild/funnel-v1
