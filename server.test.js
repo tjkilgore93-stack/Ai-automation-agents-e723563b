@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { accessToken, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
@@ -460,6 +461,46 @@ test('lead-agent intake asks for missing evidence instead of assigning a low-fit
   assert.equal(data.route, 'needs_more_information');
   assert.deepEqual(data.missingFields, ['businessType', 'problem', 'desiredOutcome']);
   assert.equal(data.requiresHumanApproval, true);
+});
+
+test('repeat lead-agent requests update their consent timestamp without replacing prior lead consent', async () => {
+  const email = `lead-agent-repeat-${Date.now()}@example.com`;
+  const payload = {
+    email,
+    consent: true,
+    businessName: 'Northside Services',
+    businessType: 'Home services',
+    problem: 'New customer inquiries are being missed after business hours.',
+    desiredOutcome: 'Capture each inquiry and make the next action clear to our team.',
+    timeline: 'within_30_days',
+    role: 'decision_maker',
+    requestedNextStep: 'audit'
+  };
+  const readLead = async () => {
+    const store = JSON.parse(await readFile(new URL('./data/store.json', import.meta.url), 'utf8'));
+    return store.leads.find((lead) => lead.email === email);
+  };
+
+  const firstResponse = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(firstResponse.response.status, 201);
+  const firstLead = await readLead();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const secondResponse = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(secondResponse.response.status, 201);
+  const updatedLead = await readLead();
+
+  assert.equal(updatedLead.consentAt, firstLead.consentAt);
+  assert.notEqual(updatedLead.leadAgentConsentAt, firstLead.leadAgentConsentAt);
+  assert.ok(Number.isFinite(Date.parse(updatedLead.leadAgentConsentAt)));
 });
 
 test('homepage serves one Hyperfya business automation landing page with lead-agent form hooks', async () => {

@@ -405,6 +405,7 @@ async function handleLeadAgentIntake(request, response) {
   return withLeadDeliveryLock(leadInput.email, async () => {
     return withStoreMutation(async () => {
       const store = await loadStore();
+      const consentAt = new Date().toISOString();
       let record = store.leads.find((item) => item.email === leadInput.email);
       if (record?.unsubscribedAt) {
         return json(response, 409, { error: 'This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.' });
@@ -413,12 +414,13 @@ async function handleLeadAgentIntake(request, response) {
         record = {
           id: randomUUID(),
           email: leadInput.email,
-          consentAt: new Date().toISOString(),
+          consentAt,
           source: leadInput.source
         };
         store.leads.push(record);
       }
 
+      record.leadAgentConsentAt = consentAt;
       record.consentPurpose = leadInput.consentPurpose;
       record.businessProfile = {
         businessName: leadInput.businessName,
