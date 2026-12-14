@@ -6,13 +6,13 @@ import {DatabaseSync} from 'node:sqlite'
 const sql=new DatabaseSync(':memory:')
 for(const f of fs.readdirSync('drizzle').sort())sql.exec(fs.readFileSync('drizzle/'+f,'utf8'))
 const DB={prepare:q=>({bind:(...v)=>({all:()=>({results:sql.prepare(q).all(...v)}),first:()=>sql.prepare(q).get(...v),run:()=>({meta:sql.prepare(q).run(...v)})})})}
-const request=(path,user,opts={})=>app.fetch(new Request('https://test.invalid'+path,{...opts,headers:{origin:'https://test.invalid',...opts.headers,...(user?{'oai-authenticated-user-id':user}:{})}}),{DB})
+const request=(path,user,opts={},env={DB,PAPER_SEARCH_ENABLED:'true'})=>app.fetch(new Request('https://test.invalid'+path,{...opts,headers:{origin:'https://test.invalid',...opts.headers,...(user?{'oai-authenticated-user-id':user}:{})}}),env)
 assert.equal((await request('/profile')).status,401)
 for(const path of ['/','/assets/app.js','/assets/app.css','/dashboard.html','/dashboard.js','/dash.css'])assert.equal((await request(path,'a')).status,200)
 const map=new Map()
-async function load(user){
+async function load(user,fetchForUser=(p,o)=>request(p,user,o)){
  const elements={},sel=k=>elements[k]??={replaceChildren(){},querySelector:sel,close(){},reset(){}}
- const env={crypto,structuredClone,location:{hash:'#pipeline'},window:{addEventListener(){}},Option:class{},document:{querySelector:sel,querySelectorAll:()=>[]},fetch:(p,o)=>request(p,user,o),localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}}
+ const env={crypto,structuredClone,URL,location:{hash:'#pipeline'},window:{addEventListener(){}},Option:class{},document:{querySelector:sel,querySelectorAll:k=>k.startsWith('header,')?k.split(',').map(sel):[]},fetch:fetchForUser,localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}}
  const context=vm.createContext(env)
  const run=code=>vm.runInContext(code,context)
  run(fs.readFileSync('ui/crm.js','utf8'))
@@ -270,3 +270,124 @@ assert.equal((await request(previewPath(0),'planner',{method:'POST'})).status,40
 const staleKey=(await get('other','/profile')).key
 assert.equal((await request('/api/workspaces','planner',{method:'PUT',headers:{'X-Preview-Account':staleKey}})).status,412)
 console.log('Role visibility, stale account, missing identity and read-only checks passed')
+
+const evidenceUI=await load('evidence-owner')
+evidenceUI("location.hash='#mate';render()")
+assert.match(evidenceUI("$('#message').ariaLabel||$('main').innerHTML"),/Follow-up draft/)
+evidenceUI("$('#message').value='Private evidence-led draft';$('#eClaim').value='We can confirm <1>';$('#eUrl').value='https://example.invalid/report';$('#eExcerpt').value='<source> evidence';$('#eVerdict').value='Overstated';$('#queue').onclick()")
+await waitSave()
+assert.equal(evidenceUI('dirty'),false)
+let evidenceState=await get('evidence-owner','/api/workspaces')
+let evidenceRecord=evidenceState.spaces[0].crm[0]
+assert.equal(evidenceRecord.evidence.verdict,'Overstated')
+assert.equal((await get('unrelated','/api/reviews')).workspaces[0]?.length||0,0)
+const evidenceReload=await load('evidence-owner')
+evidenceReload("location.hash='#reviews';render()")
+assert.match(evidenceReload("$('main').innerHTML"),/&lt;source&gt; evidence/)
+assert.match(evidenceReload("$('main').innerHTML"),/Evidence · Overstated/)
+const decisionFor=(decision)=>submit('evidence-owner',{workspace:0,id:evidenceRecord.id,rev:evidenceState.rev,decision},'POST','/api/reviews')
+assert.equal((await decisionFor('Approved')).status,422)
+const evidenceInvalid=structuredClone(evidenceState)
+evidenceInvalid.spaces[0].crm[0].evidence.url='http://example.invalid'
+assert.equal((await submit('evidence-owner',evidenceInvalid,'PUT','/api/workspaces')).status,422)
+evidenceInvalid.spaces[0].crm[0].evidence.url='https://someone@example.invalid'
+assert.equal((await submit('evidence-owner',evidenceInvalid,'PUT','/api/workspaces')).status,422)
+assert.equal((await decisionFor('Rejected')).status,200)
+evidenceState=await get('evidence-owner','/api/workspaces')
+evidenceRecord=evidenceState.spaces[0].crm[0]
+evidenceRecord.status='Pending'
+evidenceRecord.evidence.verdict='Supported'
+assert.equal((await submit('evidence-owner',evidenceState,'PUT','/api/workspaces')).status,200)
+assert.equal((await decisionFor('Approved')).status,409)
+evidenceState=await get('evidence-owner','/api/workspaces')
+assert.equal((await decisionFor('Approved')).status,200)
+assert.equal((await decisionFor('Approved')).status,409)
+evidenceState=await get('evidence-owner','/api/workspaces')
+evidenceState.spaces[0].crm[0].evidence.excerpt='Changed after approval'
+assert.equal((await submit('evidence-owner',evidenceState,'PUT','/api/workspaces')).status,422)
+console.log('Mate evidence form, reload, escaping, owner isolation, verdict checks and revision-bound approvals passed')
+const realFetch=globalThis.fetch
+const paperHeader={'content-type':'application/json','X-Preview-Account':await crypto.subtle.digest('SHA-256',new TextEncoder().encode('paper-owner')).then(buf=>Buffer.from(buf).toString('hex'))}
+let paperRequests=0
+const publicQuery='open science evidence'
+try{
+ globalThis.fetch=async(url,options)=>{
+  paperRequests++
+  assert.equal(url.origin,'https://www.ebi.ac.uk')
+  assert.equal(url.pathname,'/europepmc/webservices/rest/search')
+  assert.deepEqual(Object.fromEntries(url.searchParams),{query:publicQuery,format:'json',resultType:'lite',pageSize:'5'})
+  assert.equal(options.redirect,'error')
+  assert.ok(options.signal)
+  assert.deepEqual(options.headers,{Accept:'application/json'})
+  return Response.json({resultList:{result:[
+   {source:'MED',id:'1234',title:'A paper <img src=x onerror=alert(1)>'},
+   {source:'PPR',id:'PPR99',title:'A preprint'},
+   {source:'MED',id:'../bad',title:'Ignore invalid identifier'}
+  ]}})
+ }
+ const paperReq=(body,headers=paperHeader,user='paper-owner')=>request('/api/paper-search',user,{method:'POST',headers,body:JSON.stringify(body)})
+ assert.equal((await request('/api/paper-search','paper-owner')).status,405)
+ assert.equal((await request('/api/paper-search')).status,401)
+ assert.equal((await paperReq({query:publicQuery},{...paperHeader,origin:'https://other.invalid'})).status,403)
+ assert.equal((await paperReq({query:publicQuery},{'content-type':'application/json'})).status,403)
+ assert.equal((await paperReq({query:publicQuery},paperHeader,'someone-else')).status,412)
+ assert.equal((await paperReq({query:publicQuery,draft:'private draft'})).status,422)
+ assert.equal((await paperReq({query:'  '})).status,422)
+ assert.equal((await paperReq({query:'a'.repeat(1025)})).status,413)
+ assert.equal(paperRequests,0)
+ const paperUI=await load('paper-owner')
+ paperUI("location.hash='#mate';render();$('#message').value='Do not send this draft';$('#eClaim').value='Keep my claim';$('#eUrl').value='https://example.invalid/old';$('#eExcerpt').value='old passage';$('#eVerdict').value='Supported'")
+ assert.match(paperUI("$('main').innerHTML"),/Paper URL found with Proto/)
+ paperUI("$('#protoPaperUrl').value='https://europepmc.org@unsafe.invalid/article/MED/1234';$('#importProtoPaper').onclick()")
+ assert.equal(paperUI("$('#eUrl').value"),'https://example.invalid/old')
+ paperUI("$('#protoPaperUrl').value='https://arxiv.org/abs/2410.12345';$('#importProtoPaper').onclick()")
+ assert.equal(paperUI("$('#eUrl').value"),'https://arxiv.org/abs/2410.12345')
+ assert.equal(paperUI("$('#eExcerpt').value"),'')
+ assert.equal(paperUI("$('#eVerdict').value"),'Unreviewed')
+ assert.equal(paperRequests,0)
+ await paperUI("$('#paperQuery').value='open science evidence';$('#paperSearch').onsubmit({preventDefault(){}})")
+ assert.equal(paperRequests,1)
+ assert.match(paperUI("$('#paperResults').innerHTML"),/&lt;img/)
+ assert.doesNotMatch(paperUI("$('#paperResults').innerHTML"),/<img|invalid identifier/)
+ assert.match(paperUI("$('#paperResults').innerHTML"),/Preprint/)
+ paperUI("$('#usePaper0').onclick()")
+ assert.equal(paperUI("$('#eUrl').value"),'https://europepmc.org/article/MED/1234')
+ assert.equal(paperUI("$('#message').value"),'Do not send this draft')
+ assert.equal(paperUI("$('#eClaim').value"),'Keep my claim')
+ assert.equal(paperUI("$('#eVerdict').value"),'Unreviewed')
+ assert.equal((await get('paper-owner','/api/workspaces')).spaces,null)
+ globalThis.fetch=async()=>new Response('upstream unavailable',{status:503})
+ await paperUI("$('#paperSearch').onsubmit({preventDefault(){}})")
+ assert.match(paperUI("$('#paperStatus').textContent"),/unavailable/)
+ assert.equal(paperUI("$('#eUrl').value"),'https://europepmc.org/article/MED/1234')
+}finally{globalThis.fetch=realFetch}
+console.log('Paper search: authenticated boundary, explicit query only, source import, safe rendering, manual review, no persistence, and upstream fallback passed')
+const disabledPaper=await request('/api/paper-search','paper-owner',{method:'POST',headers:paperHeader,body:JSON.stringify({query:publicQuery})},{DB})
+assert.equal(disabledPaper.status,503)
+assert.equal((await disabledPaper.json()).error,'paper_search_disabled')
+let unblock, reviewPosts=0, workspacePuts=0
+const pendingReview=new Promise(r=>{unblock=r})
+const guarded=await load('paper-owner',async(p,o)=>{
+ if(p==='/api/reviews'&&o?.method==='POST'){reviewPosts++;await pendingReview}
+ if(p==='/api/workspaces'&&o?.method==='PUT')workspacePuts++
+ return request(p,'paper-owner',o)
+})
+guarded(`saveDraft(state.spaces[0],deals[0],'Decision pending',null);save()`)
+await waitSave()
+workspacePuts=0
+guarded(`location.hash='#pipeline';deals[0][0]='Studio "Research" & Partners';render()`)
+assert.match(guarded("$('main').innerHTML"),/aria-label="Stage for Studio &quot;Research&quot; &amp; Partners"/)
+guarded(`deals[0][0]='Juniper Studio';location.hash='#reviews';render()`)
+const review=guarded("decideSaved(state.spaces[0],deals[0],'Rejected')")
+assert.equal(reviewPosts,1)
+assert.equal(guarded("['main','header','.tools','#actions','footer','dialog'].every(x=>$(x).inert)"),true)
+guarded("$('#new').onclick();$('#add').onclick();$('#reset').onclick();switchTo(0);sync()")
+assert.equal(workspacePuts,0)
+await guarded("decideSaved(state.spaces[0],deals[0],'Approved')")
+assert.equal(reviewPosts,1)
+unblock()
+await review
+assert.equal(guarded("['main','header','.tools','#actions','footer','dialog'].every(x=>!$(x).inert)"),true)
+assert.equal(workspacePuts,0)
+assert.equal((await get('paper-owner','/api/workspaces')).spaces[0].crm[0].status,'Rejected')
+console.log('Review hardening: quoted labels, global controls locked during delayed decision, duplicate suppressed, paper search off by default')

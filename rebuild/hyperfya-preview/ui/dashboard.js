@@ -23,6 +23,13 @@ const $=s=>document.querySelector(s), stages=['New','In talks','Proposal','Won']
 const seed=[['Juniper Studio','Avery',2400,2,'Review the proposal'],['Finch & Co.','Sam',1600,1,'Schedule a walkthrough'],['Oak Street Design','Jules',900,0,'Introduce Hyperfya'],['Atlas Books','Maya',1200,3,'Completed']]
 let state,key,deals,reviewing=false
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const attr=x=>esc(x).replaceAll('"','&quot;').replaceAll("'","&#39;")
+function lockReviewControls(){
+ const affected=[...document.querySelectorAll('header,.tools,#actions,nav,.modules,footer,dialog'),$('main')]
+ const previous=affected.map(el=>[el,el.inert])
+ for(const el of affected)el.inert=true
+ return ()=>{for(const [el,inert] of previous)el.inert=Boolean(inert)}
+}
 let rev=0,busy=false,dirty=false,conflict=false,last='',local
 const statusLine=t=>$('#storage').textContent=t
 const readCloud=async()=>{
@@ -31,7 +38,7 @@ const readCloud=async()=>{
  return r.json()
 }
 async function sync(){
- if(busy||conflict||!dirty)return
+ if(reviewing||busy||conflict||!dirty)return
  busy=true
  $('#retry').hidden=true
  try{
@@ -57,6 +64,7 @@ function save(){
 }
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
 function switchTo(index){
+ if(reviewing)return
  state.active=index;deals=state.spaces[index].deals
  $('#space').replaceChildren(...state.spaces.map((w,i)=>new Option(w.name,i)))
  $('#space').selectedIndex=index;$('#reset').hidden=index!==0
@@ -66,6 +74,7 @@ function bind(id,action){
  const dlg=$(id),form=dlg.querySelector('form')
  form.onsubmit=e=>{
  e.preventDefault()
+ if(reviewing)return
  const values=[...form.querySelectorAll('input')].map(i=>i.value.trim())
  if(values.some(v=>!v)){alert('Enter a name without blank fields.');return}
  if(action(...values)!==false){dlg.close();form.reset()}
@@ -91,6 +100,7 @@ async function init(){
  if(local?.spaces?.length&&JSON.stringify(local.spaces)!==last){
  $('#importer').hidden=false
  $('#importer').onclick=()=>{
+ if(reviewing)return
  if(!confirm('Copy the workspaces saved in this browser to your private cloud? Existing cloud workspaces will be kept.'))return
  const added=local.spaces.filter(w=>!state.spaces.some(s=>JSON.stringify(s.deals)===JSON.stringify(w.deals)&&(s.name===w.name||s.name.startsWith(w.name.slice(0,26)+' · Import '))))
  if(!added.length){$('#importer').hidden=true;return}
@@ -107,8 +117,8 @@ async function init(){
  switchTo(0)
  for(const id of ['#space','#new','#add'])$(id).disabled=false
  $('#space').onchange=e=>{location.hash='overview';switchTo(e.target.selectedIndex)}
- $('#new').onclick=()=>$('#create').showModal()
- $('#add').onclick=()=>{$('#deal form').dataset.signup='';$('#deal h2').textContent='Add a sample deal';$('#deal').showModal()}
+ $('#new').onclick=()=>{if(!reviewing)$('#create').showModal()}
+ $('#add').onclick=()=>{if(reviewing)return;$('#deal form').dataset.signup='';$('#deal h2').textContent='Add a sample deal';$('#deal').showModal()}
  bind('#create',name=>{
  if(state.spaces.length>=100){alert("Workspace limit reached");return false}
  if(state.spaces.some(s=>s.name.toLowerCase()===name.toLowerCase())){alert('Choose another workspace name.');return false}
@@ -389,7 +399,7 @@ function render(){
  const open=deals.filter(d=>d[3]<3),tasks=open.filter(d=>!d[5]).sort((a,b)=>b[3]-a[3]||b[2]-a[2]),next=tasks[0]
  const sum=rows=>rows.reduce((n,d)=>n+d[2],0),total=sum(open),idx=d=>deals.indexOf(d)
  const options=(arr,selected)=>arr.map((x,i)=>'<option '+(i===selected?'selected':'')+'>'+x+'</option>').join('')
- const rows=(list,edit)=>list.map(d=>`<div class="row"><div><b>${esc(d[0])}</b><small>${edit?esc(d[1]):esc(d[4])}</small></div><b>${money(d[2])}</b>${edit?`<select aria-label="Stage for ${esc(d[0])}" data-id="${idx(d)}">${options(stages,d[3])}</select>`:`<a class="cta" href="#mate/${idx(d)}">Draft ↗</a>`}</div>`).join('')
+ const rows=(list,edit)=>list.map(d=>`<div class="row"><div><b>${esc(d[0])}</b><small>${edit?esc(d[1]):esc(d[4])}</small></div><b>${money(d[2])}</b>${edit?`<select aria-label="Stage for ${attr(d[0])}" data-id="${idx(d)}">${options(stages,d[3])}</select>`:`<a class="cta" href="#mate/${idx(d)}">Draft ↗</a>`}</div>`).join('')
  const card=`<article class="hero"><span>Open pipeline · ${open.length} deals</span><div class="amount">${money(total)}</div><div class="bar">${colors.map((c,i)=>`<i style="background:${c};flex:${sum(open.filter(d=>d[3]===i))}"></i>`).join('')}</div><div class="line">${colors.map((c,i)=>`<span><i class="dot" style="background:${c}"></i>${stages[i]} ${money(sum(open.filter(d=>d[3]===i)))}</span>`).join('')}</div></article>`
  const w=state.spaces[state.active],p=w.profile
  const value=s=>esc(s||'').replaceAll('"','&quot;')
@@ -428,14 +438,14 @@ function render(){
  if(mode==='pipeline')html=`<h1>Sales pipeline</h1><p>Open a deal to add notes, schedule a meeting or prepare a follow-up.</p>${board(w)}<div class="grid">${card}<article><span>Won</span><div class="amount">${money(sum(deals)-total)}</div><small>Change a stage below to update your totals.</small></article></div><section><h2>Deals</h2>${rows(deals,true)||'Your pipeline is empty. Choose + Deal to get started.'}</section>`
  if(mode==='mate'){
  const d=tasks.find(x=>idx(x)===Number(id))||next
- html=matePanel(w)+`<section><h2>Follow-up draft</h2><small>Edit the draft, then save it for private review. No email is sent.</small><br>${d?`<label>Opportunity <select id="pick">${options(tasks.map(x=>esc(x[0])),tasks.indexOf(d))}</select></label><p>${esc(d[4])} · ${money(d[2])}</p><textarea maxlength="2000" id="message" aria-label="Sample message">Hi ${esc(d[1])},\n\n${['I’m reaching out from '+esc(p?w.name:'Hyperfya')+'. Which task would you most like to automate at '+esc(d[0])+'?','Would you have 15 minutes this week for a walkthrough of how '+esc(p?w.name:'Hyperfya')+' could help '+esc(d[0])+'?','Have you had a chance to review the proposal for '+esc(d[0])+'? I’d be happy to walk through the scope and timeline with you.'][d[3]]}\n\nThanks,\n${esc(p?.owner||'The team')}</textarea><button class="gold" id="queue">Save for review</button> <button id="done">Mark reviewed</button>`:'No pending follow-ups. <a class="accent" href="#overview">Return to overview →</a>'}</section>`
+ html=matePanel(w)+`<section><h2>Follow-up draft</h2><small>Edit the draft, then save it for private review. No email is sent.</small><br>${d?`<label>Opportunity <select id="pick">${options(tasks.map(x=>esc(x[0])),tasks.indexOf(d))}</select></label><p>${esc(d[4])} · ${money(d[2])}</p><textarea maxlength="2000" id="message" aria-label="Follow-up draft">Hi ${esc(d[1])},\n\n${['I’m reaching out from '+esc(p?w.name:'Hyperfya')+'. Which task would you most like to automate at '+esc(d[0])+'?','Would you have 15 minutes this week for a walkthrough of how '+esc(p?w.name:'Hyperfya')+' could help '+esc(d[0])+'?','Have you had a chance to review the proposal for '+esc(d[0])+'? I’d be happy to walk through the scope and timeline with you.'][d[3]]}\n\nThanks,\n${esc(p?.owner||'The team')}</textarea>${evidenceForm(info(w,d)?.evidence)}<button class="gold" id="queue">Save for review</button>`:'No pending follow-ups. <a class="accent" href="#overview">Return to overview →</a>'}</section>`
  $('main').innerHTML=html
  setupMate({w,tasks,open,total,won,money,idx,d})
- if(d){$('#queue').onclick=()=>{if(!saveDraft(w,d,$('#message').value))return alert('Enter a draft first.');location.hash='reviews';save()};$('#pick').onchange=e=>location.hash='mate/'+idx(tasks[e.target.selectedIndex]);$('#done').onclick=()=>{d[5]=true;save()}}
+ if(d){wirePaperSearch();const earlier=info(w,d)?.draft;if(earlier)$('#message').value=earlier;$('#queue').onclick=()=>submitDraft(w,d,$('#message').value);$('#pick').onchange=e=>location.hash='mate/'+idx(tasks[e.target.selectedIndex])}
  }else $('main').innerHTML=html
  if(mode==='overview')wireBrief(w)
  document.querySelectorAll('[data-id]').forEach(s=>s.onchange=()=>{let d=deals[s.dataset.id];changeStage(w,d,s.selectedIndex);save()})
 }
-$('#reset').onclick=()=>$('dialog').showModal()
-$('dialog').onclose=()=>{if($('dialog').returnValue==='yes'){$('dialog').returnValue='';if(state.active===0){deals=state.spaces[0].deals=structuredClone(seed);state.spaces[0].crm=[];save()}}}
+$('#reset').onclick=()=>{if(!reviewing)$('dialog').showModal()}
+$('dialog').onclose=()=>{if($('dialog').returnValue==='yes'){$('dialog').returnValue='';if(!reviewing&&state.active===0){deals=state.spaces[0].deals=structuredClone(seed);state.spaces[0].crm=[];save()}}}
 init().catch(()=>{$('#storage').textContent='Workspace unavailable. Sign in again or reload this page.'})
