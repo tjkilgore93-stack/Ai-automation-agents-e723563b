@@ -136,7 +136,7 @@ jobs:
           docker pull postgres:17
           docker pull postgrest/postgrest:v14.18
           docker network create --internal hf-crm-rest-test
-          docker run --rm -d --name hf-crm-e2e --network hf-crm-rest-test --user postgres --entrypoint sh postgres:17 -c 'printf "%s\n" "ci-only-bootstrap-password" >/tmp/hf-pw && initdb -D /tmp/hfdata -U hf_test --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/hf-pw --no-locale >/dev/null && rm /tmp/hf-pw && exec postgres -D /tmp/hfdata -c listen_addresses="*" -k /tmp -p 55439'
+          docker run --rm -d --name hf-crm-e2e --network hf-crm-rest-test --user postgres --entrypoint sh postgres:17 -c 'printf "%s\n" "ci-only-bootstrap-password" >/tmp/hf-pw && initdb -D /tmp/hfdata -U hf_test --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/hf-pw --no-locale >/dev/null && rm /tmp/hf-pw && echo "host all all samenet scram-sha-256" >> /tmp/hfdata/pg_hba.conf && exec postgres -D /tmp/hfdata -c listen_addresses="*" -k /tmp -p 55439'
           for i in $(seq 1 40); do
             if docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres; then break; fi
             sleep 1
