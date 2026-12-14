@@ -44,9 +44,16 @@ RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM mate_private.consent_events)<>3 OR (SELECT count(*) FROM mate_private.assessments)<>2 THEN RAISE EXCEPTION 'audit counts'; END IF;
 END $$;
+-- Resolve the function while the fixture role can name objects in the private schema.
+SELECT set_config('hyperfya.test_record_consent_oid',
+ 'mate_private.record_consent(uuid,uuid,uuid,bigint,boolean,uuid)'::regprocedure::oid::text,true);
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
- IF has_schema_privilege(current_user,'mate_private','USAGE') OR has_function_privilege(current_user,'mate_private.record_consent(uuid,uuid,uuid,bigint,boolean,uuid)','EXECUTE') THEN RAISE EXCEPTION 'browser privilege'; END IF;
+ IF has_schema_privilege(current_user,'mate_private','USAGE') OR has_function_privilege(current_user,current_setting('hyperfya.test_record_consent_oid')::oid,'EXECUTE') THEN RAISE EXCEPTION 'browser privilege'; END IF;
+ BEGIN
+  PERFORM mate_private.record_consent(NULL::uuid,NULL::uuid,NULL::uuid,0::bigint,false,NULL::uuid);
+  RAISE EXCEPTION 'private consent function callable by browser';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
 SET LOCAL ROLE anon;
