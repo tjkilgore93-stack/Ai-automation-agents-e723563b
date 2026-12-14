@@ -34,6 +34,11 @@ jobs:
           kit="$RUNNER_TEMP/hyperfya-crm-test-kit"
           mkdir -m 755 "$kit"
           tar -xzf "$archive" --no-same-owner -C "$kit"
+          # Verify the real foundation blob before composing the auth fixture.
+          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
+          cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/fixture.sql"
+          cat ci/hyperfya-crm-postgres17/membership-assertions.sql >> "$kit/assertions.sql"
           chmod -R a+rX "$kit"
           sh -n "$kit/run-local.sh"
       - name: Run PostgreSQL 17 security and concurrency assertions
