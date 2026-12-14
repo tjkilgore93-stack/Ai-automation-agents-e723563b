@@ -1,0 +1,46 @@
+name: Hyperfya CRM PostgreSQL 17 isolated tests
+
+on:
+  push:
+    branches:
+      - ci/hyperfya-crm-postgres17-v33
+    paths:
+      - '.github/workflows/hyperfya-crm-postgres17-isolated.yml'
+      - 'ci/hyperfya-crm-postgres17/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-crm-postgres17-isolated
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    if: github.ref == 'refs/heads/ci/hyperfya-crm-postgres17-v33'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout test candidate only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and extract exact V3.2 SQL test kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz
+          echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
+          kit="$RUNNER_TEMP/hyperfya-crm-test-kit"
+          mkdir -m 755 "$kit"
+          tar -xzf "$archive" --no-same-owner -C "$kit"
+          chmod -R a+rX "$kit"
+          sh -n "$kit/run-local.sh"
+      - name: Run PostgreSQL 17 security and concurrency assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          docker run --rm --network none --user postgres --entrypoint sh \
+            --mount "type=bind,source=$RUNNER_TEMP/hyperfya-crm-test-kit,target=/work,readonly" \
+            postgres:17 /work/run-local.sh
