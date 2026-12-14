@@ -39,6 +39,12 @@ jobs:
           test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
           cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/fixture.sql"
           cat ci/hyperfya-crm-postgres17/membership-assertions.sql >> "$kit/assertions.sql"
+          cp ci/hyperfya-crm-postgres17/mate-persistence.candidate.sql "$kit/"
+          cp ci/hyperfya-crm-postgres17/mate-persistence-assertions.sql "$kit/"
+          cp ci/hyperfya-crm-postgres17/mate-concurrency-fixture.sql "$kit/"
+          printf '\n\\ir mate-persistence.candidate.sql\n\\ir mate-persistence-assertions.sql\n' >> "$kit/assertions.sql"
+          printf '\n' >> "$kit/run-local.sh"
+          cat ci/hyperfya-crm-postgres17/mate-concurrency.sh >> "$kit/run-local.sh"
           chmod -R a+rX "$kit"
           sh -n "$kit/run-local.sh"
       - name: Test Mate offline qualification candidate
