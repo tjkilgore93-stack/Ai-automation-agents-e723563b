@@ -1,4 +1,4 @@
-name: Deploy Hyperfya Auth Preview
+name: Hyperfya Auth Preview Preflight (no deployment)
 
 on:
   workflow_dispatch:
@@ -78,43 +78,40 @@ jobs:
           console.log("Cloudflare token is active; deployment permissions have not been verified.");
           NODE
 
-  deploy:
+  build-only:
     needs: preflight
-    name: Build and deploy auth preview
-    environment: cloudflare-preview
+    name: Build Auth preview candidate without deployment
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: auth-app
     env:
-      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:54392
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Set up Node.js
+        with:
+          persist-credentials: false
+      - name: Set up locked Node series
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: auth-app/package-lock.json
-      - name: Install dependencies
+          node-version: '22.23.x'
+      - name: Validate release registry
+        working-directory: .
+        run: npm run validate:release
+      - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: Run auth checks
         run: |
-          npm run test:organizations
-          npm run test:workspace
-          npm run test:auth
-          npm run test:me
-          npm run test:runtime
+          npm run test:all
           npm run typecheck
-      - name: Build auth app
-        run: npm run build
-      - name: Require Cloudflare adapter
+      - name: Build both adapters without publishing
         run: |
-          if [ ! -f cloudflare.config.ts ]; then
-            echo "::error::Cloudflare adapter is not configured. Run the vinext compatibility and init gate before preview deployment."
-            exit 1
-          fi
+          npm run build
+          npm run build:vinext
+      - name: Report blocked deployment
+        run: echo "Build only. Worker identity, isolated database, owner access and approval are required before publication."

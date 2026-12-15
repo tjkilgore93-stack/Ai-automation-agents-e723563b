@@ -97,3 +97,26 @@ test("rejects attempts to register the protected Ingestion Engine repository", (
   candidate.applications[0].source.repository = "tjkilgore93-stack/Ingestion-engine";
   assert.match(validateRegistry(candidate).errors.join("\n"), /source repository must match the approved repository/);
 });
+
+test("Auth registry matches the locked runtime and reviewed Worker configuration", () => {
+  const app = registry.applications.find((item) => item.id === "auth-app");
+  const config = readFileSync(new URL("../auth-app/cloudflare.config.ts", import.meta.url), "utf8");
+  const pkg = JSON.parse(readFileSync(new URL("../auth-app/package.json", import.meta.url), "utf8"));
+  assert.equal(app.source.lockfile, "auth-app/package-lock.json");
+  assert.equal(app.runtime.minimumVersion, "22.23.0");
+  assert.ok(pkg.engines.node.includes("^22.23.0"));
+  assert.ok(config.includes('name: "' + app.target.workerName + '"'));
+  assert.equal(app.preview.target, app.target.workerName);
+  assert.equal(app.target.deployEnabled, false);
+  assert.equal(app.preview.enabled, false);
+});
+for (const [name, mutate, message] of [
+  ["wrong Worker", a => a.target.workerName = "hyperfya-auth", /Auth preview target/],
+  ["wrong runtime", a => a.runtime.minimumVersion = "22.0.0", /Auth requires the committed lockfile/],
+  ["unlocked install", a => a.commands.install = "npm install", /Auth requires the committed lockfile/],
+  ["premature deployment", a => { a.target.deployEnabled = true; a.preview.enabled = true; }, /Auth preview must remain blocked/],
+]) test("rejects Auth " + name, () => {
+  const candidate = structuredClone(registry);
+  mutate(candidate.applications.find(a => a.id === "auth-app"));
+  assert.match(validateRegistry(candidate).errors.join("\n"), message);
+});
