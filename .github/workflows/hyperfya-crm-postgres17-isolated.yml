@@ -2,6 +2,11 @@ name: Hyperfya consolidated isolated release tests
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'release/hyperfya-consolidated-review-20261215'
+    paths:
+      - '.github/workflows/hyperfya-crm-postgres17-isolated.yml'
 
 permissions:
   contents: read
