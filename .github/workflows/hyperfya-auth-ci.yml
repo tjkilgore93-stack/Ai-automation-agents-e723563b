@@ -41,6 +41,8 @@ jobs:
         run: npm run test:me
       - name: Auth failure classification tests
         run: npm run test:auth
+      - name: Preview configuration and safe login redirect tests
+        run: node --test scripts/verify-preview.test.mjs test/safe-next.test.mjs
       - name: Type-check
         run: npm run typecheck
       - name: Build

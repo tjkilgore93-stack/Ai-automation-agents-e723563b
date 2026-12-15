@@ -4,10 +4,7 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
-function safeNextPath(value: FormDataEntryValue | null) {
-  const path = typeof value === 'string' ? value : ''
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : '/dashboard'
-}
+import { safeNextPath } from '@/lib/supabase/safe-next.mjs'
 
 export async function login(formData: FormData) {
   const email = String(formData.get('email') || '').trim().toLowerCase()
