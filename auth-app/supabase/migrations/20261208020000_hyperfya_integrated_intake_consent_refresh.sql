@@ -122,6 +122,7 @@ begin
      where consent.workspace_id = v_workspace_id
        and consent.lead_id = v_lead_id
        and consent.purpose = 'marketing'
+       and consent.channel = v_channel
      order by consent.captured_at desc, consent.id desc
      limit 1;
     if not found or v_existing_consent is distinct from coalesce(p_marketing_consent, false) then

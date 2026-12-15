@@ -161,6 +161,9 @@ select is(
  'idempotent replay does not create a duplicate lead'
 );
 
+insert into public.lead_consents (workspace_id, lead_id, channel, purpose, granted, captured_from, captured_at)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', :'intake_lead_id'::uuid, 'sms', 'marketing', true, 'manual', clock_timestamp());
+
 select public.create_integrated_workspace_lead(
  repeat('a',64),'intake-key-a-refresh-0001','https://example.com',
  'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
@@ -182,10 +185,10 @@ select is(
 );
 select is(
  (select granted from public.lead_consents
-  where lead_id=:'intake_lead_id'::uuid and purpose='marketing'
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing' and channel='email'
   order by captured_at desc, id desc limit 1),
  true,
- 'marketing opt-in is appended to the existing lead consent history'
+ 'email marketing opt-in is appended despite a newer SMS grant'
 );
 select is(
  (select granted from public.lead_consents
@@ -196,7 +199,7 @@ select is(
 );
 select is(
  (select count(*)::integer from public.lead_consents where lead_id=:'intake_lead_id'::uuid),
- 5,
+ 6,
  'consent refresh appends only the two changed purpose records'
 );
 select is(
