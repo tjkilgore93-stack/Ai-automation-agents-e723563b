@@ -12,7 +12,7 @@ import zipfile
 
 BASE = "ci/hyperfya-crm-postgres17/"
 VERIFIED_COMMIT = "4c3f7a01c7cd9a6b0a413fa3d3608c86dfd38993"
-APP_TREE = "f6b0bd103db14cb611c0e9c5354ac53249cf80b3"
+APP_TREE = "9b89441e9301e9186218c27418d843a41d585e06"
 OVERLAY = {
     "install-route.mjs": "4f48231ee8859e2dd53afd35655f82577d011ba4",
     "intake-handler.mjs": "b5c04453c77b673feb80c33e4610d290f9bdda3e",
@@ -94,7 +94,7 @@ HYPERFYA_LEAD_INGEST_SECRET=
         for name,data in safe_files(blobs["v2.2-client.tar.gz"]):
             if name=="lead_sync.py":
                 put(scratch,"python/client/"+name,data)
-        put(scratch,"RELEASE-REVIEW.md",git("show","HEAD:"+BASE+"V3.9.md"))
+        put(scratch,"RELEASE-REVIEW.md",git("show","HEAD:docs/CONSOLIDATED_RELEASE_REVIEW.md"))
         files={}
         for base in ("auth-app","database-review","python"):
             for file in sorted((scratch/base).rglob("*")):
@@ -106,7 +106,7 @@ HYPERFYA_LEAD_INGEST_SECRET=
                 require(file.suffix.lower() not in {".pem",".key",".p12",".pfx"},"unexpected credential file")
                 files[rel]=file.read_bytes()
         files["RELEASE-REVIEW.md"]=(scratch/"RELEASE-REVIEW.md").read_bytes()
-        manifest={"release":"V3.9-review-only","source_commit":head,"verified_integration_commit":VERIFIED_COMMIT,
+        manifest={"release":"consolidated-review-only","source_commit":head,"prior_verified_integration_commit":VERIFIED_COMMIT,
                   "application_tree":APP_TREE,"automatic_deploy":False,"migration_applied":False,
                   "files":{name:sha(data) for name,data in sorted(files.items())}}
         files["MANIFEST.json"]=(json.dumps(manifest,indent=2,sort_keys=True)+"\n").encode()

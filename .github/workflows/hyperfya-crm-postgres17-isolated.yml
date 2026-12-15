@@ -1,4 +1,4 @@
-name: Hyperfya CRM PostgreSQL 17 isolated tests
+name: Hyperfya consolidated isolated release tests
 
 on:
   workflow_dispatch:
@@ -11,6 +11,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  root-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.x'
+      - name: Run root application regressions with disposable checkout
+        run: npm test
+      - name: Build static Pages assets without deployment
+        run: npm run build
+
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -56,7 +71,7 @@ jobs:
 
   nextjs-http:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
@@ -68,12 +83,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 22
+          node-version: '22.23.x'
       - name: Install reviewed route into disposable application checkout
         run: node ci/hyperfya-crm-postgres17/install-route.mjs
       - name: Install locked application dependencies
         working-directory: auth-app
         run: npm ci --no-audit --no-fund
+      - name: Audit locked auth dependencies
+        working-directory: auth-app
+        run: npm audit --audit-level=high
       - name: Existing application regressions
         working-directory: auth-app
         run: npm run test:all
@@ -170,6 +188,10 @@ jobs:
           docker rm -f hf-postgrest hf-crm-e2e >/dev/null 2>&1 || true
           docker network rm hf-crm-rest-test >/dev/null 2>&1 || true
           rm -rf "$RUNNER_TEMP/hf-e2e/postgrest"
+
+      - name: Build vinext candidate without deploying
+        working-directory: auth-app
+        run: npm run build:vinext
 
       - name: Assemble deterministic review-only release twice
         shell: bash
