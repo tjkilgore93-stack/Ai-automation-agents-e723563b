@@ -1,0 +1,196 @@
+name: Hyperfya CRM PostgreSQL 17 isolated tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-crm-postgres17-isolated
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout test candidate only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and extract exact V3.2 SQL test kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz
+          echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
+          kit="$RUNNER_TEMP/hyperfya-crm-test-kit"
+          mkdir -m 755 "$kit"
+          tar -xzf "$archive" --no-same-owner -C "$kit"
+          # Verify the real foundation blob before composing the auth fixture.
+          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
+          cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/fixture.sql"
+          cat ci/hyperfya-crm-postgres17/membership-assertions.sql >> "$kit/assertions.sql"
+          cp ci/hyperfya-crm-postgres17/mate-persistence.candidate.sql "$kit/"
+          cp ci/hyperfya-crm-postgres17/mate-persistence-assertions.sql "$kit/"
+          cp ci/hyperfya-crm-postgres17/mate-concurrency-fixture.sql "$kit/"
+          printf '\n\\ir mate-persistence.candidate.sql\n\\ir mate-persistence-assertions.sql\n' >> "$kit/assertions.sql"
+          printf '\n' >> "$kit/run-local.sh"
+          cat ci/hyperfya-crm-postgres17/mate-concurrency.sh >> "$kit/run-local.sh"
+          chmod -R a+rX "$kit"
+          sh -n "$kit/run-local.sh"
+      - name: Test Mate offline qualification candidate
+        run: node --test ci/hyperfya-crm-postgres17/mate-qualification.test.mjs
+      - name: Test organization intake route contract (mock RPC, no network)
+        run: node --test ci/hyperfya-crm-postgres17/intake-handler.test.mjs
+      - name: Run PostgreSQL 17 security and concurrency assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          docker run --rm --network none --user postgres --entrypoint sh \
+            --mount "type=bind,source=$RUNNER_TEMP/hyperfya-crm-test-kit,target=/work,readonly" \
+            postgres:17 /work/run-local.sh
+
+  nextjs-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:54392
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Install reviewed route into disposable application checkout
+        run: node ci/hyperfya-crm-postgres17/install-route.mjs
+      - name: Install locked application dependencies
+        working-directory: auth-app
+        run: npm ci --no-audit --no-fund
+      - name: Existing application regressions
+        working-directory: auth-app
+        run: npm run test:all
+      - name: Typecheck candidate application
+        working-directory: auth-app
+        run: npm run typecheck
+      - name: Build candidate application
+        working-directory: auth-app
+        run: npm run build
+      - name: Exercise compiled route over loopback HTTP
+        run: node --test ci/hyperfya-crm-postgres17/next-http.test.mjs
+
+      - name: Prepare exact Python client and database fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/hf-e2e"
+          mkdir -p "$kit/db" "$kit/python"
+          archive=ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz
+          echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
+          tar -xzf "$archive" --no-same-owner -C "$kit/db"
+          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
+          cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/db/fixture.sql"
+          client=ci/hyperfya-crm-postgres17/v2.2-client.tar.gz
+          echo "241b65c4409e6b110334559f3c655f907030426cc34519517da11d031affb424  $client" | sha256sum -c -
+          tar -xzf "$client" --no-same-owner -C "$kit/python"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$kit/key.pem" -out "$kit/cert.pem" >/dev/null 2>&1
+      - name: Start disposable PostgreSQL 17 with no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          docker run --rm -d --name hf-crm-e2e --network none --user postgres --entrypoint sh postgres:17 -c 'initdb -D /tmp/hfdata -U hf_test -A trust --no-locale >/dev/null && exec postgres -D /tmp/hfdata -c listen_addresses="" -k /tmp -p 55439'
+          for i in $(seq 1 40); do
+            if docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres
+          for file in fixture.sql organization_crm.candidate.sql; do
+            docker exec -i hf-crm-e2e psql -X -v ON_ERROR_STOP=1 -h /tmp -p 55439 -U hf_test -d postgres < "$RUNNER_TEMP/hf-e2e/db/$file"
+          done
+      - name: Run Python HTTPS to compiled API to real PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/hf-e2e/python" python3 ci/hyperfya-crm-postgres17/e2e.py "$RUNNER_TEMP/hf-e2e"
+      - name: Remove disposable PostgreSQL
+        if: always()
+        run: docker rm -f hf-crm-e2e >/dev/null 2>&1 || true
+
+      - name: Start real PostgREST and isolated PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/hf-e2e"
+          mkdir -m 700 "$kit/postgrest"
+          cp "$kit/cert.pem" "$kit/key.pem" "$kit/postgrest/"
+          umask 077
+          openssl rand -hex 32 > "$kit/postgrest/jwt-secret"
+          docker pull postgres:17
+          docker pull postgrest/postgrest:v14.18
+          docker network create --internal hf-crm-rest-test
+          docker run --rm -d --name hf-crm-e2e --network hf-crm-rest-test --user postgres --entrypoint sh postgres:17 -c 'printf "%s\n" "ci-only-bootstrap-password" >/tmp/hf-pw && initdb -D /tmp/hfdata -U hf_test --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/hf-pw --no-locale >/dev/null && rm /tmp/hf-pw && echo "host all all samenet scram-sha-256" >> /tmp/hfdata/pg_hba.conf && exec postgres -D /tmp/hfdata -c listen_addresses="*" -k /tmp -p 55439'
+          for i in $(seq 1 40); do
+            if docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec hf-crm-e2e pg_isready -h /tmp -p 55439 -U hf_test -d postgres
+          for file in "$kit/db/fixture.sql" "$kit/db/organization_crm.candidate.sql" ci/hyperfya-crm-postgres17/postgrest-fixture.sql; do
+            docker exec -i hf-crm-e2e psql -X -v ON_ERROR_STOP=1 -h /tmp -p 55439 -U hf_test -d postgres < "$file"
+          done
+          docker run --rm -d --name hf-postgrest --network hf-crm-rest-test \
+            -e PGRST_DB_URI=postgres://hf_authenticator:ci-only-rest-password@hf-crm-e2e:55439/postgres \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e "PGRST_JWT_SECRET=$(cat "$kit/postgrest/jwt-secret")" \
+            postgrest/postgrest:v14.18
+          rest_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' hf-postgrest)
+          test -n "$rest_ip"
+          printf '%s\n' "$rest_ip" > "$kit/postgrest/rest-ip"
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 2 "http://$rest_ip:3000/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 3 "http://$rest_ip:3000/" >/dev/null
+      - name: Verify real PostgREST JWTs and complete Python synchronization
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/hf-e2e/python" python3 ci/hyperfya-crm-postgres17/postgrest-e2e.py "$RUNNER_TEMP/hf-e2e/postgrest"
+      - name: Clean real PostgREST and isolated database
+        if: always()
+        run: |
+          docker rm -f hf-postgrest hf-crm-e2e >/dev/null 2>&1 || true
+          docker network rm hf-crm-rest-test >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/hf-e2e/postgrest"
+
+      - name: Assemble deterministic review-only release twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/hyperfya-crm-postgres17/assemble-release.py "$RUNNER_TEMP/hf-review-a.zip"
+          python3 ci/hyperfya-crm-postgres17/assemble-release.py "$RUNNER_TEMP/hf-review-b.zip"
+          cmp "$RUNNER_TEMP/hf-review-a.zip" "$RUNNER_TEMP/hf-review-b.zip"
+          python3 - "$RUNNER_TEMP/hf-review-a.zip" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          paths = ['auth-app/app/api/integrations/lead-intake/route.ts',
+                   'auth-app/app/api/integrations/lead-intake/intake-handler.mjs',
+                   'auth-app/app/api/integrations/lead-intake/intake-handler.d.mts',
+                   'auth-app/lib/supabase/proxy.ts', 'auth-app/package-lock.json']
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for path in paths:
+                  if z.read(path) != Path(path).read_bytes():
+                      raise SystemExit('Compiled checkout differs: '+path)
+              if any('organization_crm.candidate.sql' in p and '/migrations/' in p for p in z.namelist()):
+                  raise SystemExit('Unsafe automatic migration placement')
+          print('PASS: two byte-identical bundles; assembled application matches compiled checkout.')
+          PY
+          sha256sum "$RUNNER_TEMP/hf-review-a.zip"
