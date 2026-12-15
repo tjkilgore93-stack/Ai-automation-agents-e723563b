@@ -201,6 +201,12 @@ export function createLocalRuntime({
       !Number.isInteger(profile.capabilities?.contextWindow) || profile.capabilities.contextWindow < 1) {
     throw new RuntimeError("INVALID_MODEL_PROFILE", "A server-configured model profile with verified pricing and context limits is required.");
   }
+  const conservative = provider.reservationMode === "context-window";
+  if (conservative && (profile.provider !== provider.providerName || profile.model !== provider.model ||
+      profile.capabilities.contextWindow !== provider.capabilities.contextWindow ||
+      provider.retainReservationOnFailure !== true)) {
+    throw new RuntimeError("PROVIDER_PROFILE_MISMATCH", "Conservative provider requires matching server-owned model and context limits.");
+  }
   return {
     provider,
     ledger,
@@ -217,7 +223,9 @@ export function createLocalRuntime({
         throw new RuntimeError("CAPABILITY_UNAVAILABLE", "Streaming is required but unavailable; no provider request was dispatched.");
       }
 
-      const maximumCostUsd = calculateMaximumCost(profile, inputTokens, request.limits.maxOutputTokens);
+      // Full context reservation is conservative; character estimates are not a cost ceiling.
+      const reservedInputTokens = conservative ? profile.capabilities.contextWindow : inputTokens;
+      const maximumCostUsd = calculateMaximumCost(profile, reservedInputTokens, request.limits.maxOutputTokens);
       if (!Number.isFinite(maximumCostUsd) || maximumCostUsd <= 0) {
         throw new RuntimeError("UNKNOWN_PRICE", "The maximum request cost cannot be calculated; dispatch is blocked.");
       }
@@ -232,8 +240,10 @@ export function createLocalRuntime({
         idempotencyKey: request.idempotencyKey,
       });
 
+      let dispatchAttempted = false;
       try {
         throwIfAborted(signal);
+        dispatchAttempted = true;
         const result = await provider.generate({ messages: request.messages, signal });
         // Once a provider returns a billable response, reconcile it even if cancellation
         // was signalled while the provider was finishing.
@@ -255,7 +265,8 @@ export function createLocalRuntime({
           },
         };
       } catch (error) {
-        ledger.release(reservation);
+        // Unknown usage after dispatch retains the conservative reservation.
+        if (!conservative || !dispatchAttempted) ledger.release(reservation);
         throw error;
       }
     },

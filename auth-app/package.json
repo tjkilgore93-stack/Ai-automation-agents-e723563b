@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test:runtime": "node --test ./test/ai-runtime.test.mjs ./test/langchain-provider.test.mjs ./test/decision-adapter.test.mjs",
+    "test:runtime": "node --test ./test/ai-runtime.test.mjs ./test/langchain-provider.test.mjs ./test/decision-adapter.test.mjs ./test/vercel-gateway-provider.test.mjs",
     "test:workspace": "node --test ./test/workspace-access.test.mjs",
     "test:organizations": "node --test ./test/organization-access.test.mjs",
     "test:me": "node --test ./test/me-route.test.mjs",

@@ -12,7 +12,7 @@ import zipfile
 
 BASE = "ci/hyperfya-crm-postgres17/"
 VERIFIED_COMMIT = "4c3f7a01c7cd9a6b0a413fa3d3608c86dfd38993"
-APP_TREE = "9b89441e9301e9186218c27418d843a41d585e06"
+APP_TREE = "9ddf14b5209675b71382cef6afecd5a87dd51993"
 OVERLAY = {
     "install-route.mjs": "4f48231ee8859e2dd53afd35655f82577d011ba4",
     "intake-handler.mjs": "b5c04453c77b673feb80c33e4610d290f9bdda3e",

@@ -99,6 +99,7 @@ jobs:
       - name: Audit locked auth dependencies
         working-directory: auth-app
         run: npm audit --audit-level=high
+      # Includes mock Gateway and conservative budget tests.
       - name: Existing application regressions
         working-directory: auth-app
         run: npm run test:all
