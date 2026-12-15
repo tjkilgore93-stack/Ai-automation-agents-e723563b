@@ -706,3 +706,46 @@ test('path traversal attempts are rejected', async () => {
   assert.equal(response.status, 404);
   assert.deepEqual(data, { error: 'Not found' });
 });
+
+test('unsubscribe GET is read-only and confirmed POST is idempotent', async () => {
+  const email = `unsubscribe-${Date.now()}@example.com`;
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  try {
+    const created = await request('/api/leads', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({email, consent: true})
+    });
+    assert.equal(created.response.status, 201);
+    const token = accessToken(email);
+    const params = new URLSearchParams({email, token});
+    const lookup = async () => JSON.parse(await readFile(new URL('./data/store.json', import.meta.url), 'utf8')).leads.find(lead => lead.email === email);
+    const before = await lookup();
+    const page = await fetch(new URL('/api/unsubscribe?' + params, origin));
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(await page.text(), /method="post"/);
+    assert.deepEqual(await lookup(), before);
+    const unconfirmed = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(unconfirmed.response.status, 400);
+    assert.deepEqual(await lookup(), before);
+    const invalid = await request('/api/unsubscribe', {method:'POST', body:new URLSearchParams({email, token:'invalid', confirm:'yes'})});
+    assert.equal(invalid.response.status, 401);
+    assert.deepEqual(await lookup(), before);
+    params.set('confirm', 'yes');
+    const confirmed = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(confirmed.response.status, 200);
+    const after = await lookup();
+    assert.ok(after.unsubscribedAt);
+    const repeat = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(repeat.response.status, 200);
+    assert.deepEqual(await lookup(), after);
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL; else process.env.FROM_EMAIL = originalFrom;
+  }
+});
