@@ -1,0 +1,10 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { verifyPreview } from './verify-preview.mjs';
+const ref = 'abcdefghijklmnopqrst';
+const valid = {HYPERFYA_APPROVED_PREVIEW_PROJECT_REF:ref,NEXT_PUBLIC_SUPABASE_URL:`https://${ref}.supabase.co`,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_012345678901234567890123456789'};
+test('accepts syntactically matching synthetic configuration',()=>assert.equal(verifyPreview(valid),true));
+test('missing configuration fails',()=>assert.throws(()=>verifyPreview({})));
+for(const bad of ['yxrspvibmnfgnytijedd','lgjrafyujlzifbruvshl','ijwcwqoyvcldfkvbvjqg','wmlesudovmemtommsbef']) test(`rejects known non-preview project ${bad}`,()=>assert.throws(()=>verifyPreview({...valid,HYPERFYA_APPROVED_PREVIEW_PROJECT_REF:bad,NEXT_PUBLIC_SUPABASE_URL:`https://${bad}.supabase.co`})));
+for(const url of ['http://abcdefghijklmnopqrst.supabase.co','https://abcdefghijklmnopqrst.supabase.co.evil.invalid','https://abcdefghijklmnopqrst.supabase.co/','https://yxrspvibmnfgnytijedd.supabase.co','https://abcdefghijklmnopqrst.supabase.co@evil.invalid']) test(`rejects mismatched URL ${url}`,()=>assert.throws(()=>verifyPreview({...valid,NEXT_PUBLIC_SUPABASE_URL:url})));
+for(const key of ['sb_secret_012345678901234567890123456789','sb_publishable_build_placeholder','', 'eyJhbGciOiJIUzI1NiJ9.fake.fake']) test(`rejects invalid key fixture ${key.slice(0,13)}`,()=>assert.throws(()=>verifyPreview({...valid,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:key})));

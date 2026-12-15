@@ -27,6 +27,9 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      HYPERFYA_APPROVED_PREVIEW_PROJECT_REF: ${{ vars.HYPERFYA_APPROVED_PREVIEW_PROJECT_REF }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +42,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: auth-app/package-lock.json
+
+      - name: Verify isolated preview configuration
+        run: |
+          node --test scripts/verify-preview.test.mjs
+          node scripts/verify-preview.mjs
 
       - name: Verify Cloudflare credentials and Supabase preview configuration
         run: |
@@ -64,24 +72,6 @@ jobs:
             }
             console.log("Cloudflare User API Token verified as active.");
           '
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          const url = env.NEXT_PUBLIC_SUPABASE_URL;
-          const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-          if (!url || new URL(url).protocol !== "https:") throw new Error("auth-app/.env.example must define an HTTPS NEXT_PUBLIC_SUPABASE_URL");
-          if (!key || !key.startsWith("sb_publishable_")) throw new Error("auth-app/.env.example must define a Supabase publishable key (never a secret/service-role key)");
-          console.log("Preview Supabase URL and publishable key are present.");
-          NODE
-
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
 
@@ -93,24 +83,6 @@ jobs:
           npm run test:me
           npm run test:runtime
           npm run typecheck
-
-      - name: Load public Supabase settings for the build
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const env = Object.fromEntries(
-            readFileSync(".env.example", "utf8")
-              .split(/\r?\n/)
-              .filter(line => line && !line.startsWith("#") && line.includes("="))
-              .map(line => {
-                const index = line.indexOf("=");
-                return [line.slice(0, index), line.slice(index + 1)];
-              })
-          );
-          for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
-            appendFileSync(process.env.GITHUB_ENV, `${name}=${env[name]}\n`);
-          }
-          NODE
 
       - name: Build and deploy dedicated preview Worker
         run: npm run deploy:vinext
