@@ -488,10 +488,12 @@ function crmConsentSnapshot(lead) {
   };
 }
 
-async function syncLeadToCrm(lead, input) {
+async function syncLeadToCrm(lead, input, options = {}) {
   const consentSnapshot = crmConsentSnapshot(lead);
+  const marketingConsentRevoked = options.marketingConsentRevoked === true;
   const previouslySynced = lead.crmSync?.status === 'synced'
-    && JSON.stringify(lead.crmSync.consentSnapshot) === JSON.stringify(consentSnapshot);
+    && JSON.stringify(lead.crmSync.consentSnapshot) === JSON.stringify(consentSnapshot)
+    && (lead.crmSync.marketingConsentRevoked === true) === marketingConsentRevoked;
   if (previouslySynced) return null;
   const config = crmIntakeConfiguration();
   if (!config) return null;
@@ -508,7 +510,8 @@ async function syncLeadToCrm(lead, input) {
     message: lead.message || optionalLeadText(input.message, 5000),
     consent: true,
     marketingConsent: lead.marketingConsent === true,
-    aiProcessingConsent: lead.aiProcessingConsent === true
+    aiProcessingConsent: marketingConsentRevoked ? false : lead.aiProcessingConsent === true,
+    ...(marketingConsentRevoked ? { marketingConsentRevoked: true } : {})
   };
 
   let response;
@@ -519,7 +522,11 @@ async function syncLeadToCrm(lead, input) {
       headers: {
         Authorization: `Bearer ${config.ingestSecret}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': lead.id + ':consent:' + createHash('sha256').update(JSON.stringify(consentSnapshot)).digest('hex'),
+        'Idempotency-Key': lead.id + ':consent:' + createHash('sha256').update(
+          marketingConsentRevoked
+            ? JSON.stringify({ consentSnapshot, operation: 'marketing-revocation' })
+            : JSON.stringify(consentSnapshot)
+        ).digest('hex'),
         Origin: config.origin
       },
       body: JSON.stringify(payload)
@@ -533,7 +540,7 @@ async function syncLeadToCrm(lead, input) {
 
   const result = await response.json().catch(() => null);
   if (response.ok && typeof result?.leadId === 'string') {
-    return { synced: true, leadId: result.leadId, consentSnapshot };
+    return { synced: true, leadId: result.leadId, consentSnapshot, marketingConsentRevoked };
   }
   return {
     synced: false,
@@ -596,7 +603,7 @@ async function handleLead(request, response) {
           attempts,
           lastAttemptAt: new Date().toISOString(),
           ...(crmSync.synced
-            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot, marketingConsentRevoked: crmSync.marketingConsentRevoked }
             : { errorCode: crmSync.errorCode })
         }
       }
@@ -883,14 +890,14 @@ async function handleUnsubscribe(request, response) {
       // Email unsubscribe is a marketing-purpose revocation. Propagate that
       // change to the CRM consent ledger without revoking the separate AI
       // processing purpose or creating a duplicate lead.
-      const crmSync = await syncLeadToCrm(lead, {})
+      const crmSync = await syncLeadToCrm(lead, {}, { marketingConsentRevoked: true })
       if (crmSync) {
         lead.crmSync = {
           status: crmSync.synced ? 'synced' : 'pending',
           attempts: Number(lead.crmSync?.attempts || 0) + 1,
           lastAttemptAt: new Date().toISOString(),
           ...(crmSync.synced
-            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot }
+            ? { leadId: crmSync.leadId, syncedAt: new Date().toISOString(), errorCode: null, consentSnapshot: crmSync.consentSnapshot, marketingConsentRevoked: crmSync.marketingConsentRevoked }
             : { errorCode: crmSync.errorCode })
         }
         await saveStore(store)

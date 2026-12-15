@@ -47,6 +47,12 @@ export async function POST(request: Request) {
   if (input.marketingConsent !== undefined && typeof input.marketingConsent !== 'boolean') {
     return json(400, { error: 'invalid_marketing_consent' })
   }
+  if (input.marketingConsentRevoked !== undefined && typeof input.marketingConsentRevoked !== 'boolean') {
+    return json(400, { error: 'invalid_marketing_consent_revocation' })
+  }
+  if (input.marketingConsentRevoked === true && input.marketingConsent !== false) {
+    return json(400, { error: 'marketing_consent_revocation_requires_false_consent' })
+  }
   if (input.aiProcessingConsent !== undefined && typeof input.aiProcessingConsent !== 'boolean') {
     return json(400, { error: 'invalid_ai_processing_consent' })
   }
@@ -74,6 +80,7 @@ export async function POST(request: Request) {
     p_message: contact.data.message,
     p_service_consent: true,
     p_marketing_consent: input.marketingConsent === true,
+    p_marketing_consent_revoked: input.marketingConsentRevoked === true,
     p_ai_processing_consent: input.aiProcessingConsent === true,
   })
   if (error) {

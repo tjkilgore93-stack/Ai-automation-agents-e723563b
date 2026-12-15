@@ -1,5 +1,7 @@
 -- Preserve one website CRM lead per source/contact while appending explicit
 -- consent changes as immutable evidence instead of creating duplicate leads.
+drop function if exists public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean);
+
 create or replace function public.create_integrated_workspace_lead(
   p_source_key_hash text,
   p_idempotency_key text,
@@ -13,7 +15,8 @@ create or replace function public.create_integrated_workspace_lead(
   p_message text,
   p_service_consent boolean,
   p_marketing_consent boolean default false,
-  p_ai_processing_consent boolean default false
+  p_ai_processing_consent boolean default false,
+  p_marketing_consent_revoked boolean default false
 )
 returns uuid
 language plpgsql
@@ -45,6 +48,9 @@ begin
   end if;
   if p_service_consent is not true then
     raise exception 'SERVICE_RESPONSE_CONSENT_REQUIRED' using errcode = '42501';
+  end if;
+  if p_marketing_consent is true and p_marketing_consent_revoked is true then
+    raise exception 'INVALID_MARKETING_CONSENT_OPERATION' using errcode = '22023';
   end if;
   if v_email is null and v_phone is null then
     raise exception 'LEAD_CONTACT_REQUIRED' using errcode = '22023';
@@ -125,10 +131,16 @@ begin
        and consent.channel = v_channel
      order by consent.captured_at desc, consent.id desc
      limit 1;
-    if not found or v_existing_consent is distinct from coalesce(p_marketing_consent, false) then
+    if p_marketing_consent is true and (not found or v_existing_consent is distinct from true) then
       insert into public.lead_consents (
         workspace_id, lead_id, channel, purpose, granted, captured_from, captured_at
-      ) values (v_workspace_id, v_lead_id, v_channel, 'marketing', coalesce(p_marketing_consent, false), 'website', clock_timestamp());
+      ) values (v_workspace_id, v_lead_id, v_channel, 'marketing', true, 'website', clock_timestamp());
+      v_consent_changed := true;
+      v_updated_purposes := array_append(v_updated_purposes, 'marketing');
+    elsif p_marketing_consent_revoked is true and (not found or v_existing_consent is distinct from false) then
+      insert into public.lead_consents (
+        workspace_id, lead_id, channel, purpose, granted, captured_from, captured_at
+      ) values (v_workspace_id, v_lead_id, v_channel, 'marketing', false, 'website', clock_timestamp());
       v_consent_changed := true;
       v_updated_purposes := array_append(v_updated_purposes, 'marketing');
     end if;
@@ -140,10 +152,10 @@ begin
        and consent.purpose = 'ai_processing'
      order by consent.captured_at desc, consent.id desc
      limit 1;
-    if not found or v_existing_consent is distinct from coalesce(p_ai_processing_consent, false) then
+    if p_ai_processing_consent is true and (not found or v_existing_consent is distinct from true) then
       insert into public.lead_consents (
         workspace_id, lead_id, channel, purpose, granted, captured_from, captured_at
-      ) values (v_workspace_id, v_lead_id, v_channel, 'ai_processing', coalesce(p_ai_processing_consent, false), 'website', clock_timestamp());
+      ) values (v_workspace_id, v_lead_id, v_channel, 'ai_processing', true, 'website', clock_timestamp());
       v_consent_changed := true;
       v_updated_purposes := array_append(v_updated_purposes, 'ai_processing');
     end if;
@@ -227,5 +239,5 @@ begin
 end;
 $$;
 
-revoke all on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) from public, anon, authenticated;
-grant execute on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean) to service_role;
+revoke all on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean) from public, anon, authenticated;
+grant execute on function public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean) to service_role;

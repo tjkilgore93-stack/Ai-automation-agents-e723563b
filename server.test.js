@@ -979,6 +979,7 @@ test('unsubscribe GET is read-only and explicit POST confirmation performs the u
     assert.equal(crmRequests.length, 1);
     assert.equal(crmRequests[0].payload.marketingConsent, true);
     assert.equal(crmRequests[0].payload.aiProcessingConsent, true);
+    assert.equal(crmRequests[0].payload.marketingConsentRevoked, undefined);
 
     const confirmation = await fetch(new URL(
       '/api/unsubscribe?email=' + encodeURIComponent(email) + '&token=' + encodeURIComponent(token),
@@ -1004,7 +1005,8 @@ test('unsubscribe GET is read-only and explicit POST confirmation performs the u
     assert.deepEqual(confirmed.data, { ok: true, message: 'You have been unsubscribed.' });
     assert.equal(crmRequests.length, 2);
     assert.equal(crmRequests[1].payload.marketingConsent, false);
-    assert.equal(crmRequests[1].payload.aiProcessingConsent, true);
+    assert.equal(crmRequests[1].payload.aiProcessingConsent, false);
+    assert.equal(crmRequests[1].payload.marketingConsentRevoked, true);
     assert.notEqual(
       crmRequests[0].headers['Idempotency-Key'],
       crmRequests[1].headers['Idempotency-Key']

@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(39);
 
 select has_table('public','lead_intake_rate_limits','lead intake rate-limit ledger exists');
 select ok(
@@ -27,9 +27,9 @@ select ok(
  'browser roles cannot inspect rate-limit counters'
 );
 select ok(
- not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
- and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE')
- and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)','EXECUTE'),
+ not has_function_privilege('anon','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean)','EXECUTE')
+ and not has_function_privilege('authenticated','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean)','EXECUTE')
+ and has_function_privilege('service_role','public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean)','EXECUTE'),
  'only server service role can create integrated public leads'
 );
 select ok(
@@ -39,7 +39,7 @@ select ok(
 );
 select ok(
  (select prosecdef and proconfig @> array['search_path=""']
-  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean)'::regprocedure),
+  from pg_proc where oid='public.create_integrated_workspace_lead(text,text,text,text,text,text,text,text,text,text,boolean,boolean,boolean,boolean)'::regprocedure),
  'integrated lead creation is security-definer with a pinned search path'
 );
 
@@ -207,6 +207,37 @@ select is(
   where lead_id=:'intake_lead_id'::uuid and event_type='lead.consent_updated'),
  1,
  'consent refresh writes one immutable timeline event'
+);
+select public.create_integrated_workspace_lead(
+ repeat('a',64),'intake-key-a-unchecked-0001','https://example.com',
+ 'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+ true,false,false
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing' and channel='email'
+  order by captured_at desc, id desc limit 1),
+ true,
+ 'unchecked returning marketing consent leaves the previous grant unchanged'
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='ai_processing'
+  order by captured_at desc, id desc limit 1),
+ true,
+ 'unchecked returning AI consent leaves the previous grant unchanged'
+);
+select public.create_integrated_workspace_lead(
+ repeat('a',64),'intake-key-a-revoked-0001','https://example.com',
+ 'Jamie','Lee','jamie@example.com',null,'Example Co','HVAC repair','No heat',
+ true,false,false,true
+);
+select is(
+ (select granted from public.lead_consents
+  where lead_id=:'intake_lead_id'::uuid and purpose='marketing' and channel='email'
+  order by captured_at desc, id desc limit 1),
+ false,
+ 'explicit marketing revocation appends a denied email consent'
 );
 select throws_ok(
  $$select public.create_integrated_workspace_lead(

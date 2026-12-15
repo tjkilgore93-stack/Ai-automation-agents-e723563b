@@ -165,8 +165,8 @@ jobs:
             echo "Website intake pgTAP reported one or more failed assertions."
             exit 1
           fi
-          if ! grep -Fxq '1..36' <<< "$intake_test_output"; then
-            echo "Website intake pgTAP did not report the expected 36-test plan."
+          if ! grep -Fxq '1..39' <<< "$intake_test_output"; then
+            echo "Website intake pgTAP did not report the expected 39-test plan."
             exit 1
           fi
       - name: Execute AI qualification pgTAP suite
