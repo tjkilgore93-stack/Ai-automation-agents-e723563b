@@ -5,12 +5,14 @@ import { createClient } from '@/lib/supabase/server'
 import { requireVerifiedUser } from '@/lib/supabase/require-user'
 import { getCurrentWorkspaceRole } from '@/lib/workspace/server'
 import { getActiveOrganizations } from '@/lib/organizations/server'
+import { getFounderEntitlement } from '@/lib/billing/founder-entitlement.mjs'
 
 export const dynamic = 'force-dynamic'
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ message?: string; error?: string }> }) {
   const supabase = await createClient()
   const { userId, claims } = await requireVerifiedUser(supabase)
+  const founderEntitlement = getFounderEntitlement(claims, process.env.HYPERFYA_FOUNDER_USER_ID)
   const workspaceRole = await getCurrentWorkspaceRole(supabase, userId)
   const organizations = await getActiveOrganizations(supabase, userId)
   const personalOrganization = organizations[0]
@@ -55,6 +57,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div className="launch-mark"><span>H</span><small>THE FUTURE OF BUSINESS BEGINS NOW</small></div>
           </div>
 
+          {founderEntitlement && <p className="workspace-notice" role="status">Complimentary founder access — $0/month. No subscription or trial required.</p>}
           {!workspaceRole && <p className="workspace-notice" role="status">Your workspace role has not been assigned yet. Founder access and employee permissions will appear here after secure account provisioning.</p>}
           {params.message === 'saved' && <p className="workspace-notice" role="status">Profile saved successfully.</p>}
           {params.error === 'profile' && <p className="workspace-notice error" role="alert">Your profile could not be saved. Please try again.</p>}

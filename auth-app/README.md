@@ -134,3 +134,8 @@ Run `npm run test:workspace`, `npm run test:auth`, `npm run typecheck`, and `npm
 ## Personal organization foundation
 
 The additive migration `supabase/migrations/202612120001_create_personal_organization_foundation.sql` creates personal organizations and owner memberships, and includes an existing-user backfill. It remains unapplied until an explicit database rollout is reviewed and approved.
+
+
+## Complimentary founder entitlement (review candidate)
+
+Set the server-only `HYPERFYA_FOUNDER_USER_ID` to the separately verified UUID for the intended environment, only after approval. Leave unset in ordinary builds. The authenticated dashboard and `/api/v1/me` report a zero-price, non-expiring entitlement for that exact non-anonymous verified subject. Other users receive no complimentary entitlement. This does not grant workspace roles or organization membership. The auth app has no Stripe checkout or paid-feature enforcement layer; future server-side billing gates must consume this policy after verified authentication. The separate funnel, private Site and Meridian world use separate identities and are unchanged. This candidate does not create, cancel or modify any subscription, configure a secret, or deploy. Run `npm run test:me` for isolated policy tests and CI for build/type validation.

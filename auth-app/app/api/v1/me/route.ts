@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getActiveOrganizations } from '@/lib/organizations/server'
+import { getFounderEntitlement } from '@/lib/billing/founder-entitlement.mjs'
 import { isInvalidSessionError, logAuthVerificationFailure } from '@/lib/supabase/auth-errors.mjs'
 
 export const dynamic = 'force-dynamic'
@@ -27,7 +28,8 @@ export async function GET() {
       ok: true,
       user: { id: userId, email },
       organizations,
-    })
+      founderEntitlement: getFounderEntitlement(claims, process.env.HYPERFYA_FOUNDER_USER_ID),
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('[api-me] Request failed', error)
     return NextResponse.json({ error: 'The request could not be completed.' }, { status: 503 })
