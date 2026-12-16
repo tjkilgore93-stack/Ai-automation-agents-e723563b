@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: auth-app
@@ -41,6 +41,8 @@ jobs:
         run: npm run test:me
       - name: Auth failure classification tests
         run: npm run test:auth
+      - name: Adapter review contract tests
+        run: npm run test:adapter
       - name: Type-check
         run: npm run typecheck
       - name: Build
@@ -49,3 +51,11 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      - name: Build isolated Cloudflare Worker (no deploy)
+        run: npm run build:vinext
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
