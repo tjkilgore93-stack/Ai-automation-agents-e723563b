@@ -37,6 +37,47 @@ jobs:
             exit 1
           fi
 
+      - name: Verify active Cloudflare API token (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          async function verifyToken(token, accountId, request) {
+            if (!token || !/^[a-f0-9]{32}$/i.test(accountId || "")) return "invalid-config";
+            const base = "https://api.cloudflare.com/client/v4";
+            const account = `/accounts/${accountId}/tokens/verify`;
+            const user = "/user/tokens/verify";
+            if (/^(cfk_|cfoat_)/.test(token)) return "unsupported-credential";
+            const endpoints = token.startsWith("cfat_") ? [account] : token.startsWith("cfut_") ? [user] : [account, user];
+            for (const endpoint of endpoints) {
+              let response;
+              try {
+                response = await request(base + endpoint, {headers: {Authorization: `Bearer ${token}`}, redirect: "error"});
+              } catch {
+                return "transport-error";
+              }
+              if (response.status === 401 || response.status === 403) continue;
+              if (response.status < 200 || response.status >= 300) return "http-error";
+              try {
+                const payload = await response.json();
+                if (payload?.success === true && payload.result?.status === "active") return "active";
+                return "inactive-or-rejected";
+              } catch {
+                return "invalid-response";
+              }
+            }
+            return "unauthorized";
+          }
+          const result = await verifyToken(process.env.CLOUDFLARE_API_TOKEN, process.env.CLOUDFLARE_ACCOUNT_ID,
+            (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(15000) }));
+          if (result !== "active") {
+            console.error(`::error::Cloudflare token verification failed (${result}). Check token type, account ID and environment configuration.`);
+            process.exit(1);
+          }
+          console.log("Cloudflare token is active; deployment permissions have not been verified.");
+          NODE
+
   deploy:
     needs: preflight
     name: Build and deploy auth preview
