@@ -62,3 +62,7 @@ Do not enable live dispatch until the selected model's pricing and context limit
 verified, credentials are stored server-side, LangSmith input/output capture has an
 approved redaction policy, and durable tenant authorization, budget reservations,
 audit records, and approval persistence are implemented and tested.
+
+## Vercel AI Gateway (mock-only)
+
+Explicit opt-in mock mode and injected test transport only. No default fetch, credentials, or application route. Fixed model openai/gpt-4o-mini; test prices and context are synthetic. The runtime reserves full context plus output cap and retains uncertain post-dispatch reservations. In-memory accounting is not a production or distributed spending guarantee. Before live activation: separately approved server-only transport, verified model pricing/availability, upstream spending limits, durable atomic budgets, verified identity, explicit consent, audit retention and human approval. Never put keys in source or NEXT_PUBLIC variables. Run npm run test:runtime.

@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { qualifyLead } from './lead-agent/qualification.js';
+import { handleUnsubscribe } from './lib/unsubscribe-confirmation.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '.');
 const publicDir = join(root, 'public');
@@ -634,19 +635,6 @@ async function handleCourseAccess(url, response) {
   return json(response, 200, { ok: true, product: order.product, email });
 }
 
-async function handleUnsubscribe(url, response) {
-  const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
-  const token = String(url.searchParams.get('token') || '');
-  if (!isValidAccessToken(email, token)) return json(response, 401, { error: 'Invalid unsubscribe link.' });
-  return withStoreMutation(async () => {
-    const store = await loadStore();
-    const lead = store.leads.find((item) => item.email === email);
-    if (lead) lead.unsubscribedAt = new Date().toISOString();
-    await saveStore(store);
-    return json(response, 200, { ok: true, message: 'You have been unsubscribed.' });
-  });
-}
-
 async function staticFile(pathname, response) {
   let fileName;
   try {
@@ -699,7 +687,9 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') return await handleWebhook(request, response);
     if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, paymentsConfigured: envReady(), subscriptionsConfigured: subscriptionEnvReady(), emailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.FROM_EMAIL) });
     if (request.method === 'GET' && url.pathname === '/api/course-access') return await handleCourseAccess(url, response);
-    if (request.method === 'GET' && url.pathname === '/api/unsubscribe') return await handleUnsubscribe(url, response);
+    if (['GET', 'POST'].includes(request.method) && url.pathname === '/api/unsubscribe') {
+      return await handleUnsubscribe(request, url, response, {json, readRawBody, isEmail, isValidAccessToken, withStoreMutation, loadStore, saveStore});
+    }
     if (request.method === 'GET') return await staticFile(url.pathname, response);
     return json(response, 405, { error: 'Method not allowed.' });
   } catch (error) {

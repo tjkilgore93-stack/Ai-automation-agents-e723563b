@@ -105,27 +105,28 @@
     {
       "id": "auth-app",
       "name": "Hyperfya Auth",
-      "status": "discovered",
+      "status": "blocked",
       "source": {
         "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
         "ref": "main",
         "rootDir": "auth-app",
-        "lockfile": null
+        "lockfile": "auth-app/package-lock.json"
       },
       "runtime": {
         "name": "node",
         "version": "22",
-        "packageManager": "npm"
+        "packageManager": "npm",
+        "minimumVersion": "22.23.0"
       },
       "commands": {
-        "install": "npm install --no-audit --no-fund",
-        "test": "npm run test:runtime && npm run test:workspace && npm run test:auth",
-        "build": "npm run typecheck && npm run build",
+        "install": "npm ci --no-audit --no-fund",
+        "test": "npm run test:all",
+        "build": "npm run typecheck && npm run build && npm run build:vinext",
         "start": "npm start"
       },
       "target": {
         "provider": "cloudflare-workers",
-        "workerName": "hyperfya-auth",
+        "workerName": "hyperfya-auth-preview",
         "environment": "preview",
         "readiness": "blocked",
         "deployEnabled": false
@@ -133,7 +134,7 @@
       "preview": {
         "enabled": false,
         "provider": "cloudflare-workers",
-        "target": "hyperfya-auth"
+        "target": "hyperfya-auth-preview"
       },
       "requiredEnvironmentVariableNames": [
         "NEXT_PUBLIC_SUPABASE_URL",
@@ -142,9 +143,11 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "auth-app/package-lock.json is committed (lockfileVersion 3), matches package.json dependencies, and npm ci passed in the latest Auth CI run.",
-        "Cloudflare Workers compatibility has not been validated; vinext remains a beta candidate.",
-        "No isolated preview Worker deployment has passed auth acceptance tests."
+        "Candidate Worker name matches cloudflare.config.ts; existence, account identity and ownership have not been verified.",
+        "Isolated CI run 49478591510 passed Next.js and vinext builds at commit 8ff8843f23132086a4095af74dfc8afeb6122d75; hosted Worker acceptance remains pending.",
+        "Verify owner-only Access and protection of alternate Worker URLs, trusted callback origin, isolated staging database and rollback before any publication.",
+        "No active dedicated Hyperfya staging database was verified; do not use the existing live Auth or Ingestion Engine database for preview.",
+        "Founder approval and a separately reviewed Worker deployment workflow are required."
       ]
     }
   ]

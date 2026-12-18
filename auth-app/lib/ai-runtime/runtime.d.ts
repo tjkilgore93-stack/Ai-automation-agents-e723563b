@@ -54,6 +54,10 @@ export interface RuntimeModelProfile {
 export interface RuntimeProvider {
   readonly capabilities: RuntimeModelProfile["capabilities"];
   readonly maxOutputTokens?: number;
+  readonly model?: string;
+  readonly providerName?: string;
+  readonly reservationMode?: "context-window";
+  readonly retainReservationOnFailure?: boolean;
   generate(input: { messages: RuntimeMessage[]; signal?: AbortSignal }): Promise<{
     output: string;
     usage: { inputTokens: number; outputTokens: number };

@@ -1,0 +1,9 @@
+# Organization CRM integration — review-only port
+
+Source commit: `911a863d8c1146367e8bb8bd78cbe27fb522fd77` (PR #115, merged into the isolated CRM test branch, not main). Prior source CI run 49349669571: both jobs succeeded, including PostgreSQL 17 security/concurrency, offline qualification, mocked intake, compiled HTTP route, Python sync, real PostgREST JWT tests and deterministic assembly.
+
+The 30 test-kit files are copied by Git blob identity; the sole workflow change is converting the old branch-push trigger and branch conditions to manual workflow_dispatch. Main foundation, auth package manifest, lockfile and Supabase proxy blobs match the source commit exactly. Existing application files and automatic migrations are not changed. The intake route is installed into a disposable checkout only by the existing installer. The SQL kit and Mate persistence remain review-only; neither is applied by normal deployment. The existing assembler's application-tree and overlay integrity checks remain in place; if any drift is detected, do not bypass them.
+
+## Remaining acceptance
+
+Run the manual isolated workflow against this exact commit only after confirming existing runner capacity. Require both jobs to pass; if the assembly tree guard fails, reconcile and retest rather than weakening it. Before activating the route, review the machine-secret/source-token design, proxy exception, database grants and migration history, isolated project identity, and customer consent provenance. The old workspace-based #80/#81 branches are not to be merged wholesale. Explicit AI consent capture, lifecycle and dispatch integration, retention policy and a separately approved migration plan remain required. No production credentials, live DB, email or payments are used by the intended tests. No deployment or migration authorized.

@@ -125,6 +125,24 @@ export function validateRegistry(registry, options = {}) {
       if (app.target?.environment !== "preview") errors.push(`${prefix}: preview deployment requires a preview target.`);
       if (!app.preview.provider || !app.preview.target) errors.push(`${prefix}: preview provider and target are required.`);
     }
+    if (app.id === "auth-app") {
+      if (app.source?.lockfile !== "auth-app/package-lock.json" ||
+          app.runtime?.version !== "22" || app.runtime?.minimumVersion !== "22.23.0" ||
+          app.commands?.install !== "npm ci --no-audit --no-fund") {
+        errors.push(`${prefix}: Auth requires the committed lockfile and Node 22.23.0+ in the 22.x series.`);
+      }
+      if (app.target?.provider !== "cloudflare-workers" ||
+          app.target?.workerName !== "hyperfya-auth-preview" ||
+          app.preview?.provider !== "cloudflare-workers" ||
+          app.preview?.target !== app.target?.workerName ||
+          app.target?.environment !== "preview") {
+        errors.push(`${prefix}: Auth preview target must match the reviewed Worker candidate.`);
+      }
+      if (app.target?.deployEnabled !== false || app.preview?.enabled !== false ||
+          app.target?.readiness !== "blocked" || app.status !== "blocked") {
+        errors.push(`${prefix}: Auth preview must remain blocked until separately reviewed.`);
+      }
+    }
     if (app.migrationMode !== "none") {
       errors.push(`${prefix}: automated migrations are prohibited in this controller phase.`);
     }
