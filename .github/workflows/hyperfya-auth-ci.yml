@@ -51,6 +51,8 @@ jobs:
         run: npm run test:ai-qualification
       - name: Automation template rendering tests
         run: npm run test:automation-template
+      - name: Test strict pgTAP verifier
+        run: node --test scripts/verify-pgtap.test.mjs
       - name: Start disposable Supabase-compatible PostgreSQL
         run: |
           docker run --detach --name hyperfya-pgtap \
@@ -90,94 +92,59 @@ jobs:
       - name: Execute tenant RLS and privilege pgTAP suite
         run: |
           docker cp supabase/tests/tenant_workspace_rls.test.sql hyperfya-pgtap:/tmp/tenant_workspace_rls.test.sql
-          test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/tenant_workspace_rls.test.sql)"
-          printf '%s\n' "$test_output"
-          if grep -Eq '^not ok ' <<< "$test_output"; then
-            echo "pgTAP reported one or more failed assertions."
+          if ! test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/tenant_workspace_rls.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..43' <<< "$test_output"; then
-            echo "pgTAP did not report the expected 43-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$test_output" | node scripts/verify-pgtap.mjs 43
       - name: Execute CRM tenant isolation pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_crm_rls.test.sql hyperfya-pgtap:/tmp/hyperfya_crm_rls.test.sql
-          crm_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_crm_rls.test.sql)"
-          printf '%s\n' "$crm_test_output"
-          if grep -Eq '^not ok ' <<< "$crm_test_output"; then
-            echo "CRM pgTAP reported one or more failed assertions."
+          if ! crm_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_crm_rls.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..37' <<< "$crm_test_output"; then
-            echo "CRM pgTAP did not report the expected 37-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$crm_test_output" | node scripts/verify-pgtap.mjs 37
       - name: Execute lead lifecycle pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_lead_lifecycle.test.sql hyperfya-pgtap:/tmp/hyperfya_lead_lifecycle.test.sql
-          lifecycle_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_lead_lifecycle.test.sql)"
-          printf '%s\n' "$lifecycle_test_output"
-          if grep -Eq '^not ok ' <<< "$lifecycle_test_output"; then
-            echo "Lead lifecycle pgTAP reported one or more failed assertions."
+          if ! lifecycle_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_lead_lifecycle.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..19' <<< "$lifecycle_test_output"; then
-            echo "Lead lifecycle pgTAP did not report the expected 19-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$lifecycle_test_output" | node scripts/verify-pgtap.mjs 19
       - name: Execute automation engine pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_automation_engine.test.sql hyperfya-pgtap:/tmp/hyperfya_automation_engine.test.sql
-          automation_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_automation_engine.test.sql)"
-          printf '%s\n' "$automation_test_output"
-          if grep -Eq '^not ok ' <<< "$automation_test_output"; then
-            echo "Automation engine pgTAP reported one or more failed assertions."
+          if ! automation_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_automation_engine.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..54' <<< "$automation_test_output"; then
-            echo "Automation engine pgTAP did not report the expected 54-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$automation_test_output" | node scripts/verify-pgtap.mjs 54
       - name: Execute message approval pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_message_approval.test.sql hyperfya-pgtap:/tmp/hyperfya_message_approval.test.sql
-          approval_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_message_approval.test.sql)"
-          printf '%s\n' "$approval_test_output"
-          if grep -Eq '^not ok ' <<< "$approval_test_output"; then
-            echo "Message approval pgTAP reported one or more failed assertions."
+          if ! approval_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_message_approval.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..16' <<< "$approval_test_output"; then
-            echo "Message approval pgTAP did not report the expected 16-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$approval_test_output" | node scripts/verify-pgtap.mjs 16
       - name: Execute website intake pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_lead_intake.test.sql hyperfya-pgtap:/tmp/hyperfya_lead_intake.test.sql
-          intake_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_lead_intake.test.sql)"
-          printf '%s\n' "$intake_test_output"
-          if grep -Eq '^not ok ' <<< "$intake_test_output"; then
-            echo "Website intake pgTAP reported one or more failed assertions."
+          if ! intake_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_lead_intake.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..30' <<< "$intake_test_output"; then
-            echo "Website intake pgTAP did not report the expected 30-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$intake_test_output" | node scripts/verify-pgtap.mjs 37
       - name: Execute AI qualification pgTAP suite
         run: |
           docker cp supabase/tests/hyperfya_ai_qualification.test.sql hyperfya-pgtap:/tmp/hyperfya_ai_qualification.test.sql
-          ai_test_output="$(docker exec hyperfya-pgtap psql -X -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_ai_qualification.test.sql)"
-          printf '%s\n' "$ai_test_output"
-          if grep -Eq '^not ok ' <<< "$ai_test_output"; then
-            echo "AI qualification pgTAP reported one or more failed assertions."
+          if ! ai_test_output="$(docker exec hyperfya-pgtap psql -XqAt -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f /tmp/hyperfya_ai_qualification.test.sql)"; then
+            echo "pgTAP SQL execution failed."
             exit 1
           fi
-          if ! grep -Fxq '1..38' <<< "$ai_test_output"; then
-            echo "AI qualification pgTAP did not report the expected 38-test plan."
-            exit 1
-          fi
+          printf '%s\n' "$ai_test_output" | node scripts/verify-pgtap.mjs 38
       - name: Type-check
         run: npm run typecheck
       - name: Build
