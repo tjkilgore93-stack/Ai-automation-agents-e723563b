@@ -104,7 +104,7 @@ export default async function LeadsPage({ searchParams }: {
                 <tbody>
                   {leads.map((lead) => (
                     <tr key={lead.id}>
-                      <td><strong>{[lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Unnamed lead'}</strong><span>{lead.email || lead.phone || 'No contact'}</span></td>
+                      <td><Link className="crm-lead-link" href={'/dashboard/leads/' + lead.id + '?workspace=' + activeWorkspace.id}><strong>{[lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Unnamed lead'}</strong><span>{lead.email || lead.phone || 'No contact'}</span></Link></td>
                       <td><strong>{lead.company || '—'}</strong><span>{lead.service_requested || '—'}</span></td>
                       <td><span className={'crm-status crm-status-' + lead.status}>{lead.status.replaceAll('_', ' ')}</span></td>
                       <td><time dateTime={lead.created_at}>{new Date(lead.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</time></td>
