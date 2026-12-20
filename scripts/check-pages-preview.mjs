@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const project = "hyperfya-funnel-preview";
+const project = "hyperfya";
 
 // Wrangler discovers ./functions alongside dist. Both components ship together.
 export function checkPagesPreview(registry, config) {
@@ -24,7 +24,7 @@ export function checkPagesPreview(registry, config) {
   if (config.name !== project || config.pages_build_output_dir !== "./dist" ||
       config.d1_databases !== undefined || config.env?.production?.d1_databases !== undefined ||
       !Array.isArray(bindings) || bindings.length !== 1 ||
-      bindings[0]?.binding !== "HYPERFYA_DB" || bindings[0]?.database_name !== project ||
+      bindings[0]?.binding !== "HYPERFYA_DB" || bindings[0]?.database_name !== "hyperfya-funnel-preview" ||
       bindings[0]?.database_id !== "997e7344-50c6-4919-948a-00a97b655015") {
     errors.push("Expected only the reviewed preview D1 binding and Pages target");
   }

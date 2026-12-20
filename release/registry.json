@@ -37,7 +37,7 @@
       },
       "target": {
         "provider": "cloudflare-pages",
-        "projectName": "hyperfya-funnel-preview",
+        "projectName": "hyperfya",
         "environment": "preview",
         "readiness": "blocked",
         "deployEnabled": false
@@ -45,7 +45,7 @@
       "preview": {
         "enabled": false,
         "provider": "cloudflare-pages",
-        "target": "hyperfya-funnel-preview"
+        "target": "hyperfya"
       },
       "requiredEnvironmentVariableNames": [
         "BASE_URL",
@@ -59,7 +59,7 @@
       ],
       "migrationMode": "none",
       "blockers": [
-        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
+        "Preview D1 binding verified in the dashboard. Schema and runtime readiness remain unverified.",
         "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
         "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision.",
         "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
@@ -88,7 +88,7 @@
       },
       "target": {
         "provider": "cloudflare-pages",
-        "projectName": "hyperfya-funnel-preview",
+        "projectName": "hyperfya",
         "environment": "preview",
         "readiness": "verified",
         "deployEnabled": true
@@ -96,7 +96,7 @@
       "preview": {
         "enabled": true,
         "provider": "cloudflare-pages",
-        "target": "hyperfya-funnel-preview"
+        "target": "hyperfya"
       },
       "requiredEnvironmentVariableNames": [],
       "migrationMode": "none",

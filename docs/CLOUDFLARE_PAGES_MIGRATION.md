@@ -48,9 +48,9 @@ There is intentionally no generic `npm run deploy` shortcut: deployment must go 
 
 Run `npm run validate:release` to check the registry structure. Then run `node scripts/check-pages-preview.mjs` to check the combined release. The second command exits with an error while either application lacks approval. The root Functions directory adds the API and health check to the static files, so both `landing-pages` and `root-funnel` must be approved for the same preview project. Changes to the reviewed database ID require separate review.
 
-This check covers the manual GitHub workflow targeting `hyperfya-funnel-preview`. The Git-connected Pages project `hyperfya` uses separate branch controls. Before any push, verify external build settings and owner-only access. The repository-root Vercel rule only covers `refactor/hyperfya-layout` for projects that read that file.
+This check covers the manual GitHub workflow targeting the `hyperfya` Pages project. Its Git integration uses separate branch controls. Only `preview/hyperfya-landing` is selected for automatic previews. Do not push to that branch without deployment approval. Before any push, verify external build settings and owner-only access. The repository-root Vercel rule only covers `refactor/hyperfya-layout` for projects that read that file.
 
-## D1 setup (manual, not performed)
+## Preview D1 binding and pending schema checks
 
 The supplied Cloudflare configuration identifies the isolated Preview database as
 `hyperfya-funnel-preview` with ID
@@ -60,8 +60,7 @@ The supplied Cloudflare configuration identifies the isolated Preview database a
 `env.production` D1 binding in this migration; Production must not inherit the
 Preview database.
 
-This ID has been recorded in the candidate Wrangler configuration, but it has
-not been independently verified against the intended Cloudflare account. No
+The dashboard confirmed the ID and Preview binding on December 20, 2026. Production had no bindings. The binding takes effect on the next deployment. Schema and runtime access remain unverified. No
 remote migration command is authorized or included here. Before any migration,
 verify the database identity in the Cloudflare account, inspect the complete
 migration set, confirm the Preview-only binding, and obtain explicit approval.

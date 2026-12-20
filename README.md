@@ -89,7 +89,7 @@ It does **not** automatically deploy a preview, run D1 migrations, access custom
 
 ## Cloudflare Pages deployment
 
-The separate **Deploy Cloudflare Pages Preview** workflow is manually dispatched from the reviewed `main` branch. It validates the release registry, runs tests, builds static assets, and deploys to the `hyperfya-funnel-preview` project on a commit-specific preview branch. It deliberately does not apply D1 migrations. Deployment remains blocked operationally until the placeholder D1 ID is replaced with a verified isolated preview database and required bindings/secrets are configured. Keep runtime secrets such as Stripe and Resend credentials in Cloudflare's secret store, not in GitHub or this repository.
+The separate **Deploy Cloudflare Pages Preview** workflow is manually dispatched from the reviewed `main` branch. It validates the release registry, runs tests, builds static assets, and deploys to the `hyperfya` project on a commit-specific preview branch. It deliberately does not apply D1 migrations. The preview-only HYPERFYA_DB binding points to `hyperfya-funnel-preview`. Deployment remains blocked until the API is approved and schema readiness is verified. Keep runtime secrets such as Stripe and Resend credentials in Cloudflare's secret store, not in GitHub or this repository.
 
 ## Browser form handling
 

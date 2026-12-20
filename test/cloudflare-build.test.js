@@ -51,7 +51,7 @@ test("Pages Functions route and D1 migration cover the existing API and records"
 
 test("Cloudflare D1 is bound only to Preview, never implicitly to Production", async () => {
   const config = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
-  assert.equal(config.name, "hyperfya-funnel-preview");
+  assert.equal(config.name, "hyperfya");
   assert.equal(config.d1_databases, undefined, "top-level bindings also apply to Production");
   assert.equal(config.env?.production?.d1_databases, undefined, "no Production database is configured in this migration");
   assert.equal(config.env?.preview?.d1_databases?.length, 1);
@@ -120,4 +120,16 @@ test("manual Pages workflow checks both components before credentials and deploy
 test("the root Vercel rule excludes only the local review branch", async () => {
   const config = JSON.parse(await readFile("vercel.json", "utf8"));
   assert.deepEqual(config.git.deploymentEnabled, { "refactor/hyperfya-layout": false });
+});
+
+test("manual preview targets the protected Pages project independently of its D1 name", async () => {
+  const workflow = await readFile(".github/workflows/cloudflare-pages-deploy.yml", "utf8");
+  const registry = JSON.parse(await readFile("release/registry.json", "utf8"));
+  assert.ok(workflow.includes("pages deploy dist --project-name=hyperfya --branch=preview-${{ github.sha }}"));
+  for (const id of ["root-funnel", "landing-pages"]) {
+    const app = registry.applications.find(item => item.id === id);
+    assert.equal(app.target.projectName, "hyperfya");
+    assert.equal(app.preview.target, "hyperfya");
+    assert.equal(app.target.environment, "preview");
+  }
 });
