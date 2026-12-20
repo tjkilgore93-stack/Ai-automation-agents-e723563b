@@ -26,7 +26,7 @@ test('compiled Next.js intake route and real Supabase client HTTP transport (moc
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(54391,'127.0.0.1',resolve);});
  t.after(async()=>{if(child&&child.exitCode===null){child.kill();await Promise.race([new Promise(resolve=>child.once('exit',resolve)),delay(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
- child=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','54392'],{cwd:'auth-app',env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:54391',NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_ci_placeholder',SUPABASE_SECRET_KEY:key,HYPERFYA_LEAD_INGEST_SECRET:secret,NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+ child=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','54392'],{cwd:'apps/auth',env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:54391',NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_ci_placeholder',SUPABASE_SECRET_KEY:key,HYPERFYA_LEAD_INGEST_SECRET:secret,NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
  child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
  const url='http://127.0.0.1:54392/api/integrations/lead-intake';
  const send=(body=data,h=headers)=>fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(5000)});

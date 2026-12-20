@@ -74,3 +74,12 @@ public
 
 # Saropa Log Capture (index & cache)
 .saropa/
+
+# Local runtime secrets and generated files
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.tsbuildinfo
+__pycache__/

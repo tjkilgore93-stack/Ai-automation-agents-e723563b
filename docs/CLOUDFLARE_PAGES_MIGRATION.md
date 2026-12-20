@@ -36,11 +36,19 @@ npm run db:migrate:local
 npm run dev:pages
 ```
 
+The local launcher rebuilds the site and stages a temporary copy with the local config named `wrangler.jsonc`. Restart it after editing files. It binds to loopback and uses the repository’s local Wrangler state. Check that GET `/health` returns JSON matching `/api/health`. The flags indicate whether bindings exist, without testing external services.
+
 Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Wrangler applies the tracked migrations in order, including `0002_webhook_claims.sql` for atomic webhook processing and out-of-order event protection. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
 The local Pages and D1 commands invoke Wrangler `4.171.1` explicitly for reproducible behavior. The first run may download that pinned CLI version. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the remote Preview configuration.
 
 There is intentionally no generic `npm run deploy` shortcut: deployment must go through the separately guarded, manually dispatched Preview workflow, which checks the release registry and Cloudflare credentials. Do not bypass those gates with a direct Wrangler deployment command.
+
+## Checking the manual preview before release
+
+Run `npm run validate:release` to check the registry structure. Then run `node scripts/check-pages-preview.mjs` to check the combined release. The second command exits with an error while either application lacks approval. The root Functions directory adds the API and health check to the static files, so both `landing-pages` and `root-funnel` must be approved for the same preview project. Changes to the reviewed database ID require separate review.
+
+This check covers the manual GitHub workflow targeting `hyperfya-funnel-preview`. The Git-connected Pages project `hyperfya` uses separate branch controls. Before any push, verify external build settings and owner-only access. The repository-root Vercel rule only covers `refactor/hyperfya-layout` for projects that read that file.
 
 ## D1 setup (manual, not performed)
 

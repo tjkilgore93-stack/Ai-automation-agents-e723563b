@@ -14,7 +14,7 @@ BASE = "ci/hyperfya-crm-postgres17/"
 VERIFIED_COMMIT = "4c3f7a01c7cd9a6b0a413fa3d3608c86dfd38993"
 APP_TREE = "9ddf14b5209675b71382cef6afecd5a87dd51993"
 OVERLAY = {
-    "install-route.mjs": "4f48231ee8859e2dd53afd35655f82577d011ba4",
+    "install-route.mjs": "5433b4aa385929c8c512bbb42dd3674e1003e2a6",
     "intake-handler.mjs": "b5c04453c77b673feb80c33e4610d290f9bdda3e",
     "intake-handler.d.mts": "bbe9609288749dce4682fe30575c461dd1d5ce14",
     "route.candidate.ts": "42044810ad02f77d8ea6f5288b7b92edeae8da71",
@@ -60,11 +60,11 @@ def archive_member(raw, name):
 def assemble(output):
     require(not output.exists(), "refusing to overwrite output")
     head=git("rev-parse","HEAD").decode().strip()
-    require(git("rev-parse","HEAD:auth-app").decode().strip()==APP_TREE,"application tree changed; reverify before assembly")
+    require(git("rev-parse","HEAD:apps/auth").decode().strip()==APP_TREE,"application tree changed; reverify before assembly")
     with tempfile.TemporaryDirectory(prefix="hyperfya-rc-") as td:
         scratch=Path(td)
-        for name,data in safe_files(git("archive","--format=tar","HEAD","auth-app")):
-            require(name.startswith("auth-app/"), "unexpected application archive member")
+        for name,data in safe_files(git("archive","--format=tar","--prefix=apps/auth/","HEAD:apps/auth")):
+            require(name.startswith("apps/auth/"), "unexpected application archive member")
             put(scratch,name,data)
         for name,expected in OVERLAY.items():
             path=BASE+name
@@ -72,7 +72,7 @@ def assemble(output):
             put(scratch,path,git("show","HEAD:"+path))
         subprocess.run(["node",BASE+"install-route.mjs"],cwd=scratch,check=True)
         # Use isolated placeholders, not the existing tracked hosted-project example.
-        put(scratch,"auth-app/.env.example",b"""# REVIEW ONLY. Use isolated staging credentials after approval.
+        put(scratch,"apps/auth/.env.example",b"""# REVIEW ONLY. Use isolated staging credentials after approval.
 NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54391
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=replace_with_staging_publishable_key
 NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000
@@ -96,7 +96,7 @@ HYPERFYA_LEAD_INGEST_SECRET=
                 put(scratch,"python/client/"+name,data)
         put(scratch,"RELEASE-REVIEW.md",git("show","HEAD:docs/CONSOLIDATED_RELEASE_REVIEW.md"))
         files={}
-        for base in ("auth-app","database-review","python"):
+        for base in ("apps/auth","database-review","python"):
             for file in sorted((scratch/base).rglob("*")):
                 if not file.is_file():
                     continue

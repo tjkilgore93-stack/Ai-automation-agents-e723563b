@@ -10,13 +10,17 @@ on:
       - 'scripts/validate-release-registry.mjs'
       - 'scripts/build-pages.mjs'
       - 'test/**'
-      - 'lead-agent/**'
+      - 'packages/**'
       - 'server.js'
       - 'server.test.js'
-      - 'app.js'
+      - 'apps/landing/**'
+      - 'workers/**'
+      - 'functions/**'
+      - 'wrangler*.jsonc'
+      - 'migrations/**'
       - 'package.json'
       - 'package-lock.json'
-      - 'auth-app/**'
+      - 'apps/auth/**'
       - '*.html'
       - '*.css'
 
@@ -70,7 +74,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: auth-app
+        working-directory: apps/auth
     outputs:
       readiness: ${{ steps.inspect.outputs.readiness }}
     steps:
@@ -111,7 +115,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hyperfya-auth-lockfile-candidate-${{ github.sha }}
-          path: auth-app/package-lock.json
+          path: apps/auth/package-lock.json
           if-no-files-found: error
           retention-days: 7
 

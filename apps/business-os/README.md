@@ -1,6 +1,6 @@
 # Hyperfya Business OS • private preview 14 (review candidate)
 
-This directory is an additive candidate for tjkilgore93-stack/Ai-automation-agents-e723563b under rebuild/hyperfya-preview. It preserves the existing rebuild/funnel-v1 service. Source snapshot 838cffa5130b415d7a9b6a1ab30bf1c16aa89d83. The proposed GitHub workflow runs verification only. No live data, credentials or deployment settings are included.
+This directory is an additive candidate for tjkilgore93-stack/Ai-automation-agents-e723563b under apps/business-os. It preserves the existing rebuild/funnel-v1 service. Source snapshot 838cffa5130b415d7a9b6a1ab30bf1c16aa89d83. The proposed GitHub workflow runs verification only. No live data, credentials or deployment settings are included.
 
 ## Verify locally
 Use Bash and Node 24. From this directory run the following commands.

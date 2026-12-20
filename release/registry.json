@@ -109,8 +109,8 @@
       "source": {
         "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
         "ref": "main",
-        "rootDir": "auth-app",
-        "lockfile": "auth-app/package-lock.json"
+        "rootDir": "apps/auth",
+        "lockfile": "apps/auth/package-lock.json"
       },
       "runtime": {
         "name": "node",

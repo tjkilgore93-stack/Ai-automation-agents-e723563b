@@ -53,19 +53,19 @@ jobs:
             npm --version
       - run:
           name: Generate a lockfile from pinned application dependencies
-          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-fund
+          command: cd apps/auth && npm install --package-lock-only --ignore-scripts --no-fund
       - store_artifacts:
-          path: auth-app/package-lock.json
+          path: apps/auth/package-lock.json
           destination: hyperfya-auth-package-lock.json
       - run:
           name: Install from generated lockfile
-          command: cd auth-app && npm ci --no-fund
+          command: cd apps/auth && npm ci --no-fund
       - run:
           name: Dependency vulnerability audit
-          command: cd auth-app && npm audit --audit-level=high
+          command: cd apps/auth && npm audit --audit-level=high
       - run:
           name: Run supported auth application tests
-          command: cd auth-app && npm run test:all
+          command: cd apps/auth && npm run test:all
       - run:
           name: Install PostgreSQL client
           command: |
@@ -84,7 +84,7 @@ jobs:
       - run:
           name: Apply disposable compatibility scaffold and committed auth migrations
           command: |
-            cd auth-app
+            cd apps/auth
             export PGPASSWORD=postgres
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_supabase_compatibility_bootstrap.sql
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/202610200001_create_profiles_with_owner_rls.sql
@@ -92,7 +92,7 @@ jobs:
       - run:
           name: Run limited profiles and workspace-role RLS smoke check
           command: |
-            cd auth-app
+            cd apps/auth
             export PGPASSWORD=postgres
             psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_workspace_rls_smoke.sql
       - run:
@@ -103,10 +103,10 @@ jobs:
             echo "The limited ci_workspace_rls_smoke.sql check does not replace that suite."
       - run:
           name: TypeScript validation
-          command: cd auth-app && npm run typecheck
+          command: cd apps/auth && npm run typecheck
       - run:
           name: Production build
-          command: cd auth-app && npm run build
+          command: cd apps/auth && npm run build
 
 workflows:
   hyperfya-validation:

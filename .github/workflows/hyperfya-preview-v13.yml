@@ -3,12 +3,12 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'rebuild/hyperfya-preview/**'
+      - 'apps/business-os/**'
       - '.github/workflows/hyperfya-preview-v13.yml'
   push:
     branches: [main]
     paths:
-      - 'rebuild/hyperfya-preview/**'
+      - 'apps/business-os/**'
       - '.github/workflows/hyperfya-preview-v13.yml'
   workflow_dispatch:
 permissions:
@@ -28,11 +28,11 @@ jobs:
         with:
           node-version: '24'
       - name: Build and verify isolated preview
-        working-directory: rebuild/hyperfya-preview
+        working-directory: apps/business-os
         run: bash scripts/verify.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hyperfya-review-${{ github.sha }}
-          path: rebuild/hyperfya-preview/evidence/
+          path: apps/business-os/evidence/
           if-no-files-found: error
           retention-days: 3

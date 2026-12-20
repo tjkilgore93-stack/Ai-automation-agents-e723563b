@@ -85,7 +85,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: auth-app
+        working-directory: apps/auth
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder

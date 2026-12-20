@@ -57,7 +57,7 @@ These are transparent operating hypotheses, not validated conversion predictors.
 Run the focused tests with:
 
 ```sh
-node --test lead-agent/qualification.test.js
+node --test packages/shared/lead-agent/qualification.test.js
 ```
 
 Run the full repository suite with:

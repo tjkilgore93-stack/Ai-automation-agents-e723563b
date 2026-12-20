@@ -1,3 +1,29 @@
+## Hyperfya development layout
+
+Use Node 24.24.0 for local verification. Run commands from the repository root.
+
+| Location | Purpose | Local verification |
+| --- | --- | --- |
+| apps/landing | Public funnel assets for the root server and Pages | npm run build |
+| apps/auth | Next.js and Vinext Auth preview with its own lockfile | npm --prefix apps/auth ci, then npm --prefix apps/auth run test:all |
+| apps/business-os | Private Sites preview requiring trusted identity and DB bindings | bash apps/business-os/scripts/verify.sh |
+| workers/api | Local adapter to the existing Pages Functions API | npm test |
+| workers/ai | Inactive local placeholder returning HTTP 503 for readiness | npm test |
+| packages/shared and packages/security | Lead qualification and Node unsubscribe confirmation | npm test |
+| rebuild/funnel-v1 | Separate PostgreSQL candidate | See its own README |
+
+Run npm ci, npm run validate:release, npm test and npm run build at the root.
+Root server.js, functions/, migrations/ and both root Wrangler files remain in place.
+Only the six approved landing assets enter dist/. Keep Cloudflare Pages rooted at the
+repository root. The auth-app registry ID is unchanged. External builds previously
+rooted at auth-app need review for apps/auth before any push. Older migration
+documents and archived templates describe the previous paths.
+
+The local Worker configurations have no live bindings. Do not publish them.
+The Business OS preview is not a standalone public Worker. The unused Azure
+template and root LangSmith deployment example are preserved in docs/retired/.
+Verify external build triggers, identity controls and provider settings before release.
+
 # Hyperfya Funnel — Cloudflare Pages Candidate
 
 Cloudflare Pages static funnel and Pages Functions migration candidate for Hyperfya. Preview deployment remains blocked until the isolated D1 binding and provider configuration are verified.
@@ -67,7 +93,7 @@ The separate **Deploy Cloudflare Pages Preview** workflow is manually dispatched
 
 ## Browser form handling
 
-The root `app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite, including release-registry safety and email-validation regression coverage, is run with `npm test`.
+The landing script `apps/landing/app.js` attaches submit handlers only when the corresponding form element exists on the page. This allows the same client script to support pages with different optional forms without failing during initialization. When changing a form, keep its HTML `id` and the matching selector in `app.js` aligned. The Node test suite, including release-registry safety and email-validation regression coverage, is run with `npm test`.
 
 ## Hyperfy product architecture (planned)
 

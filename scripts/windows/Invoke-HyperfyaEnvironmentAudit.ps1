@@ -90,7 +90,7 @@ function Invoke-HyperfyaEnvironmentAudit {
       $repoPathReachable = ($LASTEXITCODE -eq 0)
       if ($repoPathReachable) {
         $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "." -MinimumNodeMajor 20
-        $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "auth-app" -MinimumNodeMajor 22
+        $appChecks += Invoke-WslAppCheck -WslPath $linuxRepoPath -RelativePath "apps/auth" -MinimumNodeMajor 22
       }
     }
   }

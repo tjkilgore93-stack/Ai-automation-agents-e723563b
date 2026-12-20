@@ -134,7 +134,7 @@ with server(Bridge,54391), server(TLSProxy,54393,True), (ROOT/'next.log').open('
     env={**os.environ,'NEXT_PUBLIC_SUPABASE_URL':'http://127.0.0.1:54391',
          'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY':'sb_publishable_ci_placeholder',
          'SUPABASE_SECRET_KEY':'','SUPABASE_SERVICE_ROLE_KEY':KEY,'HYPERFYA_LEAD_INGEST_SECRET':SECRET,'NEXT_TELEMETRY_DISABLED':'1'}
-    proc=subprocess.Popen(['node','node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','54392'],cwd='auth-app',env=env,stdout=log,stderr=subprocess.STDOUT)
+    proc=subprocess.Popen(['node','node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','54392'],cwd='apps/auth',env=env,stdout=log,stderr=subprocess.STDOUT)
     try:
         row={'event_id':'e2e-python-event-0001','email':' SAMPLE@example.invalid ','firstName':'Jamie','consent':True,'marketingConsent':False}
         for _ in range(50):

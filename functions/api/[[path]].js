@@ -1,4 +1,4 @@
-import { qualifyLead } from "../../lead-agent/qualification.js";
+import { qualifyLead } from "../../packages/shared/lead-agent/qualification.js";
 
 const PRODUCT = {
   name: "AI Agent Automation Bootcamp",

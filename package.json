@@ -8,8 +8,8 @@
     "start": "node server.js",
     "build": "node scripts/build-pages.mjs",
     "validate:release": "node scripts/validate-release-registry.mjs",
-    "test": "node --test server.test.js test/streamConverter.test.js test/cloudflare-build.test.js test/lead-agent-pages.test.js lead-agent/qualification.test.js test/release-registry.test.mjs",
-    "dev:pages": "npx --yes wrangler@4.171.1 pages dev --config wrangler.local.jsonc",
+    "test": "node --test test/layout.test.mjs server.test.js test/streamConverter.test.js test/cloudflare-build.test.js test/lead-agent-pages.test.js packages/shared/lead-agent/qualification.test.js test/release-registry.test.mjs",
+    "dev:pages": "node scripts/dev-pages.mjs",
     "db:migrate:local": "npx --yes wrangler@4.171.1 d1 migrations apply hyperfya-funnel --local --config wrangler.local.jsonc"
   },
   "engines": {

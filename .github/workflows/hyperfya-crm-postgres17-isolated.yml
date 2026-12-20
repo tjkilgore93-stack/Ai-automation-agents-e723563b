@@ -49,7 +49,7 @@ jobs:
           mkdir -m 755 "$kit"
           tar -xzf "$archive" --no-same-owner -C "$kit"
           # Verify the real foundation blob before composing the auth fixture.
-          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          foundation=apps/auth/supabase/migrations/202612120001_create_personal_organization_foundation.sql
           test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
           cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/fixture.sql"
           cat ci/hyperfya-crm-postgres17/membership-assertions.sql >> "$kit/assertions.sql"
@@ -92,20 +92,20 @@ jobs:
       - name: Install reviewed route into disposable application checkout
         run: node ci/hyperfya-crm-postgres17/install-route.mjs
       - name: Install locked application dependencies
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm ci --no-audit --no-fund
       - name: Audit locked auth dependencies
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm audit --audit-level=high
       # Includes mock Gateway and conservative budget tests.
       - name: Existing application regressions
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm run test:all
       - name: Typecheck candidate application
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm run typecheck
       - name: Build candidate application
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm run build
       - name: Exercise compiled route over loopback HTTP
         run: node --test ci/hyperfya-crm-postgres17/next-http.test.mjs
@@ -119,7 +119,7 @@ jobs:
           archive=ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz
           echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
           tar -xzf "$archive" --no-same-owner -C "$kit/db"
-          foundation=auth-app/supabase/migrations/202612120001_create_personal_organization_foundation.sql
+          foundation=apps/auth/supabase/migrations/202612120001_create_personal_organization_foundation.sql
           test "$(git hash-object "$foundation")" = 7e2d8cc16d63526decd3d97fe299e1f0504c8042
           cat ci/hyperfya-crm-postgres17/auth-shim.sql "$foundation" ci/hyperfya-crm-postgres17/foundation-fixture.sql > "$kit/db/fixture.sql"
           client=ci/hyperfya-crm-postgres17/v2.2-client.tar.gz
@@ -196,7 +196,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/hf-e2e/postgrest"
 
       - name: Build vinext candidate without deploying
-        working-directory: auth-app
+        working-directory: apps/auth
         run: npm run build:vinext
 
       - name: Assemble deterministic review-only release twice
@@ -209,10 +209,10 @@ jobs:
           python3 - "$RUNNER_TEMP/hf-review-a.zip" <<'PY'
           import sys, zipfile
           from pathlib import Path
-          paths = ['auth-app/app/api/integrations/lead-intake/route.ts',
-                   'auth-app/app/api/integrations/lead-intake/intake-handler.mjs',
-                   'auth-app/app/api/integrations/lead-intake/intake-handler.d.mts',
-                   'auth-app/lib/supabase/proxy.ts', 'auth-app/package-lock.json']
+          paths = ['apps/auth/app/api/integrations/lead-intake/route.ts',
+                   'apps/auth/app/api/integrations/lead-intake/intake-handler.mjs',
+                   'apps/auth/app/api/integrations/lead-intake/intake-handler.d.mts',
+                   'apps/auth/lib/supabase/proxy.ts', 'apps/auth/package-lock.json']
           with zipfile.ZipFile(sys.argv[1]) as z:
               for path in paths:
                   if z.read(path) != Path(path).read_bytes():

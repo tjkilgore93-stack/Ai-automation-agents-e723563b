@@ -3,14 +3,14 @@ import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { qualifyLead } from './lead-agent/qualification.js';
-import { handleUnsubscribe } from './lib/unsubscribe-confirmation.mjs';
+import { qualifyLead } from './packages/shared/lead-agent/qualification.js';
+import { handleUnsubscribe } from './packages/security/unsubscribe-confirmation.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '.');
 const publicDir = join(root, 'public');
 const dataDir = join(root, 'data');
 const dataFile = join(dataDir, 'store.json');
-// Only these repository-root files are intentionally exposed as legacy web assets.
+// Only these landing files are intentionally exposed as legacy web assets.
 // Everything else must live under public/ to be served.
 const ROOT_PUBLIC_FILES = new Set([
   'index.html',
@@ -655,10 +655,10 @@ async function staticFile(pathname, response) {
       content = await readFile(candidate);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      // Preserve the legacy root-level website assets without exposing arbitrary
+      // Preserve the allowlisted landing website assets without exposing arbitrary
       // application source, configuration, data, or deployment files.
       if (!ROOT_PUBLIC_FILES.has(fileName)) throw error;
-      candidate = join(root, fileName);
+      candidate = join(root, 'apps/landing', fileName);
       content = await readFile(candidate);
     }
     const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };

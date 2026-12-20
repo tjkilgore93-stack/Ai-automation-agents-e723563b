@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const REGISTRY_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../release/registry.json");
 const APPROVED_REPOSITORY = "tjkilgore93-stack/Ai-automation-agents-e723563b";
 const APPROVED_REFS = new Set(["main"]);
-const APPROVED_ROOT_DIRS = new Set([".", "auth-app"]);
+const APPROVED_ROOT_DIRS = new Set([".", "apps/auth"]);
 const APPROVED_PROVIDERS = new Set(["render", "cloudflare-pages", "cloudflare-workers"]);
 const APPROVED_ENVIRONMENTS = new Set(["production", "preview"]);
 const REQUIRED_EXCLUSIONS = [
@@ -126,7 +126,7 @@ export function validateRegistry(registry, options = {}) {
       if (!app.preview.provider || !app.preview.target) errors.push(`${prefix}: preview provider and target are required.`);
     }
     if (app.id === "auth-app") {
-      if (app.source?.lockfile !== "auth-app/package-lock.json" ||
+      if (app.source?.lockfile !== "apps/auth/package-lock.json" ||
           app.runtime?.version !== "22" || app.runtime?.minimumVersion !== "22.23.0" ||
           app.commands?.install !== "npm ci --no-audit --no-fund") {
         errors.push(`${prefix}: Auth requires the committed lockfile and Node 22.23.0+ in the 22.x series.`);

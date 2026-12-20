@@ -100,9 +100,9 @@ test("rejects attempts to register the protected Ingestion Engine repository", (
 
 test("Auth registry matches the locked runtime and reviewed Worker configuration", () => {
   const app = registry.applications.find((item) => item.id === "auth-app");
-  const config = readFileSync(new URL("../auth-app/cloudflare.config.ts", import.meta.url), "utf8");
-  const pkg = JSON.parse(readFileSync(new URL("../auth-app/package.json", import.meta.url), "utf8"));
-  assert.equal(app.source.lockfile, "auth-app/package-lock.json");
+  const config = readFileSync(new URL("../apps/auth/cloudflare.config.ts", import.meta.url), "utf8");
+  const pkg = JSON.parse(readFileSync(new URL("../apps/auth/package.json", import.meta.url), "utf8"));
+  assert.equal(app.source.lockfile, "apps/auth/package-lock.json");
   assert.equal(app.runtime.minimumVersion, "22.23.0");
   assert.ok(pkg.engines.node.includes("^22.23.0"));
   assert.ok(config.includes('name: "' + app.target.workerName + '"'));

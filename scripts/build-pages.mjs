@@ -11,5 +11,5 @@ const files = [
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
-for (const file of files) await cp(file, `dist/${file}`);
+for (const file of files) await cp(`apps/landing/${file}`, `dist/${file}`);
 console.log(`Prepared Cloudflare Pages output with ${files.length} public assets.`);

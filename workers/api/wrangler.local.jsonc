@@ -1,0 +1,7 @@
+{
+  "name": "hyperfya-api-local",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false
+}

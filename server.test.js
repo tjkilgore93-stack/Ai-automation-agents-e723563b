@@ -248,7 +248,7 @@ test('versioned API health endpoint rejects unsupported methods', async () => {
   assert.deepEqual(data, { error: 'Method not allowed.' });
 });
 
-test('allowlisted repository-root website assets remain publicly available', async () => {
+test('allowlisted landing website assets remain publicly available', async () => {
   const response = await fetch(new URL('/styles.css', origin));
   const text = await response.text();
 
