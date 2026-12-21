@@ -2,6 +2,12 @@ name: Deploy Cloudflare Pages Preview
 
 on:
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Leave blank for review tests. Deployment requires the full approved commit and registry approval.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     name: Build and deploy the isolated Preview Pages site
     runs-on: ubuntu-latest
     environment: cloudflare-preview
@@ -99,3 +106,73 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=hyperfya --branch=preview-${{ github.sha }}
+
+  review:
+    if: github.ref == 'refs/heads/refactor/hyperfya-layout' && github.actor == 'tjkilgore93-stack'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2775eb7afc1a986ad51401222def864fc37dd576
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.16.0
+      - name: Check the immutable source and test release controls
+        run: |
+          node scripts/verify-private-preview.mjs source
+          node --test test/private-preview.test.mjs
+          npm run validate:release
+      - name: Build the pinned candidate without credentials
+        working-directory: candidate
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run validate:release
+          npm test
+          npm run build
+          git diff --exit-code HEAD
+      - name: Require separate release approval
+        if: inputs.approved_sha != ''
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: node scripts/verify-private-preview.mjs approval
+
+  private-preview:
+    needs: review
+    if: inputs.approved_sha == '2775eb7afc1a986ad51401222def864fc37dd576' && github.ref == 'refs/heads/refactor/hyperfya-layout'
+    runs-on: ubuntu-latest
+    environment: cloudflare-preview
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2775eb7afc1a986ad51401222def864fc37dd576
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.16.0
+      - run: node scripts/build-pages.mjs
+        working-directory: candidate
+      - name: Confirm private Access, preview D1 and production separation
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          FOUNDER_EMAIL: ${{ secrets.FOUNDER_EMAIL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/verify-private-preview.mjs hosted
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0
+        with:
+          workingDirectory: candidate
+          wranglerVersion: "4.171.1"
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=hyperfya --branch=preview-2775eb7afc1a986ad51401222def864fc37dd576 --commit-hash=2775eb7afc1a986ad51401222def864fc37dd576
