@@ -394,7 +394,7 @@ async function leadInbox(){
 }
 
 function render(){
- const [page,id]=location.hash.slice(1).split('/'),mode=['mate','pipeline','profile','team','billing','leads','record','reviews','reports'].includes(page)?page:'overview'
+ const [page,id]=location.hash.slice(1).split('/'),mode=['mate','pipeline','profile','team','billing','leads','record','reviews','reports','people'].includes(page)?page:'overview'
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+mode))
  const open=deals.filter(d=>d[3]<3),tasks=open.filter(d=>!d[5]).sort((a,b)=>b[3]-a[3]||b[2]-a[2]),next=tasks[0]
  const sum=rows=>rows.reduce((n,d)=>n+d[2],0),total=sum(open),idx=d=>deals.indexOf(d)
@@ -409,6 +409,7 @@ function render(){
  if(mode==='reports')return reports(w)
  if(mode==='leads')return leadInbox()
  if(mode==='billing')return billing(w)
+ if(mode==='people')return peopleView()
  if(mode==='team')return teamView(w)
  if(mode==='profile'){
  $('main').innerHTML=`<h1>${p?'Workspace settings':'Set up your business'}</h1><div class="grid"><section><h2>Business profile</h2><form id="settings">
