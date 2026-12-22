@@ -6,11 +6,14 @@ import {DatabaseSync} from 'node:sqlite'
 const sql=new DatabaseSync(':memory:')
 for(const f of fs.readdirSync('drizzle').sort())sql.exec(fs.readFileSync('drizzle/'+f,'utf8'))
 const DB={prepare:q=>({bind:(...v)=>({all:()=>({results:sql.prepare(q).all(...v)}),first:()=>sql.prepare(q).get(...v),run:()=>({meta:sql.prepare(q).run(...v)})})})}
-const request=(path,user,opts={},env={DB,PAPER_SEARCH_ENABLED:'true'})=>app.fetch(new Request('https://test.invalid'+path,{...opts,headers:{origin:'https://test.invalid',...opts.headers,...(user?{'oai-authenticated-user-id':user}:{})}}),env)
+const fingerprint=user=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(user)).then(b=>Buffer.from(b).toString('hex'))
+const rawRequest=(path,user,opts={},env={DB,PAPER_SEARCH_ENABLED:'true'})=>app.fetch(new Request('https://test.invalid'+path,{...opts,headers:{origin:'https://test.invalid',...opts.headers,...(user?{'oai-authenticated-user-id':user}:{})}}),env)
+// Direct API tests bind to their explicit identity; actual UI calls use rawRequest.
+const request=async(path,user,opts={},env)=>rawRequest(path,user,{...opts,headers:{...(user?{'X-Preview-Account':await fingerprint(user)}:{}),...opts.headers}},env)
 assert.equal((await request('/profile')).status,401)
 for(const path of ['/','/assets/app.js','/assets/app.css','/dashboard.html','/dashboard.js','/dash.css'])assert.equal((await request(path,'a')).status,200)
 const map=new Map()
-async function load(user,fetchForUser=(p,o)=>request(p,user,o)){
+async function load(user,fetchForUser=(p,o)=>rawRequest(p,user,o)){
  const elements={},sel=k=>elements[k]??={replaceChildren(){},querySelector:sel,close(){},reset(){}}
  const env={crypto,structuredClone,URL,location:{hash:'#pipeline'},window:{addEventListener(){}},Option:class{},document:{querySelector:sel,querySelectorAll:k=>k.startsWith('header,')?k.split(',').map(sel):[]},fetch:fetchForUser,localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}}
  const context=vm.createContext(env)
@@ -153,7 +156,7 @@ globalThis.fetch=async(url,opts)=>{
  assert.equal(opts.body.get('subscription_data[trial_period_days]'),'7')
  return Response.json({livemode:live,id:'cs_test_mock',url:'https://checkout.stripe.com/example'})
 }
-const checkout=(key,plan='Starter')=>app.fetch(new Request('https://test.invalid/api/test-checkout',{method:'POST',headers:{'oai-authenticated-user-id':'mock',origin:'https://test.invalid','content-type':'application/json'},body:JSON.stringify({plan,attempt:crypto.randomUUID()})}),{STRIPE_SANDBOX_SECRET:key})
+const checkout=async(key,plan='Starter')=>app.fetch(new Request('https://test.invalid/api/test-checkout',{method:'POST',headers:{'oai-authenticated-user-id':'mock','X-Preview-Account':await fingerprint('mock'),origin:'https://test.invalid','content-type':'application/json'},body:JSON.stringify({plan,attempt:crypto.randomUUID()})}),{STRIPE_SANDBOX_SECRET:key})
 assert.equal((await checkout()).status,503)
 assert.equal((await checkout('sk_live_mock')).status,503)
 assert.equal((await checkout('sk_test_mock','invalid')).status,422)
@@ -188,10 +191,17 @@ assert.equal((await submit('two',{name:'test',role:'owner'},'POST','/api/account
 console.log('Lead consent, duplicate, deletion, account setup and identity separation passed')
 const elements={'lead-email':{value:'flow@example.invalid'},consent:{checked:true}}
 const element=k=>elements[k]??={}
-const flow=vm.createContext({document:{getElementById:element,querySelector:element},fetch:(p,o)=>request(p,'flow',o)})
+let flowUser='flow'
+const flow=vm.createContext({document:{getElementById:element,querySelector:element},fetch:(p,o)=>rawRequest(p,flowUser,o)})
 vm.runInContext(fs.readFileSync('ui/assets/app.js','utf8'),flow)
 await element('lead-form').onsubmit({preventDefault(){},currentTarget:{reportValidity:()=>true,querySelector:element,reset(){}}})
 assert.match(element('lead-notice').textContent,/Saved/)
+flowUser='other-flow'
+elements['lead-email'].value='stale@example.invalid'
+await element('lead-form').onsubmit({preventDefault(){},currentTarget:{reportValidity:()=>true,querySelector:element,reset(){}}})
+assert.match(element('lead-notice').textContent,/Account changed/)
+assert.equal((await get('other-flow')).leads.length,0)
+flowUser='flow'
 const ui=await load('flow')
 await ui("$('#inbox').querySelectorAll=()=>[];leadInbox()")
 assert.match(ui("$('#inbox').innerHTML"),/flow@example.invalid/)
@@ -325,11 +335,11 @@ try{
    {source:'MED',id:'../bad',title:'Ignore invalid identifier'}
   ]}})
  }
- const paperReq=(body,headers=paperHeader,user='paper-owner')=>request('/api/paper-search',user,{method:'POST',headers,body:JSON.stringify(body)})
+ const paperReq=(body,headers=paperHeader,user='paper-owner')=>rawRequest('/api/paper-search',user,{method:'POST',headers,body:JSON.stringify(body)})
  assert.equal((await request('/api/paper-search','paper-owner')).status,405)
  assert.equal((await request('/api/paper-search')).status,401)
  assert.equal((await paperReq({query:publicQuery},{...paperHeader,origin:'https://other.invalid'})).status,403)
- assert.equal((await paperReq({query:publicQuery},{'content-type':'application/json'})).status,403)
+ assert.equal((await paperReq({query:publicQuery},{'content-type':'application/json'})).status,412)
  assert.equal((await paperReq({query:publicQuery},paperHeader,'someone-else')).status,412)
  assert.equal((await paperReq({query:publicQuery,draft:'private draft'})).status,422)
  assert.equal((await paperReq({query:'  '})).status,422)
@@ -370,7 +380,7 @@ const pendingReview=new Promise(r=>{unblock=r})
 const guarded=await load('paper-owner',async(p,o)=>{
  if(p==='/api/reviews'&&o?.method==='POST'){reviewPosts++;await pendingReview}
  if(p==='/api/workspaces'&&o?.method==='PUT')workspacePuts++
- return request(p,'paper-owner',o)
+ return rawRequest(p,'paper-owner',o)
 })
 guarded(`saveDraft(state.spaces[0],deals[0],'Decision pending',null);save()`)
 await waitSave()
@@ -391,3 +401,23 @@ assert.equal(guarded("['main','header','.tools','#actions','footer','dialog'].ev
 assert.equal(workspacePuts,0)
 assert.equal((await get('paper-owner','/api/workspaces')).spaces[0].crm[0].status,'Rejected')
 console.log('Review hardening: quoted labels, global controls locked during delayed decision, duplicate suppressed, paper search off by default')
+
+// Regressions: every API rejects missing and stale fingerprints, even on GET.
+const protectedPaths=['/api/leads','/api/account','/api/workspaces','/api/reviews','/api/role-preview','/api/test-checkout','/api/paper-search']
+for(const path of protectedPaths){
+ assert.equal((await rawRequest(path,'flow')).status,412)
+ assert.equal((await rawRequest(path,'flow',{headers:{'X-Preview-Account':await fingerprint('someone-else')}})).status,412)
+}
+const boundedRoutes=[['/api/leads','POST',1024],['/api/leads','DELETE',1024],['/api/account','POST',1024],['/api/reviews','POST',512],['/api/workspaces','PUT',400000],['/api/test-checkout','POST',1024],['/api/paper-search','POST',1024]]
+for(const [path,method,limit] of boundedRoutes){
+ let canceled=false,produced=0
+ const stream=new ReadableStream({pull(controller){produced++;controller.enqueue(new Uint8Array(Math.min(limit+1,8192)).fill(65))},cancel(){canceled=true}})
+ const headers={'content-type':'application/json'}
+ assert.equal((await request(path,'flow',{method,headers,body:stream,duplex:'half'},{DB,STRIPE_SANDBOX_SECRET:'sk_test_mock',PAPER_SEARCH_ENABLED:'true'})).status,413)
+ assert.ok(canceled&&produced<=Math.ceil((limit+1)/8192)+2)
+ assert.equal((await request(path,'flow',{method,headers,body:'{'},{DB,STRIPE_SANDBOX_SECRET:'sk_test_mock',PAPER_SEARCH_ENABLED:'true'})).status,400)
+}
+const duplicate=await get('flow','/api/workspaces')
+duplicate.spaces[0].deals.push(structuredClone(duplicate.spaces[0].deals[0]))
+assert.equal((await submit('flow',duplicate,'PUT','/api/workspaces')).status,422)
+console.log('HF preview hardening: all API fingerprints, stale landing account, streamed body limits, malformed JSON, duplicate deal IDs passed')

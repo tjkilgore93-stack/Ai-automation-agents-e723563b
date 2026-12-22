@@ -10,13 +10,30 @@ function validEvidence(e){
  if(/[\s\u0000-\u001f\u007f]/u.test(e.url)||!/^https:\/\//i.test(e.url))return false
  try{const u=new URL(e.url);return u.protocol==='https:'&&Boolean(u.hostname)&&!u.username&&!u.password}catch{return false}
 }
+// Limit the stream before parsing; a text()/json() call would buffer an unbounded request.
+async function readJSON(request,limit){
+ const reader=request.body?.getReader()
+ if(!reader)return {status:400}
+ const decoder=new TextDecoder('utf-8',{fatal:true})
+ let raw='',size=0
+ try{
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   size+=value.byteLength
+   if(size>limit){void reader.cancel().catch(()=>{});return {status:413}}
+   raw+=decoder.decode(value,{stream:true})
+  }
+  return {value:JSON.parse(raw+decoder.decode())}
+ }catch{return {status:400}}
+}
 const sameEvidence=(a,b)=>!a&&!b||Boolean(a&&b&&['claim','excerpt','url','verdict'].every(k=>a[k]===b[k]))
 export default {async fetch(request,env){
  const user=request.headers.get('oai-authenticated-user-id')
  const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
  if(!user)return new Response('Sign in to open your private preview.',{status:401,headers})
  const path=new URL(request.url).pathname
- if(path.startsWith('/api/')&&request.headers.has('X-Preview-Account')){
+ if(path.startsWith('/api/')){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user))
   const expected=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
   if(request.headers.get('X-Preview-Account')!==expected)return Response.json({error:'account_changed'},{status:412,headers})
@@ -27,21 +44,9 @@ export default {async fetch(request,env){
   if(request.headers.get('origin')!==new URL(request.url).origin||
      request.headers.get('content-type')!=='application/json'||!request.headers.has('X-Preview-Account'))return reply({},403)
   if(env?.PAPER_SEARCH_ENABLED!=='true')return reply({error:'paper_search_disabled'},503)
-  let input
-  const reader=request.body?.getReader()
-  if(!reader)return reply({},400)
-  const decoder=new TextDecoder()
-  let raw='',size=0
-  try{
-   while(true){
-    const {done,value}=await reader.read()
-    if(done)break
-    size+=value.byteLength
-    if(size>1024){void reader.cancel().catch(()=>{});return reply({},413)}
-    raw+=decoder.decode(value,{stream:true})
-   }
-   input=JSON.parse(raw+decoder.decode())
-  }catch{return reply({},400)}
+  const parsed=await readJSON(request,1024)
+  if(parsed.status)return reply({},parsed.status)
+  const input=parsed.value
   const query=typeof input?.query==='string'?input.query.trim():''
   if(!input||Object.keys(input).length!==1||!query||query.length>160||/[\u0000-\u001f\u007f]/u.test(query))return reply({},422)
   const endpoint=new URL('https://www.ebi.ac.uk/europepmc/webservices/rest/search')
@@ -94,10 +99,9 @@ export default {async fetch(request,env){
     id:r.id,status:r.status,canApprove:!r.evidence||r.evidence.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
    })))})
   }
-  const body=await request.text()
-  if(body.length>512)return reply({},413)
-  let input
-  try{input=JSON.parse(body)}catch{return reply({},400)}
+  const parsed=await readJSON(request,512)
+  if(parsed.status)return reply({},parsed.status)
+  const input=parsed.value
   const {workspace,id,decision,rev}=input||{}
   if(!Number.isInteger(workspace)||workspace<0||typeof id!=='string'||!['Approved','Rejected'].includes(decision))return reply({},422)
   if(!row||row.revision!==rev)return reply({},409)
@@ -127,10 +131,9 @@ export default {async fetch(request,env){
    }
    if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')!=='application/json')return reply({},403)
    if(request.method!=='POST'&&(account||request.method!=='DELETE'))return reply({},405)
-   const body=await request.text()
-   if(body.length>1024)return reply({},413)
-   let data
-   try{data=JSON.parse(body)}catch{return reply({},400)}
+   const parsed=await readJSON(request,1024)
+   if(parsed.status)return reply({},parsed.status)
+   const data=parsed.value
    if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!(account?['name']:['email','consent']).includes(k)))return reply({},400)
    if(account){
     const name=typeof data.name==='string'?data.name.trim():''
@@ -157,7 +160,9 @@ export default {async fetch(request,env){
   const origin=new URL(request.url).origin
   if(request.method!=='POST'||request.headers.get('origin')!==origin||request.headers.get('content-type')!=='application/json')return reply({},403)
   if(!ready)return reply({},503)
-  const {plan,attempt}=await request.json().catch(()=>null)||{}
+  const parsed=await readJSON(request,1024)
+  if(parsed.status)return reply({},parsed.status)
+  const {plan,attempt}=parsed.value||{}
   if(!['Starter','Growth'].includes(plan)||typeof attempt!=='string'||!/^[0-9a-f-]{36}$/.test(attempt))return reply({},422)
   const body=new URLSearchParams({mode:'subscription','subscription_data[trial_period_days]':'7','line_items[0][quantity]':'1','line_items[0][price_data][currency]':'usd','line_items[0][price_data][recurring][interval]':'month','line_items[0][price_data][product_data][name]':'Hyperfya '+plan,'line_items[0][price_data][unit_amount]':plan==='Starter'?'4900':'14900',success_url:origin+'/dashboard.html#billing/returned',cancel_url:origin+'/dashboard.html#billing/canceled'})
   try{
@@ -177,9 +182,9 @@ export default {async fetch(request,env){
  return reply(row?{rev:row.revision,spaces:JSON.parse(row.payload)}:{rev:0,spaces:null})
  }
  if(request.method!=='PUT'||request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')!=='application/json')return reply({},403)
- const body=await request.text()
- if(new TextEncoder().encode(body).length>400000)return reply({},413)
- let input;try{input=JSON.parse(body)}catch{return reply({},400)};const {rev,spaces}=input||{}
+ const parsed=await readJSON(request,400000)
+ if(parsed.status)return reply({},parsed.status)
+ const {rev,spaces}=parsed.value||{}
  const str=(s,n)=>typeof s==='string'&&s.trim().length>0&&s.length<=n
  const deal=d=>Array.isArray(d)&&[5,6,7].includes(d.length)&&str(d[0],50)&&str(d[1],30)&&Number.isSafeInteger(d[2])&&d[2]>0&&d[2]<=99999999&&Number.isInteger(d[3])&&d[3]>=0&&d[3]<=3&&str(d[4],60)&&(d.length===5||typeof d[5]==='boolean')&&(d.length<7||typeof d[6]==='string'&&/^[a-f0-9-]{36}$/.test(d[6]))
  if(!Number.isSafeInteger(rev)||rev<0||!Array.isArray(spaces)||!spaces.length||spaces.length>100||!spaces.every(s=>s&&str(s.name,40)&&Array.isArray(s.deals)&&s.deals.every(deal)))return reply({},422)
@@ -193,7 +198,9 @@ export default {async fetch(request,env){
   if(!Array.isArray(jobs)||jobs.length>300||!jobs.every(j=>Array.isArray(j)&&[3,4,5].includes(j.length)&&(j.length<4||date(j[3]))&&(j.length<5||typeof j[4]==='string'&&/^[a-f0-9-]{36}-[012]$/.test(j[4]))&&str(j[0],120)&&Number.isInteger(j[1])&&j[1]>=0&&j[1]<=people.length&&typeof j[2]==='boolean'))return reply({},422)
  }
  for(const {deals,crm=[]} of spaces){
-  const ids=new Set(deals.map(d=>d[6]).filter(Boolean))
+  const identifiers=deals.map(d=>d[6]).filter(Boolean)
+  const ids=new Set(identifiers)
+  if(ids.size!==identifiers.length)return reply({},422)
   if(!Array.isArray(crm)||crm.length>ids.size)return reply({},422)
   for(const r of crm){
    if(!r||!ids.delete(r.id)||!['Manual','Signup','Referral','Website','Other'].includes(r.source)||!date(r.booking)||!['None','Pending','Approved','Rejected'].includes(r.status)||typeof r.draft!=='string'||r.draft.length>2000)return reply({},422)
