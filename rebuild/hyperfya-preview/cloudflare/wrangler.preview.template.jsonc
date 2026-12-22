@@ -1,0 +1,17 @@
+{
+  // Template only: do not deploy until a dedicated staging D1 ID and Access policy are verified.
+  "name": "hyperfya-business-os-preview",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hyperfya-business-os-preview",
+      "database_id": "REPLACE_WITH_VERIFIED_STAGING_D1_ID",
+      "migrations_dir": "../drizzle"
+    }
+  ]
+}
