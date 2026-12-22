@@ -91,7 +91,7 @@ export default {async fetch(request,env){
     for(const e of entries.results)refs.add(await signupRef(user,e.email))
    }
    return reply({rev:row?.revision||0,workspaces:spaces.map(w=>(w.crm||[]).filter(r=>r.draft).map(r=>({
-    id:r.id,status:r.status,canApprove:!r.evidence||r.evidence.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
+    id:r.id,status:r.status,canApprove:r.evidence?.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
    })))})
   }
   const body=await request.text()
@@ -104,7 +104,7 @@ export default {async fetch(request,env){
   const w=spaces[workspace],r=w?.crm?.find(x=>x.id===id),d=w?.deals.find(x=>x[6]===id)
   if(!r||!d)return reply({},404)
   if(r.status!=='Pending'||!r.draft.trim())return reply({},409)
-  if(decision==='Approved'&&r.evidence&&r.evidence.verdict!=='Supported')return reply({error:'evidence_not_supported'},422)
+  if(decision==='Approved'&&r.evidence?.verdict!=='Supported')return reply({error:'evidence_not_supported'},422)
   r.status=decision;d[5]=decision==='Approved'
   r.events.unshift([new Date().toISOString(),'Draft '+decision.toLowerCase()+' · no delivery'])
   r.events=r.events.slice(0,40)
