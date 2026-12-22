@@ -1,0 +1,23 @@
+name: HR private preview verification
+on:
+  push:
+    branches:
+      - feat/hyperfya-hr-v1
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rebuild/hyperfya-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify isolated preview
+        run: bash scripts/verify.sh
