@@ -1,0 +1,25 @@
+name: Business OS independent hosting verification
+on:
+  push:
+    branches: [feat/hyperfya-cloudflare-hosting]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rebuild/hyperfya-preview
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: bash scripts/verify.sh
+      - run: node cloudflare/access.test.mjs
+      - name: Verify independent Worker entry point
+        run: |
+          node --input-type=module -e "import worker from './cloudflare/worker.mjs'; const r=await worker.fetch(new Request('https://preview.example.test/',{headers:{'oai-authenticated-user-id':'forged'}}),{}); if(r.status!==403)throw Error('Expected fail-closed denial'); console.log('Worker entry point denies forged identity')"
