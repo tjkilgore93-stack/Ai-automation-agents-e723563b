@@ -393,8 +393,24 @@ async function leadInbox(){
  }catch{box.textContent='Inbox unavailable. Sign in again or reload.'}
 }
 
+
+function nativeDirectory(w){
+ const contacts=w.contacts||[],companies=w.companies||[];
+ const main=$('main');
+ main.innerHTML='<h1>CRM</h1><p>Private customer directory · sample data only during preview.</p><div class="line"><a href="#pipeline">Deals →</a><a href="#leads">Lead inbox →</a></div><section><h2>Companies</h2><form id="nativeCompany"><label>Company name<input name="name" required maxlength="120"></label><label>Website<input name="website" type="url" maxlength="254"></label><button class="gold">Add company</button></form><div id="nativeCompanies"></div></section><section><h2>Contacts</h2><form id="nativeContact"><label>Name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" maxlength="254"></label><label>Phone<input name="phone" maxlength="40"></label><label>Company<select name="companyId"></select></label><button class="gold">Add contact</button></form><label>Search contacts<input id="nativeSearch" type="search"></label><div id="nativeContacts"></div></section><section><h2>Integrations</h2><p>HubSpot connection and CSV import are not enabled yet.</p></section>';
+ const cf=$('#nativeCompany'),pf=$('#nativeContact'),select=pf.elements.companyId;
+ select.add(new Option('No company',''));
+ for(const c of companies)select.add(new Option(c.name,c.id));
+ const append=(target,lines,edit)=>{const row=document.createElement('div');row.className='row';const body=document.createElement('div');for(const line of lines){const p=document.createElement('div');p.textContent=line;body.append(p)}const b=document.createElement('button');b.textContent='Edit';b.onclick=edit;row.append(body,b);target.append(row)};
+ let companyEdit=null,contactEdit=null;
+ for(const c of companies)append($('#nativeCompanies'),[c.name,c.website],()=>{companyEdit=c.id;cf.elements.name.value=c.name;cf.elements.website.value=c.website;cf.querySelector('button').textContent='Save company';cf.elements.name.focus()});
+ function list(){const target=$('#nativeContacts');target.replaceChildren();const q=$('#nativeSearch').value.toLowerCase();for(const c of contacts.filter(c=>[c.name,c.email,c.phone].some(v=>v.toLowerCase().includes(q))))append(target,[c.name,c.email,c.phone,companies.find(x=>x.id===c.companyId)?.name||''],()=>{contactEdit=c.id;for(const k of ['name','email','phone'])pf.elements[k].value=c[k];select.value=c.companyId||'';pf.querySelector('button').textContent='Save contact';pf.elements.name.focus()})}
+ $('#nativeSearch').oninput=list;list();
+ cf.onsubmit=e=>{e.preventDefault();if(reviewing||conflict)return;const name=cf.elements.name.value.trim(),website=cf.elements.website.value.trim();if(!name)return;if(website){try{const u=new URL(website);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error()}catch{alert('Enter a valid HTTP or HTTPS website.');return}}if(!companyEdit&&companies.length>=500)return alert('Company limit reached.');const item={id:companyEdit||crypto.randomUUID(),name,website};w.companies=companyEdit?companies.map(c=>c.id===companyEdit?item:c):[...companies,item];save()};
+ pf.onsubmit=e=>{e.preventDefault();if(reviewing||conflict)return;const name=pf.elements.name.value.trim(),email=pf.elements.email.value.trim().toLowerCase(),phone=pf.elements.phone.value.trim(),companyId=select.value||null;if(!name)return;if(email&&(!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)||email.split('@').length!==2))return alert('Enter a valid email.');if(email&&contacts.some(c=>c.email===email&&c.id!==contactEdit))return alert('Email already exists.');if(!contactEdit&&contacts.length>=1000)return alert('Contact limit reached.');const item={id:contactEdit||crypto.randomUUID(),name,email,phone,companyId};w.contacts=contactEdit?contacts.map(c=>c.id===contactEdit?item:c):[...contacts,item];save()};
+}
 function render(){
- const [page,id]=location.hash.slice(1).split('/'),mode=['mate','pipeline','profile','team','billing','leads','record','reviews','reports'].includes(page)?page:'overview'
+ const [page,id]=location.hash.slice(1).split('/'),mode=['crm','mate','pipeline','profile','team','billing','leads','record','reviews','reports'].includes(page)?page:'overview'
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+mode))
  const open=deals.filter(d=>d[3]<3),tasks=open.filter(d=>!d[5]).sort((a,b)=>b[3]-a[3]||b[2]-a[2]),next=tasks[0]
  const sum=rows=>rows.reduce((n,d)=>n+d[2],0),total=sum(open),idx=d=>deals.indexOf(d)
@@ -404,6 +420,7 @@ function render(){
  const w=state.spaces[state.active],p=w.profile
  const value=s=>esc(s||'').replaceAll('"','&quot;')
  const won=sum(deals)-total
+ if(mode==='crm')return nativeDirectory(w)
  if(mode==='record')return recordView(w,w.deals.findIndex((d,n)=>(d[6]||String(n))===id))
  if(mode==='reviews')return reviews(w)
  if(mode==='reports')return reports(w)
