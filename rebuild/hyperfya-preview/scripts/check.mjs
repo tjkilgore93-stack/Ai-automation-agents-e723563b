@@ -391,3 +391,34 @@ assert.equal(guarded("['main','header','.tools','#actions','footer','dialog'].ev
 assert.equal(workspacePuts,0)
 assert.equal((await get('paper-owner','/api/workspaces')).spaces[0].crm[0].status,'Rejected')
 console.log('Review hardening: quoted labels, global controls locked during delayed decision, duplicate suppressed, paper search off by default')
+
+
+ // HF-HR-001E: disposable SQLite, transactional D1 adapter.
+ {
+ const hrSql=new DatabaseSync(':memory:')
+ hrSql.exec('PRAGMA foreign_keys=ON')
+ hrSql.exec(fs.readFileSync('drizzle/0003_hr_v1.sql','utf8'))
+ const hrDB={prepare:q=>({bind:(...v)=>({all:()=>({results:hrSql.prepare(q).all(...v)}),first:()=>hrSql.prepare(q).get(...v),run:()=>({meta:hrSql.prepare(q).run(...v)})})}),batch:async statements=>{hrSql.exec('BEGIN');try{const result=statements.map(s=>s.run());hrSql.exec('COMMIT');return result}catch(e){hrSql.exec('ROLLBACK');throw e}}}
+ const key=async u=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(u))).toString('hex')
+ const env={DB:hrDB,HR_OWNER_ID:'hr-owner'}
+ const call=async(path,user='hr-owner',body,extra={},e=env)=>request('/api/hr/'+path,user,{method:body===undefined?'GET':'POST',headers:{'X-Preview-Account':await key(user||''),'content-type':'application/json',...extra},...(body===undefined?{}:{body:JSON.stringify(body)})},e)
+ assert.equal((await call('workspaces','')).status,401)
+ assert.equal((await call('workspaces','other')).status,403)
+ assert.equal((await call('workspaces','hr-owner',undefined,{}, {DB:hrDB})).status,403)
+ assert.equal((await call('workspaces','hr-owner',undefined,{'X-Preview-Account':'wrong'})).status,412)
+ assert.equal((await call('workspaces','hr-owner',{name:'Sample'},{origin:'https://other.invalid'})).status,403)
+ assert.equal((await call('workspaces','hr-owner',{name:''})).status,422)
+ const created=await call('workspaces','hr-owner',{name:'Sample'})
+ assert.equal(created.status,201)
+ const w=(await created.json()).workspace_id
+ assert.equal((await call('employees','hr-owner',{workspace_id:w,display_name:'Sample Person'})).status,201)
+ assert.equal((await call('employees','hr-owner',{workspace_id:w,display_name:'Sample',status:'active'})).status,422)
+ assert.equal((await call('employees?workspace='+w,'other')).status,403)
+ const result=await call('employees?workspace='+w)
+ assert.equal(result.status,200)
+ assert.equal((await result.json()).employees.length,1)
+ assert.equal(hrSql.prepare('SELECT count(*) AS n FROM hr_audit_events').get().n,2)
+ assert.throws(()=>hrSql.prepare('INSERT INTO hr_employees(owner_id,workspace_id,employee_id,display_name) VALUES(?,?,?,?)').run('other',w,'bad','Bad'))
+ hrSql.close()
+ console.log('HR owner authorization, input validation, persistence and audit checks passed')
+ }
