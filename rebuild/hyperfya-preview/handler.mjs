@@ -21,6 +21,55 @@ export default {async fetch(request,env){
   const expected=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
   if(request.headers.get('X-Preview-Account')!==expected)return Response.json({error:'account_changed'},{status:412,headers})
  }
+ if(path.startsWith('/api/hr/')){
+  const reply=(value,status=200)=>Response.json(value,{headers,status})
+  // Explicit owner allowlist; absent configuration disables HR.
+  if(!env?.HR_OWNER_ID||user!==env.HR_OWNER_ID||!request.headers.has('X-Preview-Account'))return reply({},403)
+  if(!env.DB)return reply({},503)
+  const db=env.DB,method=request.method
+  const validId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)
+  const validText=(v,n)=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=n
+  try{
+   if(method==='GET'){
+    if(path==='/api/hr/workspaces'){
+     const rows=await db.prepare('SELECT workspace_id,name FROM hr_workspaces WHERE owner_id=? ORDER BY name,workspace_id LIMIT 100').bind(user).all()
+     return reply({workspaces:rows.results})
+    }
+    if(path!=='/api/hr/employees')return reply({},404)
+    const workspace=new URL(request.url).searchParams.get('workspace')
+    if(!validId(workspace))return reply({},422)
+    if(!await db.prepare('SELECT workspace_id FROM hr_workspaces WHERE owner_id=? AND workspace_id=?').bind(user,workspace).first())return reply({},404)
+    const rows=await db.prepare('SELECT employee_id,display_name,job_title,status,revision FROM hr_employees WHERE owner_id=? AND workspace_id=? ORDER BY display_name,employee_id LIMIT 100').bind(user,workspace).all()
+    return reply({employees:rows.results})
+   }
+   if(method!=='POST')return reply({},405)
+   if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')!=='application/json')return reply({},403)
+   if(!['/api/hr/workspaces','/api/hr/employees'].includes(path))return reply({},404)
+   const reader=request.body?.getReader()
+   if(!reader)return reply({},400)
+   const decoder=new TextDecoder();let raw='',size=0
+   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){void reader.cancel().catch(()=>{});return reply({},413)}raw+=decoder.decode(value,{stream:true})}
+   let input;try{input=JSON.parse(raw+decoder.decode())}catch{return reply({},400)}
+   if(!input||typeof input!=='object'||Array.isArray(input))return reply({},422)
+   const id=crypto.randomUUID(),event=crypto.randomUUID()
+   if(path==='/api/hr/workspaces'){
+    if(Object.keys(input).length!==1||!validText(input.name,120))return reply({},422)
+    await db.batch([
+     db.prepare('INSERT INTO hr_workspaces(owner_id,workspace_id,name) VALUES(?,?,?)').bind(user,id,input.name),
+     db.prepare('INSERT INTO hr_audit_events(owner_id,workspace_id,event_id,action,target_id) VALUES(?,?,?,?,?)').bind(user,id,event,'workspace_created',id)
+    ])
+    return reply({workspace_id:id},201)
+   }
+   if(Object.keys(input).some(k=>!['workspace_id','display_name','job_title'].includes(k))||!validId(input.workspace_id)||!validText(input.display_name,120)||!(input.job_title===undefined||input.job_title===''||validText(input.job_title,120)))return reply({},422)
+   const w=input.workspace_id
+   if(!await db.prepare('SELECT workspace_id FROM hr_workspaces WHERE owner_id=? AND workspace_id=?').bind(user,w).first())return reply({},404)
+   await db.batch([
+    db.prepare('INSERT INTO hr_employees(owner_id,workspace_id,employee_id,display_name,job_title) VALUES(?,?,?,?,?)').bind(user,w,id,input.display_name,input.job_title||''),
+    db.prepare('INSERT INTO hr_audit_events(owner_id,workspace_id,event_id,action,target_id) VALUES(?,?,?,?,?)').bind(user,w,event,'employee_created',id)
+   ])
+   return reply({employee_id:id,revision:1},201)
+  }catch{return reply({error:'hr_storage_unavailable'},503)}
+ }
  if(path==='/api/paper-search'){
   const reply=(value,status=200)=>Response.json(value,{headers,status})
   if(request.method!=='POST')return reply({},405)
