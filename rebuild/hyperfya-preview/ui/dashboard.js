@@ -397,7 +397,7 @@ async function leadInbox(){
 function nativeDirectory(w){
  const contacts=w.contacts||[],companies=w.companies||[];
  const main=$('main');
- main.innerHTML='<h1>CRM</h1><p>Private customer directory · sample data only during preview.</p><div class="line"><a href="#pipeline">Deals →</a><a href="#leads">Lead inbox →</a></div><section><h2>Companies</h2><form id="nativeCompany"><label>Company name<input name="name" required maxlength="120"></label><label>Website<input name="website" type="url" maxlength="254"></label><button class="gold">Add company</button></form><div id="nativeCompanies"></div></section><section><h2>Contacts</h2><form id="nativeContact"><label>Name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" maxlength="254"></label><label>Phone<input name="phone" maxlength="40"></label><label>Company<select name="companyId"></select></label><button class="gold">Add contact</button></form><label>Search contacts<input id="nativeSearch" type="search"></label><div id="nativeContacts"></div></section><section><h2>Integrations</h2><p>HubSpot connection and CSV import are not enabled yet.</p></section>';
+ main.innerHTML='<h1>CRM</h1><p>Private customer directory · sample data only during preview.</p><div class="line"><a href="#pipeline">Deals →</a><a href="#leads">Lead inbox →</a></div><section><h2>Companies</h2><form id="nativeCompany"><label>Company name<input name="name" required maxlength="120"></label><label>Website<input name="website" type="url" maxlength="254"></label><button class="gold">Add company</button></form><div id="nativeCompanies"></div></section><section><h2>Contacts</h2><form id="nativeContact"><label>Name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" maxlength="254"></label><label>Phone<input name="phone" maxlength="40"></label><label>Company<select name="companyId"></select></label><button class="gold">Add contact</button></form><label>Search contacts<input id="nativeSearch" type="search"></label><div id="nativeContacts"></div></section><section><h2>CSV import</h2><p>Use columns name,email,phone. Import only sample data during preview. Duplicate emails are skipped.</p><input id="nativeCsv" type="file" accept=".csv,text/csv"><button id="nativeImport">Review and import</button></section><section><h2>Integrations</h2><p>HubSpot connection is not enabled yet. No external records are modified.</p></section>';
  const cf=$('#nativeCompany'),pf=$('#nativeContact'),select=pf.elements.companyId;
  select.add(new Option('No company',''));
  for(const c of companies)select.add(new Option(c.name,c.id));
@@ -406,6 +406,38 @@ function nativeDirectory(w){
  for(const c of companies)append($('#nativeCompanies'),[c.name,c.website],()=>{companyEdit=c.id;cf.elements.name.value=c.name;cf.elements.website.value=c.website;cf.querySelector('button').textContent='Save company';cf.elements.name.focus()});
  function list(){const target=$('#nativeContacts');target.replaceChildren();const q=$('#nativeSearch').value.toLowerCase();for(const c of contacts.filter(c=>[c.name,c.email,c.phone].some(v=>v.toLowerCase().includes(q))))append(target,[c.name,c.email,c.phone,companies.find(x=>x.id===c.companyId)?.name||''],()=>{contactEdit=c.id;for(const k of ['name','email','phone'])pf.elements[k].value=c[k];select.value=c.companyId||'';pf.querySelector('button').textContent='Save contact';pf.elements.name.focus()})}
  $('#nativeSearch').oninput=list;list();
+ $('#nativeImport').onclick=async()=>{
+  const file=$('#nativeCsv').files[0];if(!file||file.size>100000)return alert('Choose a CSV file under 100 KB.');
+  try{
+   const raw=(await file.text()).replace(/^\uFEFF/,'');
+   const rows=[];let row=[],field='',quoted=false,closed=false;
+   for(let i=0;i<raw.length;i++){
+    const ch=raw[i];
+    if(quoted){if(ch==='"'){if(raw[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=ch;continue}
+    if(closed&&!['\r','\n',','].includes(ch))throw Error('Invalid quoted field');
+    if(ch==='"'){if(field||closed)throw Error('Invalid quote');quoted=true}
+    else if(ch===','){row.push(field);field='';closed=false}
+    else if(ch==='\r'||ch==='\n'){if(ch==='\r'&&raw[i+1]==='\n')i++;row.push(field);rows.push(row);row=[];field='';closed=false}
+    else field+=ch
+   }
+   if(quoted)throw Error('Unclosed quote');
+   if(field||row.length||closed){row.push(field);rows.push(row)}
+   if(rows.shift()?.map(x=>x.trim().toLowerCase()).join(',')!=='name,email,phone')throw Error('Expected header: name,email,phone');
+   const existing=w.contacts||[],seen=new Set(existing.map(c=>c.email).filter(Boolean)),added=[];let skipped=0;
+   for(const row of rows){if(row.every(x=>!x.trim()))continue;if(row.length!==3)throw Error('Every row must have three columns');
+    const [name,email,phone]=row.map(x=>x.trim());const normalized=email.toLowerCase();
+    if(!name||name.length>120||phone.length>40||normalized.length>254||(normalized&&(!/^\S+@[^\s@]+\.[^\s@]+$/.test(normalized)||normalized.split('@').length!==2)))throw Error('Invalid contact row');
+    if(normalized&&seen.has(normalized)){skipped++;continue}
+    if(normalized)seen.add(normalized);added.push({id:crypto.randomUUID(),name,email:normalized,phone,companyId:null})
+   }
+   if(existing.length+added.length>1000)throw Error('Contact limit exceeded');
+   if(state.spaces[state.active]!==w||!main.querySelector('#nativeImport')||reviewing||conflict)return;
+   if(!added.length)return alert('No new contacts. Duplicates skipped: '+skipped);
+   if(!confirm('Import '+added.length+' contacts? Duplicate emails skipped: '+skipped+'. No messages will be sent.'))return;
+   w.contacts=[...existing,...added];save()
+  }catch(e){alert('Import rejected: '+e.message)}
+ };
+
  cf.onsubmit=e=>{e.preventDefault();if(reviewing||conflict)return;const name=cf.elements.name.value.trim(),website=cf.elements.website.value.trim();if(!name)return;if(website){try{const u=new URL(website);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error()}catch{alert('Enter a valid HTTP or HTTPS website.');return}}if(!companyEdit&&companies.length>=500)return alert('Company limit reached.');const item={id:companyEdit||crypto.randomUUID(),name,website};w.companies=companyEdit?companies.map(c=>c.id===companyEdit?item:c):[...companies,item];save()};
  pf.onsubmit=e=>{e.preventDefault();if(reviewing||conflict)return;const name=pf.elements.name.value.trim(),email=pf.elements.email.value.trim().toLowerCase(),phone=pf.elements.phone.value.trim(),companyId=select.value||null;if(!name)return;if(email&&(!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)||email.split('@').length!==2))return alert('Enter a valid email.');if(email&&contacts.some(c=>c.email===email&&c.id!==contactEdit))return alert('Email already exists.');if(!contactEdit&&contacts.length>=1000)return alert('Contact limit reached.');const item={id:contactEdit||crypto.randomUUID(),name,email,phone,companyId};w.contacts=contactEdit?contacts.map(c=>c.id===contactEdit?item:c):[...contacts,item];save()};
 }
