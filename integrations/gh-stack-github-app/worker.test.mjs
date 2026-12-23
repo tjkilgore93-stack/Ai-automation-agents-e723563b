@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { handleRequest, verifyWebhookSignature } from './worker.mjs';
+import { handleRequest, verifyWebhookSignature, WebhookDedup } from './worker.mjs';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -22,32 +22,8 @@ const testDedupeBinding = {
         tail = run.catch(() => {});
         return run;
       }};
-      const instance = {
-        async fetch(input, init) {
-          const url = new URL(input);
-          const body = JSON.parse(init.body);
-          if (url.pathname === '/reserve') {
-            const current = values.get(body.key);
-            if (current?.state === 'complete') return Response.json({ state: 'complete' });
-            if (current?.state === 'processing' && current.leaseUntil > Date.now()) return Response.json({ state: 'busy' }, { status: 409 });
-            values.set(body.key, { state: 'processing', owner: body.owner, leaseUntil: Date.now() + 120000 });
-            return Response.json({ state: 'reserved', uncertain: false });
-          }
-          if (url.pathname === '/complete') {
-            const current = values.get(body.key);
-            if (!current || current.owner !== body.owner) return Response.json({ completed: false }, { status: 409 });
-            values.set(body.key, { ...current, state: 'complete' });
-            return Response.json({ completed: true });
-          }
-          if (url.pathname === '/release') {
-            const current = values.get(body.key);
-            if (!current || current.owner !== body.owner) return Response.json({ released: false }, { status: 409 });
-            values.set(body.key, { ...current, leaseUntil: 0, uncertain: true });
-            return Response.json({ released: true });
-          }
-          return new Response('not found', { status: 404 });
-        }
-      };
+      const object = new WebhookDedup({ storage }, {});
+      const instance = { fetch: (input, init) => object.fetch(new Request(input, init)) };
       dedupeStores.set(id, instance);
     }
     return dedupeStores.get(id);
@@ -203,13 +179,14 @@ test('does not duplicate its review when the marker already exists', async () =>
     publicKeyEncoding: { type: 'spki', format: 'pem' }
   });
   const env = { ...appEnv, GITHUB_APP_PRIVATE_KEY: privateKey };
+  dedupeStores.clear();
   let created = false;
   const mockFetch = async url => {
     if (String(url).endsWith('/app/installations/67890/access_tokens')) {
       return Response.json({ token: 'synthetic-installation-token' });
     }
     if (String(url).includes('/pulls/7/reviews?per_page=100')) {
-      return Response.json([{ body: '<!-- gh-stack-app:pull-request-opened --> already present' }]);
+      return Response.json([{ performed_via_github_app: { id: 12345 }, body: '<!-- gh-stack-app:pull-request-opened --> already present' }]);
     }
     if (String(url).endsWith('/pulls/7/reviews')) {
       created = true;
