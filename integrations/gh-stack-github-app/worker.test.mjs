@@ -1,12 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { handleRequest, verifyWebhookSignature } from './worker.mjs';
+import { handleRequest, verifyWebhookSignature, WebhookDedup } from './worker.mjs';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const secret = 'synthetic-webhook-secret-for-tests-only';
+const dedupeStores = new Map();
+const testDedupeBinding = {
+  idFromName: name => name,
+  get: id => {
+    if (!dedupeStores.has(id)) {
+      const values = new Map();
+      let tail = Promise.resolve();
+      const storage = { transaction: fn => {
+        const run = tail.then(() => fn({
+          get: async key => values.get(key),
+          put: async (key, value) => values.set(key, structuredClone(value)),
+          delete: async key => values.delete(key)
+        }));
+        tail = run.catch(() => {});
+        return run;
+      }};
+      const object = new WebhookDedup({ storage }, {});
+      const instance = { fetch: (input, init) => object.fetch(new Request(input, init)) };
+      dedupeStores.set(id, instance);
+    }
+    return dedupeStores.get(id);
+  }
+};
+
 const appEnv = {
+  GH_STACK_DEDUPE: testDedupeBinding,
   GITHUB_APP_ID: '12345',
   GITHUB_APP_INSTALLATION_ID: '67890',
   GITHUB_APP_PRIVATE_KEY: 'synthetic-unused-test-key',
@@ -154,13 +179,14 @@ test('does not duplicate its review when the marker already exists', async () =>
     publicKeyEncoding: { type: 'spki', format: 'pem' }
   });
   const env = { ...appEnv, GITHUB_APP_PRIVATE_KEY: privateKey };
+  dedupeStores.clear();
   let created = false;
   const mockFetch = async url => {
     if (String(url).endsWith('/app/installations/67890/access_tokens')) {
       return Response.json({ token: 'synthetic-installation-token' });
     }
     if (String(url).includes('/pulls/7/reviews?per_page=100')) {
-      return Response.json([{ body: '<!-- gh-stack-app:pull-request-opened --> already present' }]);
+      return Response.json([{ performed_via_github_app: { id: 12345 }, body: '<!-- gh-stack-app:pull-request-opened --> already present' }]);
     }
     if (String(url).endsWith('/pulls/7/reviews')) {
       created = true;
@@ -168,8 +194,24 @@ test('does not duplicate its review when the marker already exists', async () =>
     }
     throw new Error('Unexpected GitHub API request: ' + url);
   };
-  const response = await handleRequest(await signedRequest(payload()), env, mockFetch);
+  const response = await handleRequest(await signedRequest(payload(), { delivery: '00000000-0000-4000-8000-000000000002' }), env, mockFetch);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).action, 'already-commented');
   assert.equal(created, false);
+});
+
+test('fails closed when reservation binding is missing', async () => {
+  let calls = 0;
+  const response = await handleRequest(await signedRequest(payload()), { ...appEnv, GH_STACK_DEDUPE: undefined }, async () => { calls++; });
+  assert.equal(response.status, 503);
+  assert.equal(calls, 0);
+});
+
+test('authenticates byte arrays without text normalization', async () => {
+  const bytes = Uint8Array.of(239, 187, 191, 123, 125);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes));
+  const hex = [...signature].map(x => x.toString(16).padStart(2, '0')).join('');
+  assert.equal(await verifyWebhookSignature(bytes, 'sha256=' + hex, secret), true);
+  assert.equal(await verifyWebhookSignature('{}', 'sha256=' + hex, secret), false);
 });

@@ -98,7 +98,7 @@ export async function verifyWebhookSignature(rawBody, signature, secret) {
     false,
     ['sign']
   );
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody)));
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, (typeof rawBody === 'string' ? encoder.encode(rawBody) : rawBody)));
   const expected = 'sha256=' + [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
   return constantTimeEqual(expected, signature.toLowerCase());
 }
@@ -141,18 +141,47 @@ async function installationToken(fetchImpl, env, installationId) {
   return data.token;
 }
 
+async function readBodyLimited(request, limit) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new RangeError('Payload too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
 export async function handleRequest(request, env, fetchImpl = fetch) {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   const url = new URL(request.url);
   if (url.pathname !== '/webhook') return new Response('Not found', { status: 404 });
 
   const required = ['GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_WEBHOOK_SECRET', 'ALLOWED_REPOSITORY'];
+  if (!env.GH_STACK_DEDUPE || typeof env.GH_STACK_DEDUPE.idFromName !== 'function' || typeof env.GH_STACK_DEDUPE.get !== 'function') return new Response('Deduplication service is not configured', { status: 503 });
   if (required.some(name => typeof env[name] !== 'string' || !env[name])) {
     return new Response('GitHub App is not configured', { status: 503 });
   }
 
-  const rawBody = await request.text();
-  if (rawBody.length > 1_000_000) return new Response('Payload too large', { status: 413 });
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLength > 1_000_000) return new Response('Payload too large', { status: 413 });
+  let rawBody;
+  try { rawBody = await readBodyLimited(request, 1_000_000); }
+  catch (error) { return new Response(error instanceof RangeError ? 'Payload too large' : 'Invalid request body', { status: error instanceof RangeError ? 413 : 400 }); }
   const valid = await verifyWebhookSignature(
     rawBody,
     request.headers.get('X-Hub-Signature-256'),
@@ -167,7 +196,7 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
   let payload;
   try {
-    payload = JSON.parse(rawBody);
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody));
   } catch {
     return new Response('Invalid JSON', { status: 400 });
   }
@@ -188,26 +217,61 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
     return new Response('Unexpected installation', { status: 403 });
   }
 
-  const token = await installationToken(fetchImpl, env, installationId);
-  const reviewPath = '/repos/' + encodeURIComponent(repo.split('/')[0]) +
-    '/' + encodeURIComponent(repo.split('/')[1]) + '/pulls/' + number + '/reviews';
-  const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100', token);
-  if (!list.ok) throw new Error('Could not inspect existing pull-request reviews: ' + list.status);
-  const reviews = await list.json();
-  if (Array.isArray(reviews) && reviews.some(review => typeof review.body === 'string' && review.body.includes(MARKER))) {
-    return Response.json({ accepted: true, action: 'already-commented' }, { status: 200 });
-  }
-
-  const body = MARKER + '\n' +
-    'gh-stack received this pull request. Automated checks will report their results through GitHub Actions. ' +
-    'This app does not modify code, approve or merge pull requests, deploy services, or change production resources.\n\n' +
-    'Head commit: `' + headSha + '`';
-  const created = await githubRequest(fetchImpl, reviewPath, token, {
-    method: 'POST',
-    body: JSON.stringify({ commit_id: headSha, event: 'COMMENT', body })
+  const owner = crypto.randomUUID();
+  const key = 'a';
+  const stub = env.GH_STACK_DEDUPE.get(env.GH_STACK_DEDUPE.idFromName(repo + '#' + number));
+  const call = (path, extra = {}) => stub.fetch('https://dedupe.internal/' + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key, owner, ...extra })
   });
-  if (!created.ok) throw new Error('Could not create pull-request comment: ' + created.status);
-  return Response.json({ accepted: true, action: 'commented', pull_request: number }, { status: 201 });
+  const response = await call('reserve');
+  if (response.status === 409) return new Response('Reservation busy', { status: 503 });
+  if (!response.ok) throw new Error('Reservation failed');
+  const reservation = await response.json();
+  if (reservation.state === 'complete') return Response.json({ accepted: true, action: 'already-processed' });
+  if (reservation.state !== 'reserved') throw new Error('Invalid reservation');
+  const complete = async () => {
+    if (!(await call('complete')).ok) throw new Error('Completion failed');
+  };
+  try {
+    const token = await installationToken(fetchImpl, env, installationId);
+    const reviewPath = '/repos/' + encodeURIComponent(repo.split('/')[0]) +
+      '/' + encodeURIComponent(repo.split('/')[1]) + '/pulls/' + number + '/reviews';
+    let found = false;
+    for (let page = 1; page <= 100; page++) {
+      const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100&page=' + page, token);
+      if (!list.ok) throw new Error('Review inspection failed');
+      const reviews = await list.json();
+      if (!Array.isArray(reviews)) throw new Error('Invalid review response');
+      if (reviews.some(review => String(review.performed_via_github_app?.id) === env.GITHUB_APP_ID &&
+          typeof review.body === 'string' && review.body.startsWith(MARKER))) {
+        found = true;
+        break;
+      }
+      if (reviews.length < 100) break;
+      if (page === 100) throw new Error('Review pagination limit reached');
+    }
+    if (found) {
+      await complete();
+      return Response.json({ accepted: true, action: 'already-commented' });
+    }
+
+    const body = MARKER + '\n' +
+      'gh-stack received this pull request. Automated checks will report their results through GitHub Actions. ' +
+      'This app does not modify code, approve or merge pull requests, deploy services, or change production resources.\n\n' +
+      'Head commit: `' + headSha + '`';
+    if (reservation.uncertain) throw new Error('Uncertain previous write requires manual reconciliation');
+    const created = await githubRequest(fetchImpl, reviewPath, token, {
+      method: 'POST',
+      body: JSON.stringify({ commit_id: headSha, event: 'COMMENT', body })
+    });
+    if (!created.ok) throw new Error('Could not create pull-request comment: ' + created.status);
+    await complete();
+    return Response.json({ accepted: true, action: 'commented', pull_request: number }, { status: 201 });
+  } catch (error) {
+    await call('release', { definitiveNoWrite: false });
+    throw error;
+  }
 }
 
 export default {
@@ -220,3 +284,5 @@ export default {
     }
   }
 };
+
+export { WebhookDedup } from './dedupe.mjs';
