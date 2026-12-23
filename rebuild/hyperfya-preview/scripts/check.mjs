@@ -407,3 +407,36 @@ assert.match(crmDashboardJs, /if\(mode==='crm'\)return nativeDirectory\(w\)/)
 assert.match(crmHandler, /HF-CRM-007: native directory records/)
 assert.match(crmHandler, /invalid_or_duplicate_email/)
 console.log('Native CRM navigation and server-side directory validation regression checks passed')
+
+// HF-CRM-007 persistence and tenant-isolation regression coverage.
+const directory=await load('directory')
+directory("location.hash='#crm';render()")
+assert.match(directory("$('main').innerHTML"),/Companies/)
+assert.match(directory("$('main').innerHTML"),/Contacts/)
+assert.match(directory("$('main').innerHTML"),/CSV import/)
+assert.match(directory("$('main').innerHTML"),/Automatic import/)
+const companyId='11111111-1111-4111-8111-111111111111'
+const contactId='22222222-2222-4222-8222-222222222222'
+const directorySpaces=directory('structuredClone(state.spaces)')
+directorySpaces[0].companies=[{id:companyId,name:'Sample Company',website:'https://example.invalid'}]
+directorySpaces[0].contacts=[{id:contactId,name:'Sample Contact',email:'sample@example.invalid',phone:'555-0100',companyId}]
+const directoryRev=directory('rev')
+assert.equal((await submit('directory',{rev:directoryRev,spaces:directorySpaces},'PUT','/api/workspaces')).status,200)
+const persistedDirectory=await get('directory','/api/workspaces')
+assert.equal(persistedDirectory.spaces[0].companies[0].name,'Sample Company')
+assert.equal(persistedDirectory.spaces[0].contacts[0].companyId,companyId)
+assert.equal((await get('other-directory','/api/workspaces')).spaces,null)
+const invalidDirectory=structuredClone(directorySpaces)
+invalidDirectory[0].contacts[0].email='not-an-email'
+assert.equal((await submit('directory',{rev:persistedDirectory.rev,spaces:invalidDirectory},'PUT','/api/workspaces')).status,422)
+const duplicateDirectory=structuredClone(directorySpaces)
+duplicateDirectory[0].contacts.push({...duplicateDirectory[0].contacts[0],id:'33333333-3333-4333-8333-333333333333'})
+assert.equal((await submit('directory',{rev:persistedDirectory.rev,spaces:duplicateDirectory},'PUT','/api/workspaces')).status,422)
+const orphanDirectory=structuredClone(directorySpaces)
+orphanDirectory[0].contacts[0].companyId='44444444-4444-4444-8444-444444444444'
+assert.equal((await submit('directory',{rev:persistedDirectory.rev,spaces:orphanDirectory},'PUT','/api/workspaces')).status,422)
+const unsafeDirectory=structuredClone(directorySpaces)
+unsafeDirectory[0].companies[0].website='javascript:alert(1)'
+assert.equal((await submit('directory',{rev:persistedDirectory.rev,spaces:unsafeDirectory},'PUT','/api/workspaces')).status,422)
+console.log('Native CRM UI route, contact/company persistence, validation and tenant isolation passed')
+
