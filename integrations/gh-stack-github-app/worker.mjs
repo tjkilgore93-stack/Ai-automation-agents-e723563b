@@ -217,26 +217,50 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
     return new Response('Unexpected installation', { status: 403 });
   }
 
-  const token = await installationToken(fetchImpl, env, installationId);
-  const reviewPath = '/repos/' + encodeURIComponent(repo.split('/')[0]) +
-    '/' + encodeURIComponent(repo.split('/')[1]) + '/pulls/' + number + '/reviews';
-  const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100', token);
-  if (!list.ok) throw new Error('Could not inspect existing pull-request reviews: ' + list.status);
-  const reviews = await list.json();
-  if (Array.isArray(reviews) && reviews.some(review => typeof review.body === 'string' && review.body.includes(MARKER))) {
-    return Response.json({ accepted: true, action: 'already-commented' }, { status: 200 });
-  }
-
-  const body = MARKER + '\n' +
-    'gh-stack received this pull request. Automated checks will report their results through GitHub Actions. ' +
-    'This app does not modify code, approve or merge pull requests, deploy services, or change production resources.\n\n' +
-    'Head commit: `' + headSha + '`';
-  const created = await githubRequest(fetchImpl, reviewPath, token, {
-    method: 'POST',
-    body: JSON.stringify({ commit_id: headSha, event: 'COMMENT', body })
+  const owner = crypto.randomUUID();
+  const key = 'a';
+  const stub = env.GH_STACK_DEDUPE.get(env.GH_STACK_DEDUPE.idFromName(repo + '#' + number));
+  const call = (path, extra = {}) => stub.fetch('https://dedupe.internal/' + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key, owner, ...extra })
   });
-  if (!created.ok) throw new Error('Could not create pull-request comment: ' + created.status);
-  return Response.json({ accepted: true, action: 'commented', pull_request: number }, { status: 201 });
+  const response = await call('reserve');
+  if (response.status === 409) return new Response('Reservation busy', { status: 503 });
+  if (!response.ok) throw new Error('Reservation failed');
+  const reservation = await response.json();
+  if (reservation.state === 'complete') return Response.json({ accepted: true, action: 'already-processed' });
+  if (reservation.state !== 'reserved') throw new Error('Invalid reservation');
+  const complete = async () => {
+    if (!(await call('complete')).ok) throw new Error('Completion failed');
+  };
+  try {
+    const token = await installationToken(fetchImpl, env, installationId);
+    const reviewPath = '/repos/' + encodeURIComponent(repo.split('/')[0]) +
+      '/' + encodeURIComponent(repo.split('/')[1]) + '/pulls/' + number + '/reviews';
+    const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100', token);
+    if (!list.ok) throw new Error('Could not inspect existing pull-request reviews: ' + list.status);
+    const reviews = await list.json();
+    if (Array.isArray(reviews) && reviews.some(review => typeof review.body === 'string' && review.body.includes(MARKER))) {
+      await complete();
+      return Response.json({ accepted: true, action: 'already-commented' }, { status: 200 });
+    }
+  
+    const body = MARKER + '\n' +
+      'gh-stack received this pull request. Automated checks will report their results through GitHub Actions. ' +
+      'This app does not modify code, approve or merge pull requests, deploy services, or change production resources.\n\n' +
+      'Head commit: `' + headSha + '`';
+    if (reservation.uncertain) throw new Error('Uncertain previous write requires manual reconciliation');
+    const created = await githubRequest(fetchImpl, reviewPath, token, {
+      method: 'POST',
+      body: JSON.stringify({ commit_id: headSha, event: 'COMMENT', body })
+    });
+    if (!created.ok) throw new Error('Could not create pull-request comment: ' + created.status);
+    await complete();
+    return Response.json({ accepted: true, action: 'commented', pull_request: number }, { status: 201 });
+  } catch (error) {
+    await call('release', { definitiveNoWrite: false });
+    throw error;
+  }
 }
 
 export default {
