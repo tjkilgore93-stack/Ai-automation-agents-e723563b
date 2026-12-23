@@ -147,12 +147,15 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   if (url.pathname !== '/webhook') return new Response('Not found', { status: 404 });
 
   const required = ['GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_WEBHOOK_SECRET', 'ALLOWED_REPOSITORY'];
+  if (!env.GH_STACK_DEDUPE || typeof env.GH_STACK_DEDUPE.idFromName !== 'function' || typeof env.GH_STACK_DEDUPE.get !== 'function') return new Response('Deduplication service is not configured', { status: 503 });
   if (required.some(name => typeof env[name] !== 'string' || !env[name])) {
     return new Response('GitHub App is not configured', { status: 503 });
   }
 
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLength > 1_000_000) return new Response('Payload too large', { status: 413 });
   const rawBody = await request.text();
-  if (rawBody.length > 1_000_000) return new Response('Payload too large', { status: 413 });
+  if (encoder.encode(rawBody).byteLength > 1_000_000) return new Response('Payload too large', { status: 413 });
   const valid = await verifyWebhookSignature(
     rawBody,
     request.headers.get('X-Hub-Signature-256'),
