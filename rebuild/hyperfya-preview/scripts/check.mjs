@@ -447,7 +447,7 @@ console.log('Native CRM UI route, contact/company persistence, validation and te
 
 // Exercise the actual native CRM create forms through the dashboard UI.
 const directoryUI=await load('directory-ui')
-directoryUI("$('#nativeContact').elements={companyId:{add(){},value:''}};$('#nativeSearch').value='';location.hash='#crm';render()")
+directoryUI("document.createElement=()=>({append(){},set textContent(v){},set className(v){},set onclick(v){}});$('#nativeCompanies').append=()=>{};$('#nativeContacts').append=()=>{};$('#nativeContact').elements={companyId:{add(){},value:''}};$('#nativeSearch').value='';location.hash='#crm';render()")
 directoryUI("$('#nativeCompany').elements={name:{value:'UI Company'},website:{value:'https://ui.example.invalid'}};$('#nativeCompany').onsubmit({preventDefault(){}})")
 await waitSave()
 const uiCompany=(await get('directory-ui','/api/workspaces')).spaces[0].companies[0]
