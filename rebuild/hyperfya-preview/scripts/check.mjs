@@ -76,6 +76,7 @@ d("switchTo(1);state.spaces[1].companies=[{id:'11111111-1111-4111-8111-111111111
 assert.match(ask('Morgan Reed'),/morgan@example.invalid/)
 assert.match(ask('Bright Studio'),/Morgan Reed/)
 assert.match(ask('Show contacts'),/1 contacts across 1 companies/)
+d('switchTo(0)')
 d("globalThis.LanguageModel={availability:async()=>'available',create:async()=>({prompt:async input=>input,destroy(){}})};render();$('#aiPanel').isConnected=true")
 await d("$('#suggest').onclick()")
 assert.match(d("$('#suggestion').textContent"),/Juniper/)
