@@ -1,0 +1,44 @@
+name: Python dependency security
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/pyproject.toml'
+      - '**/requirements*.txt'
+      - 'scripts/check_python_dependency_policy.py'
+      - '.github/workflows/python-dependency-security.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/pyproject.toml'
+      - '**/requirements*.txt'
+      - 'scripts/check_python_dependency_policy.py'
+      - '.github/workflows/python-dependency-security.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-dependency-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-policy:
+    name: Enforce pinned and hash-verified Python dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check Python dependency policy
+        run: python3 scripts/check_python_dependency_policy.py
+      - name: Verify hash-checking install contract
+        shell: bash
+        run: |
+          if find . -type f -name 'requirements*.txt' -not -path './.git/*' -print -quit | grep -q .; then
+            echo "Requirements manifests must be installed with: python -m pip install --require-hashes -r <manifest>"
+          else
+            echo "No third-party requirements manifest exists; no Python package installation is performed by this job."
+          fi

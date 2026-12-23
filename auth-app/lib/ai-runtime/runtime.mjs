@@ -1,5 +1,6 @@
 const MODEL_PROFILES = Object.freeze({
   "fake-small": Object.freeze({
+    id: "fake-small",
     provider: "fake",
     model: "deterministic-test-model",
     inputUsdPerMillionTokens: 0.1,
@@ -114,7 +115,7 @@ function estimateTokens(text) {
   return Math.ceil(text.length / 4);
 }
 
-function validateRequest(request) {
+function validateRequest(request, profile) {
   if (!request || typeof request !== "object") {
     throw new RuntimeError("INVALID_REQUEST", "A runtime request object is required.");
   }
@@ -123,8 +124,8 @@ function validateRequest(request) {
       throw new RuntimeError("INVALID_REQUEST", `${field} is required and must be a non-empty string.`);
     }
   }
-  if (request.modelProfile !== "fake-small") {
-    throw new RuntimeError("UNKNOWN_MODEL_PROFILE", "Only the deterministic fake-small profile is available in Phase A.");
+  if (request.modelProfile !== profile.id) {
+    throw new RuntimeError("UNKNOWN_MODEL_PROFILE", "The requested model profile does not match the server-configured runtime profile.");
   }
   if (!Array.isArray(request.messages) || request.messages.length === 0 || request.messages.length > 100) {
     throw new RuntimeError("INVALID_MESSAGES", "Provide between 1 and 100 messages.");
@@ -150,7 +151,7 @@ function validateRequest(request) {
     throw new RuntimeError("INVALID_STREAMING_MODE", "Streaming must be disabled, preferred, or required.");
   }
   if ((request.responseMode ?? "text") !== "text") {
-    throw new RuntimeError("UNSUPPORTED_RESPONSE_MODE", "The Phase A fake provider supports text responses only.");
+    throw new RuntimeError("UNSUPPORTED_RESPONSE_MODE", "The configured provider supports text responses only.");
   }
   return { inputTokens: estimateTokens(request.messages.map((m) => m.content).join("\n")) };
 }
@@ -189,21 +190,42 @@ export function createFakeProvider() {
   };
 }
 
-export function createLocalRuntime({ provider = createFakeProvider(), ledger = new BudgetLedger() } = {}) {
+export function createLocalRuntime({
+  provider = createFakeProvider(),
+  ledger = new BudgetLedger(),
+  profile = MODEL_PROFILES["fake-small"],
+} = {}) {
+  if (!profile || typeof profile.id !== "string" || !profile.id ||
+      !Number.isFinite(profile.inputUsdPerMillionTokens) || profile.inputUsdPerMillionTokens < 0 ||
+      !Number.isFinite(profile.outputUsdPerMillionTokens) || profile.outputUsdPerMillionTokens < 0 ||
+      !Number.isInteger(profile.capabilities?.contextWindow) || profile.capabilities.contextWindow < 1) {
+    throw new RuntimeError("INVALID_MODEL_PROFILE", "A server-configured model profile with verified pricing and context limits is required.");
+  }
+  const conservative = provider.reservationMode === "context-window";
+  if (conservative && (profile.provider !== provider.providerName || profile.model !== provider.model ||
+      profile.capabilities.contextWindow !== provider.capabilities.contextWindow ||
+      provider.retainReservationOnFailure !== true)) {
+    throw new RuntimeError("PROVIDER_PROFILE_MISMATCH", "Conservative provider requires matching server-owned model and context limits.");
+  }
   return {
     provider,
     ledger,
     async run(request, { signal } = {}) {
-      const { inputTokens } = validateRequest(request);
-      const profile = MODEL_PROFILES[request.modelProfile];
+      const { inputTokens } = validateRequest(request, profile);
       if (inputTokens + request.limits.maxOutputTokens > profile.capabilities.contextWindow) {
         throw new RuntimeError("CONTEXT_LIMIT", "The request exceeds the selected model profile context window.");
+      }
+      if (Number.isInteger(provider.maxOutputTokens) &&
+          request.limits.maxOutputTokens !== provider.maxOutputTokens) {
+        throw new RuntimeError("OUTPUT_LIMIT_MISMATCH", "The request output limit must exactly match the configured provider model cap.");
       }
       if (request.streaming === "required" && !provider.capabilities.streaming) {
         throw new RuntimeError("CAPABILITY_UNAVAILABLE", "Streaming is required but unavailable; no provider request was dispatched.");
       }
 
-      const maximumCostUsd = calculateMaximumCost(profile, inputTokens, request.limits.maxOutputTokens);
+      // Full context reservation is conservative; character estimates are not a cost ceiling.
+      const reservedInputTokens = conservative ? profile.capabilities.contextWindow : inputTokens;
+      const maximumCostUsd = calculateMaximumCost(profile, reservedInputTokens, request.limits.maxOutputTokens);
       if (!Number.isFinite(maximumCostUsd) || maximumCostUsd <= 0) {
         throw new RuntimeError("UNKNOWN_PRICE", "The maximum request cost cannot be calculated; dispatch is blocked.");
       }
@@ -218,10 +240,13 @@ export function createLocalRuntime({ provider = createFakeProvider(), ledger = n
         idempotencyKey: request.idempotencyKey,
       });
 
+      let dispatchAttempted = false;
       try {
         throwIfAborted(signal);
+        dispatchAttempted = true;
         const result = await provider.generate({ messages: request.messages, signal });
-        throwIfAborted(signal);
+        // Once a provider returns a billable response, reconcile it even if cancellation
+        // was signalled while the provider was finishing.
         const actualCostUsd = (result.usage.inputTokens * profile.inputUsdPerMillionTokens +
           result.usage.outputTokens * profile.outputUsdPerMillionTokens) / 1_000_000;
         ledger.reconcile(reservation, actualCostUsd);
@@ -240,7 +265,8 @@ export function createLocalRuntime({ provider = createFakeProvider(), ledger = n
           },
         };
       } catch (error) {
-        ledger.release(reservation);
+        // Unknown usage after dispatch retains the conservative reservation.
+        if (!conservative || !dispatchAttempted) ledger.release(reservation);
         throw error;
       }
     },

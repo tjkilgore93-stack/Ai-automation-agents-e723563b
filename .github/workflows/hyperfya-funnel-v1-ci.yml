@@ -1,0 +1,118 @@
+name: Hyperfya Funnel v1 CI
+
+on:
+  pull_request:
+    paths:
+      - 'rebuild/funnel-v1/**'
+      - '.github/workflows/hyperfya-funnel-v1-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rebuild/funnel-v1/**'
+      - '.github/workflows/hyperfya-funnel-v1-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperfya-funnel-v1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hyperfya_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hyperfya_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: rebuild/funnel-v1
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/hyperfya_test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rebuild/funnel-v1/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Syntax checks
+        run: npm run check
+      - name: Verify read-only migration plan
+        run: npm run db:migrate:dry-run
+      - name: Apply tracked migrations twice to verify idempotency
+        run: npm run db:migrate && npm run db:migrate
+      - name: Verify migration atomicity and deleted-file detection
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import { readdir, rename, writeFile, unlink } from 'node:fs/promises';
+          import pg from 'pg';
+          const url = 'postgres://postgres:postgres@127.0.0.1:5432/hyperfya_test';
+          assert.equal(process.env.DATABASE_URL, url);
+          const client = new pg.Client({ connectionString: url });
+          const files = (await readdir('migrations')).filter(n => /^\d{3}_[a-z0-9_]+\.sql$/.test(n)).sort();
+          assert.ok(files.length > 0);
+          const probe = 'migrations/999_ci_atomicity_probe.sql';
+          const hidden = 'migrations/' + files[0] + '.ci-hidden';
+          const first = 'migrations/' + files[0];
+          const run = (...args) => {
+            const p = spawnSync(process.execPath, ['scripts/migrate.js', ...args], { encoding: 'utf8', timeout: 30000 });
+            if (p.error) throw p.error;
+            return p;
+          };
+          await client.connect();
+          let created = false, constrained = false, moved = false;
+          try {
+            await writeFile(probe, 'BEGIN;\nCREATE TABLE public.ci_atomicity_probe(id integer);\nCOMMIT;\n', { flag: 'wx' });
+            created = true;
+            await client.query("ALTER TABLE public.schema_migrations ADD CONSTRAINT ci_reject_probe CHECK (version <> '999_ci_atomicity_probe.sql')");
+            constrained = true;
+            const failed = run();
+            assert.notEqual(failed.status, 0);
+            assert.match(failed.stderr, /ci_reject_probe/);
+            assert.equal((await client.query("SELECT to_regclass('public.ci_atomicity_probe') AS t")).rows[0].t, null);
+            assert.equal((await client.query("SELECT count(*)::int AS n FROM public.schema_migrations WHERE version='999_ci_atomicity_probe.sql'")).rows[0].n, 0);
+            await unlink(probe);
+            created = false;
+            await rename(first, hidden);
+            moved = true;
+            const missing = run('--dry-run');
+            assert.notEqual(missing.status, 0);
+            assert.match(missing.stderr, /Applied migration is missing/);
+            console.log('PASS: rejected ledger insert rolled back schema change; deleted migration detected.');
+          } finally {
+            if (moved) await rename(hidden, first);
+            if (created) await unlink(probe);
+            if (constrained) await client.query('ALTER TABLE public.schema_migrations DROP CONSTRAINT ci_reject_probe');
+            await client.end();
+          }
+          NODE
+      - name: Unit and PostgreSQL integration tests
+        run: npm test
+      - name: Build production container
+        working-directory: .
+        run: docker build --tag hyperfya-funnel-v1:${{ github.sha }} ./rebuild/funnel-v1

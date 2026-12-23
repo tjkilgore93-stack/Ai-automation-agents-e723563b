@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "name": "hyperfya-release-registry",
+  "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+  "defaultRef": "main",
+  "policy": {
+    "productionDeploymentEnabled": false,
+    "productionMigrationsEnabled": false,
+    "customerDataAccessEnabled": false,
+    "requireFounderApproval": true
+  },
+  "excludedResources": [
+    "tjkilgore93-stack/Ingestion-engine",
+    "Legacy Render service srv-dajs25h42hec73fn6nkg and persistent disk dsk-dajs25h42hec73fn6o20 (preserve untouched; no data recovery verified)"
+  ],
+  "applications": [
+    {
+      "id": "root-funnel",
+      "name": "Hyperfya / AI Agent Automation Funnel API",
+      "status": "discovered",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": ".",
+        "lockfile": "package-lock.json"
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm"
+      },
+      "commands": {
+        "install": "npm ci",
+        "test": "npm test",
+        "build": "npm run build",
+        "start": null
+      },
+      "target": {
+        "provider": "cloudflare-pages",
+        "projectName": "hyperfya-funnel-preview",
+        "environment": "preview",
+        "readiness": "blocked",
+        "deployEnabled": false
+      },
+      "preview": {
+        "enabled": false,
+        "provider": "cloudflare-pages",
+        "target": "hyperfya-funnel-preview"
+      },
+      "requiredEnvironmentVariableNames": [
+        "BASE_URL",
+        "COURSE_ACCESS_SECRET",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "STRIPE_PRICE_ID",
+        "STRIPE_SUBSCRIPTION_PRICE_ID",
+        "RESEND_API_KEY",
+        "FROM_EMAIL"
+      ],
+      "migrationMode": "none",
+      "blockers": [
+        "Founder confirmed the Preview D1 database name and ID in the Cloudflare dashboard on 2026-12-12; this repository records that confirmation but does not independently query the Cloudflare account.",
+        "No Cloudflare Preview deployment or end-to-end acceptance test has been verified.",
+        "Legacy Render service and persistent disk are retained untouched; data recovery has not been verified and must be handled separately before any retirement decision.",
+        "Production D1 binding is intentionally absent; do not bind the Preview database to Production."
+      ]
+    },
+    {
+      "id": "landing-pages",
+      "name": "Hyperfya static landing pages",
+      "status": "verified",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": ".",
+        "lockfile": "package-lock.json"
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm"
+      },
+      "commands": {
+        "install": "npm ci",
+        "test": "node --test test/cloudflare-build.test.js",
+        "build": "npm run build",
+        "start": null
+      },
+      "target": {
+        "provider": "cloudflare-pages",
+        "projectName": "hyperfya-funnel-preview",
+        "environment": "preview",
+        "readiness": "verified",
+        "deployEnabled": true
+      },
+      "preview": {
+        "enabled": true,
+        "provider": "cloudflare-pages",
+        "target": "hyperfya-funnel-preview"
+      },
+      "requiredEnvironmentVariableNames": [],
+      "migrationMode": "none",
+      "blockers": []
+    },
+    {
+      "id": "auth-app",
+      "name": "Hyperfya Auth",
+      "status": "blocked",
+      "source": {
+        "repository": "tjkilgore93-stack/Ai-automation-agents-e723563b",
+        "ref": "main",
+        "rootDir": "auth-app",
+        "lockfile": "auth-app/package-lock.json"
+      },
+      "runtime": {
+        "name": "node",
+        "version": "22",
+        "packageManager": "npm",
+        "minimumVersion": "22.23.0"
+      },
+      "commands": {
+        "install": "npm ci --no-audit --no-fund",
+        "test": "npm run test:all",
+        "build": "npm run typecheck && npm run build && npm run build:vinext",
+        "start": "npm start"
+      },
+      "target": {
+        "provider": "cloudflare-workers",
+        "workerName": "hyperfya-auth-preview",
+        "environment": "preview",
+        "readiness": "blocked",
+        "deployEnabled": false
+      },
+      "preview": {
+        "enabled": false,
+        "provider": "cloudflare-workers",
+        "target": "hyperfya-auth-preview"
+      },
+      "requiredEnvironmentVariableNames": [
+        "NEXT_PUBLIC_SUPABASE_URL",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_SITE_URL"
+      ],
+      "migrationMode": "none",
+      "blockers": [
+        "Candidate Worker name matches cloudflare.config.ts; existence, account identity and ownership have not been verified.",
+        "Isolated CI run 49478591510 passed Next.js and vinext builds at commit 8ff8843f23132086a4095af74dfc8afeb6122d75; hosted Worker acceptance remains pending.",
+        "Verify owner-only Access and protection of alternate Worker URLs, trusted callback origin, isolated staging database and rollback before any publication.",
+        "No active dedicated Hyperfya staging database was verified; do not use the existing live Auth or Ingestion Engine database for preview.",
+        "Founder approval and a separately reviewed Worker deployment workflow are required."
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { qualifyLead } from "../../lead-agent/qualification.js";
+
 const PRODUCT = {
   name: "AI Agent Automation Bootcamp",
   price: "$297"
@@ -128,6 +130,69 @@ async function createCheckout(env, email, mode) {
   return { url: result.url };
 }
 
+
+async function handleLeadAgentIntake(request, env) {
+  if (!env.HYPERFYA_DB) throw httpError(503, "Lead storage is not configured.");
+  const input = await readJson(request);
+  let assessment;
+  try {
+    assessment = qualifyLead(input);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      throw httpError(400, error.message);
+    }
+    throw error;
+  }
+
+  const lead = assessment.lead;
+  const existingLead = await env.HYPERFYA_DB.prepare(
+    "SELECT unsubscribed_at FROM leads WHERE email = ?"
+  ).bind(lead.email).first();
+  if (existingLead?.unsubscribed_at) {
+    throw httpError(409, "This address is unsubscribed. Contact Hyperfya directly if you want to make a new request.");
+  }
+
+  const now = new Date().toISOString();
+  const businessProfile = {
+    businessName: lead.businessName,
+    businessType: lead.businessType,
+    problem: lead.problem,
+    desiredOutcome: lead.desiredOutcome,
+    timeline: lead.timeline,
+    role: lead.role,
+    requestedNextStep: lead.requestedNextStep
+  };
+  const qualification = {
+    score: assessment.score,
+    scoring: assessment.scoring,
+    route: assessment.route,
+    missingFields: assessment.missingFields,
+    assessedAt: now,
+    requiresHumanApproval: true
+  };
+
+  await env.HYPERFYA_DB.prepare(
+    "INSERT INTO lead_agent_intakes (email, consent_at, source, business_profile_json, qualification_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET consent_at = excluded.consent_at, source = excluded.source, business_profile_json = excluded.business_profile_json, qualification_json = excluded.qualification_json, updated_at = excluded.updated_at"
+  ).bind(
+    lead.email,
+    now,
+    lead.source,
+    JSON.stringify(businessProfile),
+    JSON.stringify(qualification),
+    now,
+    now
+  ).run();
+
+  return json({
+    ok: true,
+    score: assessment.score,
+    route: assessment.route,
+    missingFields: assessment.missingFields,
+    requiresHumanApproval: true,
+    message: "Your request has been recorded for Hyperfya review. No automated message or appointment has been sent."
+  }, 201);
+}
+
 async function handleLead(request, env) {
   if (!env.HYPERFYA_DB) throw httpError(503, "Lead storage is not configured.");
   const input = await readJson(request);
@@ -223,11 +288,14 @@ async function handleWebhook(request, env) {
     throw httpError(400, "Invalid Stripe event payload.");
   }
 
-  const priorEvent = await env.HYPERFYA_DB.prepare(
-    "SELECT event_id FROM processed_webhook_events WHERE event_id = ?"
-  ).bind(event.id).first();
-  if (priorEvent) return json({ received: true, duplicate: true });
+  const claimTime = new Date().toISOString();
+  const staleClaimCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const claim = await env.HYPERFYA_DB.prepare(
+    "INSERT INTO processed_webhook_events (event_id, event_type, processed_at, status, event_created) VALUES (?, ?, ?, 'processing', ?) ON CONFLICT(event_id) DO UPDATE SET processed_at = excluded.processed_at, status = 'processing', event_created = excluded.event_created WHERE processed_webhook_events.status = 'processing' AND processed_webhook_events.processed_at <= ?"
+  ).bind(event.id, event.type, claimTime, Number.isInteger(event.created) ? event.created : 0, staleClaimCutoff).run();
+  if (!claim.meta?.changes) return json({ received: true, duplicate: true });
 
+  try {
   const statements = [];
   const object = event.data.object;
   let courseEmail = null;
@@ -245,24 +313,26 @@ async function handleWebhook(request, env) {
     }
   } else if (event.type === "checkout.session.completed" && object.mode === "subscription" && typeof object.subscription === "string") {
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at) VALUES (?, ?, ?, 'checkout_completed', ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at"
+      "INSERT INTO subscriptions (subscription_id, customer_id, email, status, checkout_session_id, updated_at, last_event_created) VALUES (?, ?, ?, 'checkout_completed', ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, email=COALESCE(excluded.email, subscriptions.email), checkout_session_id=excluded.checkout_session_id, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= COALESCE(subscriptions.last_event_created, 0)"
     ).bind(object.subscription, typeof object.customer === "string" ? object.customer : null,
       validEmail(String(object.customer_details?.email || object.customer_email || "").trim()) ? String(object.customer_details?.email || object.customer_email).trim().toLowerCase() : null,
-      object.id, new Date().toISOString()));
+      object.id, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0));
   } else if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const priceId = object.items?.data?.[0]?.price?.id || null;
     statements.push(env.HYPERFYA_DB.prepare(
-      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at"
+      "INSERT INTO subscriptions (subscription_id, customer_id, status, price_id, current_period_end, cancel_at_period_end, updated_at, last_event_created) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subscription_id) DO UPDATE SET customer_id=excluded.customer_id, status=excluded.status, price_id=COALESCE(excluded.price_id, subscriptions.price_id), current_period_end=COALESCE(excluded.current_period_end, subscriptions.current_period_end), cancel_at_period_end=excluded.cancel_at_period_end, updated_at=excluded.updated_at, last_event_created=excluded.last_event_created WHERE excluded.last_event_created >= COALESCE(subscriptions.last_event_created, 0)"
     ).bind(object.id, typeof object.customer === "string" ? object.customer : object.customer?.id || null,
       object.status || "unknown", priceId,
       object.current_period_end ? new Date(object.current_period_end * 1000).toISOString() : null,
-      object.cancel_at_period_end ? 1 : 0, new Date().toISOString()));
+      object.cancel_at_period_end ? 1 : 0, new Date().toISOString(), Number.isInteger(event.created) ? event.created : 0));
   } else if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
     const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.parent?.subscription_details?.subscription;
     if (typeof subscriptionId === "string") {
       statements.push(env.HYPERFYA_DB.prepare(
-        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ? WHERE subscription_id = ?"
-      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", new Date().toISOString(), subscriptionId));
+        "UPDATE subscriptions SET latest_invoice_status = ?, updated_at = ?, last_invoice_event_created = ? WHERE subscription_id = ? AND ? >= COALESCE(last_invoice_event_created, 0)"
+      ).bind(event.type === "invoice.paid" ? "paid" : "payment_failed", new Date().toISOString(),
+        Number.isInteger(event.created) ? event.created : 0, subscriptionId,
+        Number.isInteger(event.created) ? event.created : 0));
     }
   }
 
@@ -286,9 +356,15 @@ async function handleWebhook(request, env) {
   }
 
   await env.HYPERFYA_DB.prepare(
-    "INSERT OR IGNORE INTO processed_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, ?)"
-  ).bind(event.id, event.type, new Date().toISOString()).run();
+    "UPDATE processed_webhook_events SET status = 'processed', processed_at = ? WHERE event_id = ? AND status = 'processing'"
+  ).bind(new Date().toISOString(), event.id).run();
   return json({ received: true });
+  } catch (error) {
+    await env.HYPERFYA_DB.prepare(
+      "DELETE FROM processed_webhook_events WHERE event_id = ? AND status = 'processing'"
+    ).bind(event.id).run();
+    throw error;
+  }
 }
 
 async function handleCourseAccess(url, env) {
@@ -325,6 +401,7 @@ export async function onRequest(context) {
         databaseConfigured: Boolean(env.HYPERFYA_DB)
       });
     }
+    if (url.pathname === "/api/lead-agent/intake" && request.method === "POST") return await handleLeadAgentIntake(request, env);
     if (url.pathname === "/api/leads" && request.method === "POST") return await handleLead(request, env);
     if (url.pathname === "/api/checkout" && request.method === "POST") {
       const input = await readJson(request);

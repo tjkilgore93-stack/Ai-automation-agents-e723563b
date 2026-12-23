@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { accessToken, server, upsertSubscription } from './server.js';
 
 process.env.COURSE_ACCESS_SECRET ||= 'test-course-access-secret-with-more-than-32-bytes';
@@ -159,6 +160,44 @@ test('one-time purchase webhooks fail closed when course access signing is unava
   }
 });
 
+test('unpaid one-time checkout webhooks do not grant course access', async () => {
+  const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
+  const raw = JSON.stringify({
+    id: 'evt_unpaid_checkout',
+    type: 'checkout.session.completed',
+    data: { object: {
+      id: 'cs_test_unpaid_checkout',
+      mode: 'payment',
+      payment_status: 'unpaid',
+      customer_email: 'unpaid@example.com'
+    } }
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${raw}`)
+    .digest('hex');
+
+  try {
+    const webhook = await request('/api/stripe/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${timestamp},v1=${signature}`
+      },
+      body: raw
+    });
+    assert.equal(webhook.response.status, 200);
+
+    const course = await request('/api/course-access?email=unpaid%40example.com&token=' +
+      encodeURIComponent(accessToken('unpaid@example.com')));
+    assert.equal(course.response.status, 403);
+  } finally {
+    if (originalSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = originalSecret;
+  }
+});
+
 test('valid webhook signatures still return a controlled 400 response for malformed JSON', async () => {
   const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET = 'test-webhook-secret';
@@ -231,6 +270,16 @@ test('repository-root application and configuration files are not publicly serve
 });
 
 
+test('email validation accepts a standard address before consent checks', async () => {
+  const { response, data } = await request('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'valid@example.com', consent: false })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(data, { error: 'Consent is required to receive the scorecard.' });
+});
+
 test('one-time checkout fails closed when the course access secret is missing', async () => {
   const originalSecret = process.env.COURSE_ACCESS_SECRET;
   const originalStripeSecret = process.env.STRIPE_SECRET_KEY;
@@ -238,7 +287,7 @@ test('one-time checkout fails closed when the course access secret is missing', 
   const originalFetch = globalThis.fetch;
   let stripeCalls = 0;
   process.env.STRIPE_SECRET_KEY = 'sk_test_course_access';
-  process.env.STRIPE_PRICE_ID = 'price_one_time_test';
+  process.env.STRIPE_PRICE_ID = 'price_onetimeTest';
   delete process.env.COURSE_ACCESS_SECRET;
   globalThis.fetch = async (url, options) => {
     if (String(url) === 'https://api.stripe.com/v1/checkout/sessions') stripeCalls += 1;
@@ -289,10 +338,14 @@ test('subscription checkout fails closed when recurring Stripe configuration is 
 test('subscription checkout creates a Stripe subscription session using its own recurring price', async () => {
   const originalSecret = process.env.STRIPE_SECRET_KEY;
   const originalPrice = process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
   const originalFetch = globalThis.fetch;
   let captured;
   process.env.STRIPE_SECRET_KEY = 'sk_test_subscription';
-  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurring_test';
+  process.env.STRIPE_SUBSCRIPTION_PRICE_ID = 'price_recurringTest';
+  process.env.BASE_URL = 'https://payments.example.com';
+  process.env.NODE_ENV = 'production';
   globalThis.fetch = async (url, options) => {
     if (String(url) !== 'https://api.stripe.com/v1/checkout/sessions') {
       return originalFetch(url, options);
@@ -314,38 +367,167 @@ test('subscription checkout creates a Stripe subscription session using its own 
     assert.equal(data.url, 'https://checkout.stripe.com/c/pay/cs_test_subscription');
     assert.equal(captured.url, 'https://api.stripe.com/v1/checkout/sessions');
     assert.equal(captured.params.get('mode'), 'subscription');
-    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurring_test');
+    assert.equal(captured.params.get('line_items[0][price]'), 'price_recurringTest');
     assert.equal(captured.params.get('customer_email'), 'owner@example.com');
+    assert.equal(captured.params.get('success_url'), 'https://payments.example.com/?subscription=success&session_id={CHECKOUT_SESSION_ID}#plans');
+    assert.equal(captured.params.get('cancel_url'), 'https://payments.example.com/#plans');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = originalSecret;
     if (originalPrice === undefined) delete process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
     else process.env.STRIPE_SUBSCRIPTION_PRICE_ID = originalPrice;
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
   }
 });
 
-test('homepage serves one Hyperfya HVAC landing page with valid form hooks', async () => {
+test('lead-agent intake stores a deterministic assessment without external calls', async () => {
+  const originalFetch = globalThis.fetch;
+  let externalCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://')) externalCalls += 1;
+    return originalFetch(url, options);
+  };
+  try {
+    const { response, data } = await request('/api/lead-agent/intake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `lead-agent-${Date.now()}@example.com`,
+        consent: true,
+        businessName: 'Northside Services',
+        businessType: 'Home services',
+        problem: 'New customer inquiries are being missed after business hours.',
+        desiredOutcome: 'Capture each inquiry and make the next action clear to our team.',
+        timeline: 'immediate',
+        role: 'decision_maker',
+        requestedNextStep: 'consultation',
+        source: 'hyperfya-automation-audit'
+      })
+    });
+    assert.equal(response.status, 201);
+    assert.equal(data.ok, true);
+    assert.equal(data.score, 100);
+    assert.equal(data.route, 'priority_review');
+    assert.equal(data.requiresHumanApproval, true);
+    assert.deepEqual(data.missingFields, []);
+    assert.match(data.message, /No automated message or appointment has been sent/);
+    assert.equal(externalCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('lead-agent intake rejects missing consent and invalid choices', async () => {
+  const base = {
+    email: `lead-agent-invalid-${Date.now()}@example.com`,
+    businessType: 'Professional services',
+    problem: 'Manual intake is slowing down new customer requests.',
+    desiredOutcome: 'Route each request to the right person.',
+    timeline: 'within_30_days',
+    role: 'decision_maker',
+    requestedNextStep: 'audit'
+  };
+  const missingConsent = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, consent: false })
+  });
+  assert.equal(missingConsent.response.status, 400);
+  assert.match(missingConsent.data.error, /Explicit consent is required/);
+
+  const invalidChoice = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, consent: true, timeline: 'sometime' })
+  });
+  assert.equal(invalidChoice.response.status, 400);
+  assert.match(invalidChoice.data.error, /timeline/);
+});
+
+test('lead-agent intake asks for missing evidence instead of assigning a low-fit route', async () => {
+  const { response, data } = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: `lead-agent-incomplete-${Date.now()}@example.com`,
+      consent: true
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.equal(data.route, 'needs_more_information');
+  assert.deepEqual(data.missingFields, ['businessType', 'problem', 'desiredOutcome']);
+  assert.equal(data.requiresHumanApproval, true);
+});
+
+test('repeat lead-agent requests update their consent timestamp without replacing prior lead consent', async () => {
+  const email = `lead-agent-repeat-${Date.now()}@example.com`;
+  const payload = {
+    email,
+    consent: true,
+    businessName: 'Northside Services',
+    businessType: 'Home services',
+    problem: 'New customer inquiries are being missed after business hours.',
+    desiredOutcome: 'Capture each inquiry and make the next action clear to our team.',
+    timeline: 'within_30_days',
+    role: 'decision_maker',
+    requestedNextStep: 'audit'
+  };
+  const readLead = async () => {
+    const store = JSON.parse(await readFile(new URL('./data/store.json', import.meta.url), 'utf8'));
+    return store.leads.find((lead) => lead.email === email);
+  };
+
+  const firstResponse = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(firstResponse.response.status, 201);
+  const firstLead = await readLead();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const secondResponse = await request('/api/lead-agent/intake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(secondResponse.response.status, 201);
+  const updatedLead = await readLead();
+
+  assert.equal(updatedLead.consentAt, firstLead.consentAt);
+  assert.notEqual(updatedLead.leadAgentConsentAt, firstLead.leadAgentConsentAt);
+  assert.ok(Number.isFinite(Date.parse(updatedLead.leadAgentConsentAt)));
+});
+
+test('homepage serves one Hyperfya business automation landing page with lead-agent form hooks', async () => {
   const response = await fetch(new URL('/', origin));
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /Turn missed calls into/);
+  assert.match(html, /Turn repetitive work into/);
   assert.match(html, /Managed Growth/);
   assert.match(html, /Discuss managed service/);
   assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
   assert.equal(html.split('</html>').length - 1, 1);
-  assert.equal((html.match(/id="scorecard-form"/g) || []).length, 1);
+  assert.equal((html.match(/id="lead-agent-form"/g) || []).length, 1);
   assert.equal((html.match(/id="checkout-form"/g) || []).length, 1);
   assert.doesNotMatch(html, /id="managed-growth-form"/);
+  assert.match(html, /contact me to respond to my selected request/);
+  assert.match(html, /does not sign me up for marketing/);
+  assert.match(html, />Submit my request/);
 
   const appResponse = await fetch(new URL('/app.js', origin));
   const appScript = await appResponse.text();
   assert.equal(appResponse.status, 200);
-  assert.ok(appScript.includes("document.querySelector('#scorecard-form')"));
+  assert.ok(appScript.includes("document.querySelector('#lead-agent-form')"));
   assert.ok(appScript.includes("document.querySelector('#checkout-form')"));
   assert.match(appScript, /if \(status\) status\.textContent = message/);
   assert.ok(appScript.includes("document.querySelector('#managed-growth-form')"));
   assert.ok(appScript.includes('/api/subscription/checkout'));
+  assert.ok(appScript.includes('Submitting your request...'));
 });
 test('HVAC call-handling scorecard is publicly served from the explicit asset allowlist', async () => {
   const response = await fetch(new URL('/hvac-call-handling-scorecard.html', origin));
@@ -370,7 +552,7 @@ test('lead capture does not claim email was sent when Resend is not configured',
     });
     assert.equal(response.status, 201);
     assert.equal(data.ok, true);
-    assert.match(data.message, /email delivery is not configured/i);
+    assert.match(data.message, /email could not be sent automatically/i);
     assert.doesNotMatch(data.message, /check your inbox/i);
   } finally {
     if (originalKey === undefined) delete process.env.RESEND_API_KEY;
@@ -523,4 +705,47 @@ test('path traversal attempts are rejected', async () => {
 
   assert.equal(response.status, 404);
   assert.deepEqual(data, { error: 'Not found' });
+});
+
+test('unsubscribe GET is read-only and confirmed POST is idempotent', async () => {
+  const email = `unsubscribe-${Date.now()}@example.com`;
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.FROM_EMAIL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.FROM_EMAIL;
+  try {
+    const created = await request('/api/leads', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({email, consent: true})
+    });
+    assert.equal(created.response.status, 201);
+    const token = accessToken(email);
+    const params = new URLSearchParams({email, token});
+    const lookup = async () => JSON.parse(await readFile(new URL('./data/store.json', import.meta.url), 'utf8')).leads.find(lead => lead.email === email);
+    const before = await lookup();
+    const page = await fetch(new URL('/api/unsubscribe?' + params, origin));
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(await page.text(), /method="post"/);
+    assert.deepEqual(await lookup(), before);
+    const unconfirmed = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(unconfirmed.response.status, 400);
+    assert.deepEqual(await lookup(), before);
+    const invalid = await request('/api/unsubscribe', {method:'POST', body:new URLSearchParams({email, token:'invalid', confirm:'yes'})});
+    assert.equal(invalid.response.status, 401);
+    assert.deepEqual(await lookup(), before);
+    params.set('confirm', 'yes');
+    const confirmed = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(confirmed.response.status, 200);
+    const after = await lookup();
+    assert.ok(after.unsubscribedAt);
+    const repeat = await request('/api/unsubscribe', {method:'POST', body:params});
+    assert.equal(repeat.response.status, 200);
+    assert.deepEqual(await lookup(), after);
+  } finally {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.FROM_EMAIL; else process.env.FROM_EMAIL = originalFrom;
+  }
 });

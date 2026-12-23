@@ -1,0 +1,42 @@
+# Isolated Hyperfya funnel preview only.
+# This file is intentionally separate from the legacy root render.yaml.
+previews:
+  generation: off
+
+services:
+  - type: web
+    name: hyperfya-funnel-preview
+    runtime: node
+    region: oregon
+    plan: free
+    branch: preview/hyperfya-funnel-isolated
+    rootDir: rebuild/funnel-v1
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hyperfya-funnel-preview-db
+          property: connectionString
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: ACCESS_TOKEN_SECRET
+        generateValue: true
+
+databases:
+  - name: hyperfya-funnel-preview-db
+    databaseName: hyperfya_funnel_preview
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"
+    ipAllowList: []

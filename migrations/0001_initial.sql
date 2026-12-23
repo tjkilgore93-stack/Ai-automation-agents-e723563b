@@ -40,3 +40,14 @@ CREATE TABLE IF NOT EXISTS processed_webhook_events (
   event_type TEXT NOT NULL,
   processed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lead_agent_intakes (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  email TEXT NOT NULL UNIQUE,
+  consent_at TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'landing-page',
+  business_profile_json TEXT NOT NULL,
+  qualification_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lead_agent_intakes_updated_at ON lead_agent_intakes(updated_at DESC);

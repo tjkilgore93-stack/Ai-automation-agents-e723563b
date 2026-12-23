@@ -45,6 +45,12 @@ export async function updateSession(request: NextRequest) {
 
   const hasUser = !error && Boolean(data?.claims?.sub)
   if (!hasUser && isProtected) {
+    if (path === '/api' || path.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'Authentication required.' },
+        { status: 401, headers: { 'Cache-Control': 'private, no-store, max-age=0' } },
+      )
+    }
     const destination = new URL('/login', request.url)
     if (path.startsWith('/dashboard')) destination.searchParams.set('next', path)
     return NextResponse.redirect(destination)

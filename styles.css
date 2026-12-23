@@ -193,3 +193,42 @@ g.hf-plan-price { margin:8px 0 14px; color:var(--hf-bright); font:600 1.8rem "Sp
   .hf-float b { font-size:.58rem; }
   .hf-float small { font-size:.52rem; }
 }
+
+
+/* Structured automation-audit intake */
+.hf-form-card label:not(.consent) {
+  display: block;
+  margin: 14px 0 6px;
+  color: #d9d1c2;
+  font-size: .72rem;
+  line-height: 1.4;
+}
+.hf-form-card input[type="text"],
+.hf-form-card textarea,
+.hf-form-card select {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid rgba(217,173,100,.24);
+  border-radius: 6px;
+  background: #090d13;
+  color: #fff;
+  font: inherit;
+  font-size: .78rem;
+}
+.hf-form-card textarea {
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.hf-form-card select {
+  color-scheme: dark;
+}
+.hf-form-card input[type="text"]:focus,
+.hf-form-card textarea:focus,
+.hf-form-card select:focus {
+  outline: 2px solid rgba(217,173,100,.45);
+  outline-offset: 2px;
+}
+.hf-form-card .hf-consent {
+  margin-top: 17px;
+}

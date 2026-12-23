@@ -10,14 +10,14 @@ The migration is deliberately separate from the Supabase authentication applicat
 
 - Cloudflare Pages serves the existing static landing page and scorecard.
 - `functions/api/[[path]].js` implements the existing API paths.
-- D1 stores leads, orders, subscriptions, and processed Stripe webhook IDs.
+- D1 stores leads, orders, subscriptions, and processed Stripe webhook IDs. Stripe webhook processing uses atomic event claims, retryable processing leases, and event timestamps to avoid duplicate concurrent effects and stale subscription updates.
 - Stripe Checkout remains hosted by Stripe. Stripe webhook signatures are verified with Web Crypto.
 - Resend continues to deliver scorecards and course-access emails.
 - Secrets are configured in the Cloudflare dashboard; never commit secret values.
 
 ## Local build
 
-Requires Node.js 20+.
+Requires Node.js 22 or newer, matching the repository engine requirement.
 
 ```sh
 npm ci
@@ -28,7 +28,7 @@ The output is `dist/`. Pages Functions remain in the repository-level `functions
 
 ## Local Pages + D1 preview (no Cloudflare account or production database required)
 
-The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from `wrangler.jsonc`; do not deploy with the local config.
+The repository includes a separate `wrangler.local.jsonc` using a reserved local-only placeholder database ID. It is intentionally distinct from the remote Preview configuration; do not deploy with the local config. The remote Wrangler config places the D1 binding under `env.preview.d1_databases`; it has no top-level D1 binding and no Production D1 binding. This prevents the Preview database from being inherited by Production. Local commands use only `wrangler.local.jsonc`.
 
 ```sh
 npm run build
@@ -36,19 +36,28 @@ npm run db:migrate:local
 npm run dev:pages
 ```
 
-Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
+Wrangler runs Pages Functions with a local D1 database and local state. The local database is separate from Cloudflare Preview/Production. Wrangler applies the tracked migrations in order, including `0002_webhook_claims.sql` for atomic webhook processing and out-of-order event protection. Do not add `--remote` to local migration commands. To reset local test data, remove the local Wrangler state directory only after stopping the local server.
 
-The commands use `npx wrangler`; the first run may download Wrangler. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the production configuration.
+The local Pages and D1 commands invoke Wrangler `4.171.1` explicitly for reproducible behavior. The first run may download that pinned CLI version. If the local database binding fails to initialize, inspect the Wrangler version and config before changing the remote Preview configuration.
+
+There is intentionally no generic `npm run deploy` shortcut: deployment must go through the separately guarded, manually dispatched Preview workflow, which checks the release registry and Cloudflare credentials. Do not bypass those gates with a direct Wrangler deployment command.
 
 ## D1 setup (manual, not performed)
 
-Create a D1 database named `hyperfya-funnel` in the intended Cloudflare account. Apply:
+The supplied Cloudflare configuration identifies the isolated Preview database as
+`hyperfya-funnel-preview` with ID
+`997e7344-50c6-4919-948a-00a97b655015`. The Pages Functions binding name is
+`HYPERFYA_DB`, matching the application code. The binding is scoped to
+`env.preview.d1_databases` only. There is deliberately no top-level or
+`env.production` D1 binding in this migration; Production must not inherit the
+Preview database.
 
-```sh
-npx wrangler d1 migrations apply hyperfya-funnel --remote
-```
-
-Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by Cloudflare. Do not run the command until the account and database target have been confirmed.
+This ID has been recorded in the candidate Wrangler configuration, but it has
+not been independently verified against the intended Cloudflare account. No
+remote migration command is authorized or included here. Before any migration,
+verify the database identity in the Cloudflare account, inspect the complete
+migration set, confirm the Preview-only binding, and obtain explicit approval.
+Never use this Preview database as the Production database.
 
 ## Required Pages secrets and variables
 
@@ -90,6 +99,6 @@ Use a separate test webhook secret in Preview and a live webhook secret only in 
 ## Known implementation boundaries
 
 - This migration does not import Render's JSON store. No data export has been verified.
-- The Pages configuration contains a placeholder D1 database ID and is not deploy-ready.
+- The supplied Preview D1 ID is recorded but has not been independently verified against the intended Cloudflare account; Preview deployment remains disabled until verification and acceptance tests.
 - A successful source build is not proof that a Pages deployment, D1 binding, Stripe webhook, or Resend sender is configured.
 - Do not merge or deploy until the verification gates pass.

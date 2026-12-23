@@ -1,0 +1,119 @@
+version: 2.1
+
+jobs:
+  node-validation:
+    parameters:
+      node-version:
+        type: string
+    docker:
+      - image: cimg/node:<< parameters.node-version >>
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci
+      - run:
+          name: Build application
+          command: npm run build
+      - run:
+          name: Run application tests
+          command: npm test
+
+  python-conversion-validation:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Run dependency-free Core AI conversion tests
+          command: |
+            cd model-conversion
+            PYTHONPATH=src python -m unittest discover -s tests -v
+
+  hyperfya-auth-validation:
+    docker:
+      - image: cimg/node:22.16.0
+      - image: supabase/postgres:17.12.0.006
+        environment:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hyperfya_test
+    working_directory: ~/project
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    steps:
+      - checkout
+      - run:
+          name: Verify Node and npm versions
+          command: |
+            node --version
+            npm --version
+      - run:
+          name: Generate a lockfile from pinned application dependencies
+          command: cd auth-app && npm install --package-lock-only --ignore-scripts --no-fund
+      - store_artifacts:
+          path: auth-app/package-lock.json
+          destination: hyperfya-auth-package-lock.json
+      - run:
+          name: Install from generated lockfile
+          command: cd auth-app && npm ci --no-fund
+      - run:
+          name: Dependency vulnerability audit
+          command: cd auth-app && npm audit --audit-level=high
+      - run:
+          name: Run supported auth application tests
+          command: cd auth-app && npm run test:all
+      - run:
+          name: Install PostgreSQL client
+          command: |
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-client
+      - run:
+          name: Wait for disposable Supabase-compatible PostgreSQL
+          command: |
+            for attempt in {1..60}; do
+              if pg_isready -h localhost -p 5432 -U postgres -d hyperfya_test; then
+                exit 0
+              fi
+              sleep 2
+            done
+            exit 1
+      - run:
+          name: Apply disposable compatibility scaffold and committed auth migrations
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_supabase_compatibility_bootstrap.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/202610200001_create_profiles_with_owner_rls.sql
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612010001_create_workspace_roles.sql
+      - run:
+          name: Run limited profiles and workspace-role RLS smoke check
+          command: |
+            cd auth-app
+            export PGPASSWORD=postgres
+            psql -X -h localhost -U postgres -d hyperfya_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_workspace_rls_smoke.sql
+      - run:
+          name: Document outstanding tenant pgTAP coverage gap
+          command: |
+            echo "SKIPPED: supabase/tests/tenant_workspace_rls.test.sql is not present."
+            echo "The expected 1..43 tenant/RLS pgTAP suite remains outstanding."
+            echo "The limited ci_workspace_rls_smoke.sql check does not replace that suite."
+      - run:
+          name: TypeScript validation
+          command: cd auth-app && npm run typecheck
+      - run:
+          name: Production build
+          command: cd auth-app && npm run build
+
+workflows:
+  hyperfya-validation:
+    jobs:
+      - node-validation:
+          matrix:
+            parameters:
+              node-version: ["22", "24", "26"]
+      - python-conversion-validation
+      - hyperfya-auth-validation
