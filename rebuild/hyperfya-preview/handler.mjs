@@ -91,7 +91,7 @@ export default {async fetch(request,env){
     for(const e of entries.results)refs.add(await signupRef(user,e.email))
    }
    return reply({rev:row?.revision||0,workspaces:spaces.map(w=>(w.crm||[]).filter(r=>r.draft).map(r=>({
-    id:r.id,status:r.status,canApprove:!r.evidence||r.evidence.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
+    id:r.id,status:r.status,canApprove:r.evidence?.verdict==='Supported',signup:r.ref?(refs.has(r.ref)?'updates-only':'missing'):'unlinked'
    })))})
   }
   const body=await request.text()
@@ -104,7 +104,7 @@ export default {async fetch(request,env){
   const w=spaces[workspace],r=w?.crm?.find(x=>x.id===id),d=w?.deals.find(x=>x[6]===id)
   if(!r||!d)return reply({},404)
   if(r.status!=='Pending'||!r.draft.trim())return reply({},409)
-  if(decision==='Approved'&&r.evidence&&r.evidence.verdict!=='Supported')return reply({error:'evidence_not_supported'},422)
+  if(decision==='Approved'&&r.evidence?.verdict!=='Supported')return reply({error:'evidence_not_supported'},422)
   r.status=decision;d[5]=decision==='Approved'
   r.events.unshift([new Date().toISOString(),'Draft '+decision.toLowerCase()+' · no delivery'])
   r.events=r.events.slice(0,40)
@@ -202,6 +202,24 @@ export default {async fetch(request,env){
    if(!Array.isArray(r.events)||r.events.length>40||!r.events.every(e=>Array.isArray(e)&&e.length===2&&str(e[0],30)&&Number.isFinite(Date.parse(e[0]))&&str(e[1],400)))return reply({},422)
   }
  }
+
+ // HF-CRM-007: native directory records, scoped to the existing owner snapshot.
+ for(const {contacts=[],companies=[]} of spaces){
+  const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x)
+  const optional=(x,n)=>typeof x==='string'&&x.length<=n
+  if(!Array.isArray(companies)||companies.length>500||!Array.isArray(contacts)||contacts.length>1000)return reply({error:'invalid_directory'},422)
+  const companyIds=new Set(),contactIds=new Set(),emails=new Set()
+  for(const c of companies){
+   if(!c||Object.keys(c).length!==3||!uuid(c.id)||companyIds.has(c.id)||!str(c.name,120)||!optional(c.website,254))return reply({error:'invalid_company'},422)
+   if(c.website){try{const u=new URL(c.website);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)return reply({error:'invalid_website'},422)}catch{return reply({error:'invalid_website'},422)}}
+   companyIds.add(c.id)
+  }
+  for(const c of contacts){
+   if(!c||Object.keys(c).length!==5||!uuid(c.id)||contactIds.has(c.id)||!str(c.name,120)||!optional(c.email,254)||!optional(c.phone,40)||!(c.companyId===null||companyIds.has(c.companyId)))return reply({error:'invalid_contact'},422)
+   if(c.email){const email=c.email.trim().toLowerCase();if(email!==c.email||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)||email.split('@').length!==2||emails.has(email))return reply({error:'invalid_or_duplicate_email'},422);emails.add(email)}
+   contactIds.add(c.id)
+  }
+ }
  const finalStates=['Approved','Rejected']
  if(spaces.some(w=>w.crm?.some(r=>finalStates.includes(r.status)))){
   const before=await db.prepare('SELECT revision,payload FROM workspace_snapshots WHERE owner_id=?').bind(user).first()
@@ -218,7 +236,7 @@ export default {async fetch(request,env){
    }
   }
  }
- const data=JSON.stringify(spaces.map(({name,deals,profile,people,jobs,rules,billing,crm})=>({name,deals,profile,people,jobs,rules,billing,crm})))
+ const data=JSON.stringify(spaces.map(({name,deals,profile,people,jobs,rules,billing,crm,contacts,companies})=>({name,deals,profile,people,jobs,rules,billing,crm,contacts,companies})))
  const result=rev===0?await db.prepare('INSERT INTO workspace_snapshots(owner_id,revision,payload) VALUES(?,1,?) ON CONFLICT(owner_id) DO NOTHING').bind(user,data).run():await db.prepare('UPDATE workspace_snapshots SET revision=revision+1,payload=? WHERE owner_id=? AND revision=?').bind(data,user,rev).run()
  return result.meta.changes===1?reply({rev:rev+1}):reply({error:'Newer version available'},409)
  }
