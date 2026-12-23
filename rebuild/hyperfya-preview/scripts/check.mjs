@@ -444,3 +444,18 @@ unsafeDirectory[0].companies[0].website='javascript:alert(1)'
 assert.equal((await submit('directory',{rev:persistedDirectory.rev,spaces:unsafeDirectory},'PUT','/api/workspaces')).status,422)
 console.log('Native CRM UI route, contact/company persistence, validation and tenant isolation passed')
 
+// Exercise the actual native CRM create forms through the dashboard UI.
+const directoryUI=await load('directory-ui')
+directoryUI("$('#nativeContact').elements={companyId:{add(){},value:''}};$('#nativeSearch').value='';location.hash='#crm';render()")
+directoryUI("$('#nativeCompany').elements={name:{value:'UI Company'},website:{value:'https://ui.example.invalid'}};$('#nativeCompany').onsubmit({preventDefault(){}})")
+await waitSave()
+const uiCompany=(await get('directory-ui','/api/workspaces')).spaces[0].companies[0]
+assert.equal(uiCompany.name,'UI Company')
+directoryUI("$('#nativeContact').elements.name={value:'UI Contact'};$('#nativeContact').elements.email={value:'ui@example.invalid'};$('#nativeContact').elements.phone={value:'555-0110'};$('#nativeContact').elements.companyId.value='"+uiCompany.id+"';$('#nativeContact').onsubmit({preventDefault(){}})")
+await waitSave()
+const uiDirectory=(await get('directory-ui','/api/workspaces')).spaces[0]
+assert.equal(uiDirectory.contacts[0].name,'UI Contact')
+assert.equal(uiDirectory.contacts[0].companyId,uiCompany.id)
+console.log('Native CRM company/contact create forms persist through the authenticated dashboard')
+
+
