@@ -141,6 +141,31 @@ async function installationToken(fetchImpl, env, installationId) {
   return data.token;
 }
 
+async function readBodyLimited(request, limit) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new RangeError('Payload too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8', { fatal: true }).decode(body);
+}
+
 export async function handleRequest(request, env, fetchImpl = fetch) {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   const url = new URL(request.url);
@@ -154,8 +179,9 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
   const declaredLength = Number(request.headers.get('Content-Length') || 0);
   if (declaredLength > 1_000_000) return new Response('Payload too large', { status: 413 });
-  const rawBody = await request.text();
-  if (encoder.encode(rawBody).byteLength > 1_000_000) return new Response('Payload too large', { status: 413 });
+  let rawBody;
+  try { rawBody = await readBodyLimited(request, 1_000_000); }
+  catch (error) { return new Response(error instanceof RangeError ? 'Payload too large' : 'Invalid request body', { status: error instanceof RangeError ? 413 : 400 }); }
   const valid = await verifyWebhookSignature(
     rawBody,
     request.headers.get('X-Hub-Signature-256'),
