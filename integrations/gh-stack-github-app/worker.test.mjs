@@ -111,3 +111,65 @@ test('rejects oversized payloads and missing delivery identifiers', async () => 
   const missingDelivery = await signedRequest(payload(), { delivery: '' });
   assert.equal((await handleRequest(missingDelivery, appEnv)).status, 400);
 });
+
+
+test('posts one fixed informational review on an allowlisted PR opened event', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  const env = { ...appEnv, GITHUB_APP_PRIVATE_KEY: privateKey };
+  const calls = [];
+  const mockFetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (String(url).endsWith('/app/installations/67890/access_tokens')) {
+      assert.match(init.headers.Authorization, /^Bearer /);
+      return Response.json({ token: 'synthetic-installation-token' });
+    }
+    if (String(url).includes('/pulls/7/reviews?per_page=100')) {
+      assert.equal(init.headers.Authorization, 'Bearer synthetic-installation-token');
+      return Response.json([]);
+    }
+    if (String(url).endsWith('/pulls/7/reviews')) {
+      const body = JSON.parse(init.body);
+      assert.equal(body.event, 'COMMENT');
+      assert.equal(body.commit_id, 'a'.repeat(40));
+      assert.match(body.body, /does not modify code/);
+      return Response.json({ id: 123 });
+    }
+    throw new Error('Unexpected GitHub API request: ' + url);
+  };
+  const response = await handleRequest(await signedRequest(payload()), env, mockFetch);
+  assert.equal(response.status, 201);
+  assert.equal(calls.length, 3);
+});
+
+test('does not duplicate its review when the marker already exists', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  const env = { ...appEnv, GITHUB_APP_PRIVATE_KEY: privateKey };
+  let created = false;
+  const mockFetch = async url => {
+    if (String(url).endsWith('/app/installations/67890/access_tokens')) {
+      return Response.json({ token: 'synthetic-installation-token' });
+    }
+    if (String(url).includes('/pulls/7/reviews?per_page=100')) {
+      return Response.json([{ body: '<!-- gh-stack-app:pull-request-opened --> already present' }]);
+    }
+    if (String(url).endsWith('/pulls/7/reviews')) {
+      created = true;
+      return Response.json({ id: 456 });
+    }
+    throw new Error('Unexpected GitHub API request: ' + url);
+  };
+  const response = await handleRequest(await signedRequest(payload()), env, mockFetch);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).action, 'already-commented');
+  assert.equal(created, false);
+});
