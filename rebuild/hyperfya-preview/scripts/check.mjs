@@ -410,7 +410,7 @@ console.log('Native CRM navigation and server-side directory validation regressi
 
 // HF-CRM-007 persistence and tenant-isolation regression coverage.
 const directory=await load('directory')
-directory("$('#nativeContact').elements={companyId:{add(){}}};location.hash='#crm';render()")
+directory("$('#nativeContact').elements={companyId:{add(){}}};$('#nativeSearch').value='';location.hash='#crm';render()")
 assert.match(directory("$('main').innerHTML"),/Companies/)
 assert.match(directory("$('main').innerHTML"),/Contacts/)
 assert.match(directory("$('main').innerHTML"),/CSV import/)
