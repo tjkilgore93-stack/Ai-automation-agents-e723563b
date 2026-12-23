@@ -6,7 +6,56 @@ import { handleRequest, verifyWebhookSignature } from './worker.mjs';
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const secret = 'synthetic-webhook-secret-for-tests-only';
+const dedupeStores = new Map();
+const testDedupeBinding = {
+  idFromName: name => name,
+  get: id => {
+    if (!dedupeStores.has(id)) {
+      const values = new Map();
+      let tail = Promise.resolve();
+      const storage = { transaction: fn => {
+        const run = tail.then(() => fn({
+          get: async key => values.get(key),
+          put: async (key, value) => values.set(key, structuredClone(value)),
+          delete: async key => values.delete(key)
+        }));
+        tail = run.catch(() => {});
+        return run;
+      }};
+      const instance = {
+        async fetch(input, init) {
+          const url = new URL(input);
+          const body = JSON.parse(init.body);
+          if (url.pathname === '/reserve') {
+            const current = values.get(body.key);
+            if (current?.state === 'complete') return Response.json({ state: 'complete' });
+            if (current?.state === 'processing' && current.leaseUntil > Date.now()) return Response.json({ state: 'busy' }, { status: 409 });
+            values.set(body.key, { state: 'processing', owner: body.owner, leaseUntil: Date.now() + 120000 });
+            return Response.json({ state: 'reserved', uncertain: false });
+          }
+          if (url.pathname === '/complete') {
+            const current = values.get(body.key);
+            if (!current || current.owner !== body.owner) return Response.json({ completed: false }, { status: 409 });
+            values.set(body.key, { ...current, state: 'complete' });
+            return Response.json({ completed: true });
+          }
+          if (url.pathname === '/release') {
+            const current = values.get(body.key);
+            if (!current || current.owner !== body.owner) return Response.json({ released: false }, { status: 409 });
+            values.set(body.key, { ...current, leaseUntil: 0, uncertain: true });
+            return Response.json({ released: true });
+          }
+          return new Response('not found', { status: 404 });
+        }
+      };
+      dedupeStores.set(id, instance);
+    }
+    return dedupeStores.get(id);
+  }
+};
+
 const appEnv = {
+  GH_STACK_DEDUPE: testDedupeBinding,
   GITHUB_APP_ID: '12345',
   GITHUB_APP_INSTALLATION_ID: '67890',
   GITHUB_APP_PRIVATE_KEY: 'synthetic-unused-test-key',
