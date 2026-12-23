@@ -237,14 +237,25 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
     const token = await installationToken(fetchImpl, env, installationId);
     const reviewPath = '/repos/' + encodeURIComponent(repo.split('/')[0]) +
       '/' + encodeURIComponent(repo.split('/')[1]) + '/pulls/' + number + '/reviews';
-    const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100', token);
-    if (!list.ok) throw new Error('Could not inspect existing pull-request reviews: ' + list.status);
-    const reviews = await list.json();
-    if (Array.isArray(reviews) && reviews.some(review => typeof review.body === 'string' && review.body.includes(MARKER))) {
-      await complete();
-      return Response.json({ accepted: true, action: 'already-commented' }, { status: 200 });
+    let found = false;
+    for (let page = 1; page <= 100; page++) {
+      const list = await githubRequest(fetchImpl, reviewPath + '?per_page=100&page=' + page, token);
+      if (!list.ok) throw new Error('Review inspection failed');
+      const reviews = await list.json();
+      if (!Array.isArray(reviews)) throw new Error('Invalid review response');
+      if (reviews.some(review => String(review.performed_via_github_app?.id) === env.GITHUB_APP_ID &&
+          typeof review.body === 'string' && review.body.startsWith(MARKER))) {
+        found = true;
+        break;
+      }
+      if (reviews.length < 100) break;
+      if (page === 100) throw new Error('Review pagination limit reached');
     }
-  
+    if (found) {
+      await complete();
+      return Response.json({ accepted: true, action: 'already-commented' });
+    }
+
     const body = MARKER + '\n' +
       'gh-stack received this pull request. Automated checks will report their results through GitHub Actions. ' +
       'This app does not modify code, approve or merge pull requests, deploy services, or change production resources.\n\n' +
