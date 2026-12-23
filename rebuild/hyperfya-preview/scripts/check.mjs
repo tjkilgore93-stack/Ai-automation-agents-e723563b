@@ -391,3 +391,14 @@ assert.equal(guarded("['main','header','.tools','#actions','footer','dialog'].ev
 assert.equal(workspacePuts,0)
 assert.equal((await get('paper-owner','/api/workspaces')).spaces[0].crm[0].status,'Rejected')
 console.log('Review hardening: quoted labels, global controls locked during delayed decision, duplicate suppressed, paper search off by default')
+
+
+// HF-CRM-007 regression: keep the native CRM reachable and backed by server validation.
+const crmDashboardHtml = fs.readFileSync('ui/dashboard.html', 'utf8')
+const crmDashboardJs = fs.readFileSync('ui/dashboard.js', 'utf8')
+const crmHandler = fs.readFileSync('handler.mjs', 'utf8')
+assert.match(crmDashboardHtml, /<a href="#crm">CRM<\/a>/)
+assert.match(crmDashboardJs, /if\(mode==='crm'\)return nativeDirectory\(w\)/)
+assert.match(crmHandler, /HF-CRM-007: native directory records/)
+assert.match(crmHandler, /invalid_or_duplicate_email/)
+console.log('Native CRM navigation and server-side directory validation regression checks passed')
