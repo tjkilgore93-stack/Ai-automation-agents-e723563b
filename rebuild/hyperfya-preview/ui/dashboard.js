@@ -144,9 +144,20 @@ function setupMate({w,tasks,open,total,won,money,idx,d}){
  function respond(q){
   const text=q.toLowerCase().trim()
   const match=w.deals.find(x=>x[0].length>1&&text.includes(x[0].toLowerCase()))
+  const contacts=w.contacts||[],companies=w.companies||[]
+  const contactMatch=contacts.find(c=>[c.name,c.email,c.phone].some(v=>typeof v==='string'&&v.length>1&&text.includes(v.toLowerCase())))
+  const companyMatch=companies.find(c=>c.name.length>1&&text.includes(c.name.toLowerCase()))
   const describe=x=>x[0]+' · '+money(x[2])+' · '+stages[x[3]]
   let focus=null,summary
-  if(match){
+  if(contactMatch){
+   const company=companies.find(c=>c.id===contactMatch.companyId)
+   summary='Contact: '+contactMatch.name+(contactMatch.email?' · '+contactMatch.email:'')+(contactMatch.phone?' · '+contactMatch.phone:'')+(company?' · '+company.name:'')+'.'
+  }else if(companyMatch){
+   const related=contacts.filter(c=>c.companyId===companyMatch.id)
+   summary='Company: '+companyMatch.name+(companyMatch.website?' · '+companyMatch.website:'')+'. '+related.length+' contact'+(related.length===1?'':'s')+(related.length?': '+related.map(c=>c.name).join(', '):'')+'.'
+  }else if(/\bcontacts\b|\bcustomers\b|\bcompanies\b|\baccounts\b/.test(text)){
+   summary=contacts.length+' contacts across '+companies.length+' companies. Ask for a contact or company name to see its saved CRM details.'
+  }else if(match){
    focus=tasks.includes(match)?match:null
    summary=describe(match)+'\n'+(focus?match[4]+' with '+match[1]+'.':match[3]===3?'This deal is won.':'Follow-up already reviewed.')
   }else if(/goal|target|quota/.test(text)){
