@@ -217,7 +217,7 @@ test('does not duplicate its review when the marker already exists', async () =>
     }
     throw new Error('Unexpected GitHub API request: ' + url);
   };
-  const response = await handleRequest(await signedRequest(payload()), env, mockFetch);
+  const response = await handleRequest(await signedRequest(payload(), { delivery: '00000000-0000-4000-8000-000000000002' }), env, mockFetch);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).action, 'already-commented');
   assert.equal(created, false);
