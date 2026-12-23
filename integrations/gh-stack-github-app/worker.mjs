@@ -98,7 +98,7 @@ export async function verifyWebhookSignature(rawBody, signature, secret) {
     false,
     ['sign']
   );
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody)));
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, (typeof rawBody === 'string' ? encoder.encode(rawBody) : rawBody)));
   const expected = 'sha256=' + [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
   return constantTimeEqual(expected, signature.toLowerCase());
 }
@@ -142,7 +142,7 @@ async function installationToken(fetchImpl, env, installationId) {
 }
 
 async function readBodyLimited(request, limit) {
-  if (!request.body) return '';
+  if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;
@@ -163,7 +163,7 @@ async function readBodyLimited(request, limit) {
   const body = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder('utf-8', { fatal: true }).decode(body);
+  return body;
 }
 
 export async function handleRequest(request, env, fetchImpl = fetch) {
@@ -196,7 +196,7 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
   let payload;
   try {
-    payload = JSON.parse(rawBody);
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody));
   } catch {
     return new Response('Invalid JSON', { status: 400 });
   }
