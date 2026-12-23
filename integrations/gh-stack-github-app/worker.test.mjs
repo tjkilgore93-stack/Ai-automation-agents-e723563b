@@ -9,7 +9,7 @@ const secret = 'synthetic-webhook-secret-for-tests-only';
 const appEnv = {
   GITHUB_APP_ID: '12345',
   GITHUB_APP_INSTALLATION_ID: '67890',
-  GITHUB_APP_PRIVATE_KEY: '',
+  GITHUB_APP_PRIVATE_KEY: 'synthetic-unused-test-key',
   GITHUB_WEBHOOK_SECRET: secret,
   ALLOWED_REPOSITORY: 'tjkilgore93-stack/Ai-automation-agents-e723563b'
 };
