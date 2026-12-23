@@ -6,14 +6,14 @@ const encoder = new TextEncoder();
 function base64url(bytes) {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function pemBytes(pem) {
   const body = pem
     .replace(/-----BEGIN [^-]+-----/g, '')
     .replace(/-----END [^-]+-----/g, '')
-    .replace(/\\s/g, '');
+    .replace(/\s/g, '');
   const binary = atob(body);
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
