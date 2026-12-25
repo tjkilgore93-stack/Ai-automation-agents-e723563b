@@ -337,8 +337,8 @@ function billing(w){
  document.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{if(confirm('Cancel this sample subscription?')){rows[b.dataset.cancel].status='Canceled';save()}})
  const note=$('#stripeStatus'),buttons=$('#testButtons')
  accountFetch('/api/test-checkout').then(r=>r.json()).then(info=>{
-  buttons.hidden=!info.ready
-  note.textContent=info.ready?(location.hash.endsWith('/returned')?'Returned from test checkout. Payment status is unverified.':location.hash.endsWith('/canceled')?'Test checkout canceled.':'Test mode only. Use test details. These sessions do not change simulated revenue.'):'Disconnected. Simulations above run independently of Stripe.'
+  buttons.hidden=!info.ready||info.isComplimentary
+  note.textContent=info.isComplimentary?'Complimentary founder access. No checkout or trial required.':info.founderConfigured===false?'Sandbox checkout disabled until founder identity is configured.':info.ready?(location.hash.endsWith('/returned')?'Returned from test checkout. Payment status is unverified.':location.hash.endsWith('/canceled')?'Test checkout canceled.':'Test mode only. Use test details. These sessions do not change simulated revenue.'):'Disconnected. Simulations above run independently of Stripe.'
  }).catch(()=>note.textContent='Test checkout unavailable.')
  document.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{
   buttons.hidden=true
