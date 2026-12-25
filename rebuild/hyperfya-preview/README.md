@@ -29,6 +29,32 @@ Run bash scripts/verify.sh in this directory to execute the same checks as CI. T
 
 ## Version 14 evidence and review hardening
 
-A draft can carry one factual claim, an HTTPS source URL, a supporting passage and an owner-entered assessment. If evidence is attached, approval requires Supported. This is manual assessment, not automated fact checking. Edits require fresh review. Controls are locked during a pending decision and quoted company labels are escaped.
+A draft can carry one factual claim, an HTTPS source URL, a supporting passage and an owner-entered assessment. Approval requires Supported evidence, including drafts without earlier evidence. This is manual assessment, not automated fact checking. Edits require fresh review. Controls are locked during a pending decision and quoted company labels are escaped.
 
 Paper-link import accepts Europe PMC article and arXiv abstract URLs. Direct paper search is off unless PAPER_SEARCH_ENABLED is explicitly true; keep it off until an isolated hosted check. No message is sent, live billing enabled, shared access granted, or production database changed. Run the existing Node 24 verification workflow. See PAPER-SEARCH.md and PLATFORM-RELEASE.md.
+
+## Owner-preview request hardening
+
+Every API request must match the fingerprint obtained from the trusted identity endpoint.
+The landing page captures that fingerprint when loaded, rejecting saves after account
+switching. JSON bodies are limited by streamed byte counts before parsing. Duplicate
+deal identifiers within a workspace are rejected rather than ambiguously linked to reviews.
+
+Run the regular verification script, then the optional real-browser test using Playwright
+and a locally installed Chromium binary:
+
+    bash scripts/verify.sh
+    CHROMIUM_PATH=/path/to/chromium node scripts/mobile-smoke.mjs
+
+The browser test uses a loopback-only HTTP server, disposable SQLite and simulated
+identity. The hosted identity provider and cloud DB are not exercised by this test.
+
+## Founder checkout protection
+
+The optional test checkout is disabled until the trusted server environment specifies
+HYPERFYA_FOUNDER_USER_ID. The verified founder receives complimentary access and
+checkout POST returns 409 before contacting Stripe. Other identities may use a
+configured test-mode key only. Stripe idempotency keys are scoped to the authenticated
+identity and the attempt UUID; the UI never grants complimentary status itself.
+Sample subscription simulations remain available and are not real payments or trials.
+No live provider, identity setting or billing configuration is changed by this patch.
