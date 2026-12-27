@@ -21,7 +21,7 @@ DO $$ DECLARE r jsonb; x jsonb; BEGIN
  IF jsonb_array_length(r->'rows')<>8 OR r->>'canSend'<>'false' OR r->>'canApprove'<>'false' OR r::text LIKE '%@example.invalid%' OR r::text LIKE '%Foreign secret%' OR r::text LIKE '%digest%' THEN RAISE EXCEPTION 'projection leak'; END IF;
  FOR x IN SELECT value FROM jsonb_array_elements(r->'rows') LOOP
  IF x->>'canIssueProof'<>'false' OR x->>'canApprove'<>'false' OR x->>'canSend'<>'false' THEN RAISE EXCEPTION 'authorization leak'; END IF;
- IF x->>'reason' IS DISTINCT FROM CASE x->>'id' WHEN 'SYN-1' THEN 'SUBSCRIPTION_OBSERVED_REVIEW_REQUIRED' WHEN 'SYN-2' THEN 'PROVIDER_OPT_OUT' WHEN 'SYN-3' THEN 'EVIDENCE_BINDING_MISMATCH' WHEN 'SYN-4' THEN 'EVIDENCE_STALE' WHEN 'SYN-5' THEN 'CHANNEL_UNVERIFIED' WHEN 'SYN-6' THEN 'STOP_SIGNAL' WHEN 'SYN-7' THEN 'EVIDENCE_CONFLICT' WHEN 'SYN-8' THEN 'STOP_SIGNAL' END THEN RAISE EXCEPTION 'wrong assessment %',x; END IF;
+ IF x->>'reason' IS DISTINCT FROM (CASE x->>'id' WHEN 'SYN-1' THEN 'SUBSCRIPTION_OBSERVED_REVIEW_REQUIRED' WHEN 'SYN-2' THEN 'PROVIDER_OPT_OUT' WHEN 'SYN-3' THEN 'EVIDENCE_BINDING_MISMATCH' WHEN 'SYN-4' THEN 'EVIDENCE_STALE' WHEN 'SYN-5' THEN 'CHANNEL_UNVERIFIED' WHEN 'SYN-6' THEN 'STOP_SIGNAL' WHEN 'SYN-7' THEN 'EVIDENCE_CONFLICT' WHEN 'SYN-8' THEN 'STOP_SIGNAL' END) THEN RAISE EXCEPTION 'wrong assessment %',x; END IF;
  END LOOP;
  BEGIN PERFORM public.hf_prospect_register_read('10000000-0000-4000-8000-000000000002'); RAISE EXCEPTION 'foreign scope allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM 1 FROM prospect_private.prospects; RAISE EXCEPTION 'direct read allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
