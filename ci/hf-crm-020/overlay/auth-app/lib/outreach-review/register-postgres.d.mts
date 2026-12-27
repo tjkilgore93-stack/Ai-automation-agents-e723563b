@@ -1,0 +1,2 @@
+type Row={id:string;business:string;sector:string;channel:'email'|'unverified';disposition:'HOLD'|'SUPPRESS';reason:string;providerStatus:'unknown'|'subscribed'|'unsubscribed';canSend:false;canApprove:false;canIssueProof:false}
+export function createPostgresRegister(o:{enabled:boolean;founderReview:{context():Promise<Array<{id:string}>>};rpc:(name:string,params:Record<string,unknown>)=>Promise<unknown>}):{list(org:string):Promise<Row[]>}
