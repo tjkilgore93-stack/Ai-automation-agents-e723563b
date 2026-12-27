@@ -14,10 +14,13 @@ cleanup(){
 }
 trap cleanup EXIT
 # Pull a versioned public image and run by resolved digest. No hosted service.
-docker pull postgrest/postgrest:v12.2.6
-restimage=$(docker image inspect postgrest/postgrest:v12.2.6 --format '{{index .RepoDigests 0}}')
+restimage=postgrest/postgrest@sha256:8946b230b8b33207290eed2b876e129e3bffc89a86785a51411f0c6893e62955
+docker pull "$restimage"
 echo "PostgREST fixture image: $restimage"
-docker run --rm --network none "$restimage" --version
+restbin=$(docker image inspect "$restimage" --format '{{index .Config.Cmd 0}}')
+test -n "$restbin"
+echo "PostgREST fixture executable: $restbin"
+docker run --rm --network none --entrypoint "$restbin" "$restimage" --version
 pguid=$(docker run --rm --network none --entrypoint id hf-crm-014-local -u postgres)
 pggid=$(docker run --rm --network none --entrypoint id hf-crm-014-local -g postgres)
 mkdir "$sock/pg" "$sock/http"
@@ -35,7 +38,7 @@ done
 docker exec --user postgres "$pgname" test -f /fixture-pg/ready
 export HF_CRM_021_SECRET=$(openssl rand -hex 32)
 # Do not print synthetic key. Both containers have no network or published ports.
-docker run -d --name "$restname" --network none --user "$pguid:$pggid" \
+docker run -d --name "$restname" --network none --user "$pguid:$pggid" --entrypoint "$restbin" \
  --mount "type=bind,source=$sock/pg,target=/fixture-pg,readonly" \
  --mount "type=bind,source=$sock/http,target=/fixture-http" \
  -e 'PGRST_DB_URI=postgresql://hf21_authenticator@/postgres?host=%2Ffixture-pg&port=55439' \
