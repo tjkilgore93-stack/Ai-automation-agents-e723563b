@@ -1,4 +1,4 @@
-name: HF-CRM-020 PostgreSQL private founder register certification
+name: HF-CRM-021 isolated authenticated PostgREST dashboard certification
 on:
   push:
     branches: ['test/hf-crm-014-postgres17-20261227']
@@ -9,6 +9,7 @@ on:
       - 'ci/hf-crm-018/**'
       - 'ci/hf-crm-019/**'
       - 'ci/hf-crm-020/**'
+      - 'ci/hf-crm-021/**'
 permissions:
   contents: read
 concurrency:
@@ -33,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "commit=$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 49efa77ca4a18bd4137782d3cbc1875c12a16754
+          test "$(git rev-parse HEAD^)" = 3107cb4fee7737aeba37518a21fb9902d7c05b37
           src=ci/hf-crm-014
           kit="$RUNNER_TEMP/hf-crm-014-kit"
           mkdir -m 755 "$kit"
@@ -52,7 +53,7 @@ jobs:
           done < ci/hf-crm-016/GIT-BLOBS-015.txt
           cp -a ci/hf-crm-016/overlay "$kit/"
           cp -a ci/hf-crm-018 "$kit/"
-          cp -a ci/hf-crm-019 ci/hf-crm-020 "$kit/"
+          cp -a ci/hf-crm-019 ci/hf-crm-020 ci/hf-crm-021 "$kit/"
           cp ci/hf-crm-020/pg/register-races.py "$kit/concurrency/"
           mkdir "$kit/hf-crm-016"
           cp ci/hf-crm-016/overlay/ci/hf-crm-015/*.sql "$kit/hf-crm-016/"
@@ -67,13 +68,13 @@ jobs:
           PG20
           chmod -R a+rX "$kit"
           echo "verified original blobs: $(wc -l < "$src/GIT-BLOBS.txt")"
-      - name: Preserve 182 offline Node regressions and 8 new adapter checks
+      - name: Preserve 190 offline Node regressions and 4 synthetic auth checks
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/hf-crm-014-kit"
           mkdir -p .isolated-home
-          env -i PATH="$PATH" HOME="$PWD/.isolated-home" node --test lead-agent/qualification.test.js ci/hyperfya-crm-postgres17/intake-handler.test.mjs synthetic/unsubscribe.test.mjs integration/workflow.test.mjs ci/hyperfya-crm-postgres17/mate-qualification.test.mjs review-patch/review-adapter.test.mjs overlay/ci/hf-crm-015/service.test.mjs hf-crm-018/regression/register.test.mjs hf-crm-019/private-source.test.mjs hf-crm-020/regression/register-postgres.test.mjs
+          env -i PATH="$PATH" HOME="$PWD/.isolated-home" node --test lead-agent/qualification.test.js ci/hyperfya-crm-postgres17/intake-handler.test.mjs synthetic/unsubscribe.test.mjs integration/workflow.test.mjs ci/hyperfya-crm-postgres17/mate-qualification.test.mjs review-patch/review-adapter.test.mjs overlay/ci/hf-crm-015/service.test.mjs hf-crm-018/regression/register.test.mjs hf-crm-019/private-source.test.mjs hf-crm-020/regression/register-postgres.test.mjs hf-crm-021/auth-fixture.test.mjs
       - name: Build disposable PostgreSQL 17 runner with Python
         shell: bash
         run: |
@@ -123,3 +124,8 @@ jobs:
 
       - name: Verify compiled PostgreSQL register page using loopback RPC mock
         run: node --test ci/hf-crm-020/dashboard-http.test.mjs
+
+
+      - name: Execute isolated end-to-end dashboard against actual PostgREST and PG17
+        shell: bash
+        run: bash ci/hf-crm-021/run-e2e.sh
