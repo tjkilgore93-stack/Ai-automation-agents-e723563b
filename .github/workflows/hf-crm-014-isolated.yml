@@ -1,0 +1,76 @@
+name: HF-CRM-014 isolated PostgreSQL certification
+on:
+  push:
+    branches: ['test/hf-crm-014-postgres17-20261227']
+    paths:
+      - '.github/workflows/hf-crm-014-isolated.yml'
+      - 'ci/hf-crm-014/**'
+permissions:
+  contents: read
+concurrency:
+  group: hf-crm-014-isolated
+  cancel-in-progress: false
+jobs:
+  certify:
+    if: ${{ github.event.repository.private == false && github.ref == 'refs/heads/test/hf-crm-014-postgres17-20261227' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Verify original blobs and assemble disposable test kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "commit=$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = b9f81d27e4a81a236c0015a57e8fc7820db6fa07
+          src=ci/hf-crm-014
+          kit="$RUNNER_TEMP/hf-crm-014-kit"
+          mkdir -m 755 "$kit"
+          cp -a "$src/." "$kit/"
+          while read -r hash path; do
+            test "$(git hash-object "$path")" = "$hash"
+            mkdir -p "$kit/$(dirname "$path")"
+            cp "$path" "$kit/$path"
+          done < "$src/GIT-BLOBS.txt"
+          archive="$kit/ci/hyperfya-crm-postgres17/v3.2-test-kit.tar.gz"
+          echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
+          mkdir "$kit/recovered-sql"
+          tar --no-same-owner -xzf "$archive" -C "$kit/recovered-sql"
+          chmod -R a+rX "$kit"
+          echo "verified original blobs: $(wc -l < "$src/GIT-BLOBS.txt")"
+      - name: Preserve 117 offline Node regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/hf-crm-014-kit"
+          mkdir -p .isolated-home
+          env -i PATH="$PATH" HOME="$PWD/.isolated-home" node --test lead-agent/qualification.test.js ci/hyperfya-crm-postgres17/intake-handler.test.mjs synthetic/unsubscribe.test.mjs integration/workflow.test.mjs ci/hyperfya-crm-postgres17/mate-qualification.test.mjs review-patch/review-adapter.test.mjs
+      - name: Build disposable PostgreSQL 17 runner with Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          base="$(docker image inspect postgres:17 --format '{{index .RepoDigests 0}}')"
+          echo "PostgreSQL base: $base"
+          context="$(mktemp -d)"
+          cat > "$context/Dockerfile" <<'DOCKER'
+          ARG PG_BASE
+          FROM ${PG_BASE}
+          RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build --build-arg "PG_BASE=$base" -t hf-crm-014-local "$context"
+          rm -rf "$context"
+          docker image inspect hf-crm-014-local --format 'Test image ID: {{.Id}}'
+      - name: Execute actual PostgreSQL security and lock-contention tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user postgres --entrypoint sh \
+            --mount "type=bind,source=$RUNNER_TEMP/hf-crm-014-kit,target=/work,readonly" \
+            hf-crm-014-local /work/concurrency/run-pg17.sh
