@@ -1,0 +1,23 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createFounderReview} from '../../auth-app/lib/outreach-review/service.mjs'
+const user='10000000-0000-4000-8000-000000000001',organizationId='20000000-0000-4000-8000-000000000001',leadId='30000000-0000-4000-8000-000000000001',draftId='40000000-0000-4000-8000-000000000001',hash='a'.repeat(64),scope={organizationId,leadId}
+function f(extra={}){
+ const calls=[];let role='founder',owner='owner';const d={id:draftId,revision:1,recipient:'synthetic@example.invalid',subject:'Synthetic',body:'Draft',fingerprint:hash,current:true,reviewRecorded:false}
+ const service=createFounderReview({enabled:true,verifyUser:async()=>({userId:user}),workspaceRole:async()=>role,organizations:async()=>[{id:organizationId,name:'Synthetic org',role:owner}],rpc:async(name,args)=>{calls.push({name,args});return {...scope,canSend:false,...(name==='hf_review_read'?{status:'ready',draft:d}:name==='hf_review_save'?d:{id:draftId,revision:1,reviewRecorded:true})}},...extra})
+ return {service,calls,setRole:x=>role=x,setOwner:x=>owner=x}
+}
+test('feature disabled fails before authentication or RPC',async()=>{const x=f({enabled:false,verifyUser:async()=>assert.fail()});await assert.rejects(x.service.context(),/review_disabled/);assert.equal(x.calls.length,0)})
+test('missing verified session fails closed',async()=>{const x=f({verifyUser:async()=>({})});await assert.rejects(x.service.read(scope));assert.equal(x.calls.length,0)})
+test('founder context returns only active owner organizations',async()=>{const x=f();assert.deepEqual(await x.service.context(),[{id:organizationId,name:'Synthetic org'}]);x.setOwner('member');assert.deepEqual(await x.service.context(),[])})
+test('employee cannot read review or mutate',async()=>{const x=f();x.setRole('employee');await assert.rejects(x.service.read(scope),/review_forbidden/);assert.equal(x.calls.length,0)})
+test('organization admin is not owner',async()=>{const x=f();x.setOwner('admin');await assert.rejects(x.service.read(scope),/review_forbidden/);assert.equal(x.calls.length,0)})
+test('foreign organization cannot reach RPC',async()=>{const x=f();await assert.rejects(x.service.read({...scope,organizationId:user}),/review_forbidden/);assert.equal(x.calls.length,0)})
+test('read returns scoped exact draft',async()=>{const x=f();const r=await x.service.read(scope);assert.equal(r.draft.id,draftId);assert.equal(r.canSend,false);assert.deepEqual(x.calls[0],{name:'hf_review_read',args:{p_org:organizationId,p_lead:leadId}})})
+test('held subscription remains held and draft absent',async()=>{const x=f({rpc:async()=>({...scope,status:'held',draft:null,canSend:false})});assert.deepEqual(await x.service.read(scope),{status:'held',draft:null,canSend:false})})
+test('mismatched response scope fails closed',async()=>{const x=f({rpc:async()=>({...scope,organizationId:user,status:'held',draft:null,canSend:false})});await assert.rejects(x.service.read(scope),/invalid_review_result/)})
+test('transport cannot advertise permission to send',async()=>{const x=f({rpc:async()=>({...scope,status:'held',draft:null,canSend:true})});await assert.rejects(x.service.read(scope),/invalid_review_result/);assert.equal(typeof x.service.send,'undefined')})
+test('save maps limited request with no actor override',async()=>{const x=f();await x.service.save({...scope,revision:0,subject:'Synthetic',body:'Draft'});assert.deepEqual(x.calls[0],{name:'hf_review_save',args:{p_org:organizationId,p_lead:leadId,p_revision:0,p_subject:'Synthetic',p_body:'Draft'}});await assert.rejects(x.service.save({...scope,revision:0,subject:'a',body:'b',actor:user}),/invalid_review_request/)})
+test('explicit exact review confirmation required',async()=>{const x=f();await assert.rejects(x.service.approve({...scope,draftId,fingerprint:hash,confirmed:false}));assert.equal(x.calls.length,0);const r=await x.service.approve({...scope,draftId,fingerprint:hash,confirmed:true});assert.equal(r.canSend,false);assert.deepEqual(x.calls[0],{name:'hf_review_approve',args:{p_org:organizationId,p_lead:leadId,p_draft:draftId,p_fingerprint:hash}})})
+test('revoked founder checked again on approve',async()=>{const x=f();await x.service.read(scope);x.setRole(null);await assert.rejects(x.service.approve({...scope,draftId,fingerprint:hash,confirmed:true}),/review_forbidden/);assert.equal(x.calls.length,1)})
+test('stale or ineligible DB denial is not approval',async()=>{const x=f({rpc:async()=>{throw Error('stale_or_ineligible_review')}});await assert.rejects(x.service.approve({...scope,draftId,fingerprint:hash,confirmed:true}),/stale_or_ineligible_review/)})

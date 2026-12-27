@@ -1,0 +1,15 @@
+4c61a904201514d1913bdddbc4894c48f84a2bbb  auth-app/app/dashboard/page.tsx
+a693c6df1690773999fbea0aa8217b6cba1035c0  auth-app/app/dashboard/actions.ts
+9b07657abf77d0fada4a7487232bbca34c0c26a1  auth-app/lib/supabase/require-user.ts
+b2071e23f30d6bfe1b3cb918030ce9a561e0245d  auth-app/lib/supabase/server.ts
+cc39afa2932cfd60be4deb0e9920ec370f3fe06c  auth-app/package.json
+25da9f84fe5c7c8d8c7efb6ce9d22f397af970cd  auth-app/app/api/v1/me/route.ts
+f89859ebd09edf1e758f7574769725b7015239f0  auth-app/lib/supabase/proxy.ts
+ddd9d75ebc8ba33ece9718959671119471d0e84a  auth-app/lib/workspace/server.ts
+f097095d23e75829798b712324a88845282755de  auth-app/lib/organizations/server.ts
+7bcb0e38c349e4d59dcc2bfdd32e639fd181ed0b  auth-app/app/dashboard/analytics/page.tsx
+253e6d0c43fb2273f1ac2bb8c3827e1dabf0d45a  auth-app/test/workspace-access.test.mjs
+d48af2936794ce635b8fae976dbbc4b751153158  auth-app/test/organization-access.test.mjs
+136ae401c8468d2783076bd62773ed91f8e80443  auth-app/supabase/migrations/202612010001_create_workspace_roles.sql
+c4e2d4c877070b444b1c9729e73a38d224a4ac7b  auth-app/lib/workspace/access.mjs
+cf1e4c18813508c5e8746a5c6ca6c5f5c8e472e3  auth-app/lib/organizations/access.mjs

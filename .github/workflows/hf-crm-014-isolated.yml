@@ -1,10 +1,11 @@
-name: HF-CRM-014 isolated PostgreSQL certification
+name: HF-CRM-016 authenticated dashboard certification
 on:
   push:
     branches: ['test/hf-crm-014-postgres17-20261227']
     paths:
       - '.github/workflows/hf-crm-014-isolated.yml'
       - 'ci/hf-crm-014/**'
+      - 'ci/hf-crm-016/**'
 permissions:
   contents: read
 concurrency:
@@ -14,7 +15,7 @@ jobs:
   certify:
     if: ${{ github.event.repository.private == false && github.ref == 'refs/heads/test/hf-crm-014-postgres17-20261227' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,12 +24,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Verify original blobs and assemble disposable test kit
         shell: bash
         run: |
           set -euo pipefail
           echo "commit=$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = b9f81d27e4a81a236c0015a57e8fc7820db6fa07
+          test "$(git rev-parse HEAD^)" = baed815b470b4b5624d7af86eb164dcae8cd2da0
           src=ci/hf-crm-014
           kit="$RUNNER_TEMP/hf-crm-014-kit"
           mkdir -m 755 "$kit"
@@ -42,15 +44,25 @@ jobs:
           echo "9c1ae01c849621e16c536b854196a78cd64b7da1aa70636ef421134885dcdad4  $archive" | sha256sum -c -
           mkdir "$kit/recovered-sql"
           tar --no-same-owner -xzf "$archive" -C "$kit/recovered-sql"
+          while read -r hash path; do
+            test "$(git hash-object "$path")" = "$hash"
+          done < ci/hf-crm-016/GIT-BLOBS-015.txt
+          cp -a ci/hf-crm-016/overlay "$kit/"
+          mkdir "$kit/hf-crm-016"
+          cp ci/hf-crm-016/overlay/ci/hf-crm-015/*.sql "$kit/hf-crm-016/"
+          mkdir -p "$kit/auth-app/supabase/migrations"
+          cp auth-app/supabase/migrations/202612010001_create_workspace_roles.sql "$kit/auth-app/supabase/migrations/"
+          cp ci/hf-crm-016/founder-races.py "$kit/concurrency/"
+          cat ci/hf-crm-016/append-pg.sh >> "$kit/concurrency/run-pg17.sh"
           chmod -R a+rX "$kit"
           echo "verified original blobs: $(wc -l < "$src/GIT-BLOBS.txt")"
-      - name: Preserve 117 offline Node regressions
+      - name: Preserve 131 offline Node regressions
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/hf-crm-014-kit"
           mkdir -p .isolated-home
-          env -i PATH="$PATH" HOME="$PWD/.isolated-home" node --test lead-agent/qualification.test.js ci/hyperfya-crm-postgres17/intake-handler.test.mjs synthetic/unsubscribe.test.mjs integration/workflow.test.mjs ci/hyperfya-crm-postgres17/mate-qualification.test.mjs review-patch/review-adapter.test.mjs
+          env -i PATH="$PATH" HOME="$PWD/.isolated-home" node --test lead-agent/qualification.test.js ci/hyperfya-crm-postgres17/intake-handler.test.mjs synthetic/unsubscribe.test.mjs integration/workflow.test.mjs ci/hyperfya-crm-postgres17/mate-qualification.test.mjs review-patch/review-adapter.test.mjs overlay/ci/hf-crm-015/service.test.mjs
       - name: Build disposable PostgreSQL 17 runner with Python
         shell: bash
         run: |
@@ -74,3 +86,20 @@ jobs:
           docker run --rm --network none --user postgres --entrypoint sh \
             --mount "type=bind,source=$RUNNER_TEMP/hf-crm-014-kit,target=/work,readonly" \
             hf-crm-014-local /work/concurrency/run-pg17.sh
+      - name: Compile the candidate in disposable checkout
+        shell: bash
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54391
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:54392
+          NEXT_TELEMETRY_DISABLED: '1'
+          HYPERFYA_OUTREACH_REVIEW_UI: 'false'
+        run: |
+          set -euo pipefail
+          cp -a ci/hf-crm-016/overlay/auth-app/. auth-app/
+          cd auth-app
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - name: Verify authenticated dashboard and server actions using loopback mock
+        run: node --test ci/hf-crm-016/dashboard-http.test.mjs
