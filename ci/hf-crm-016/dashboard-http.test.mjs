@@ -61,10 +61,10 @@ test('compiled authenticated dashboard and actual server actions over loopback, 
  assert.equal(calls.at(-1).name,'hf_review_read')
  const n=calls.length;r=await get(origin+path+'?'+new URLSearchParams({organizationId:actor,leadId:lead}));assert.equal(r.status,200);assert.match(await r.text(),/Review unavailable or changed/);assert.equal(calls.length,n)
  status='ready';r=await get();html=await r.text();assert.match(html,/Synthetic subject/);assert.match(html,/Exact saved revision/);assert.match(html,/Record founder review/);assert.doesNotMatch(html,/>Send (?:message|email)</i)
- const post=async(name,fields)=>fetch(origin+path,{method:'POST',redirect:'manual',headers:{cookie,origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({[name]:'',...fields}),signal:AbortSignal.timeout(8000)})
+ const post=async(name,fields)=>{const body=new FormData();body.set(name,'');for(const [k,v] of Object.entries(fields))body.set(k,v);return fetch(url,{method:'POST',redirect:'manual',headers:{cookie,origin},body,signal:AbortSignal.timeout(8000)})}
  const save=actionName(html,'Save draft revision')
  r=await post(save,{organizationId:org,leadId:lead,revision:'1',subject:'Synthetic edited',body:'Synthetic edited body'})
- assert.equal(r.status,303,'save status '+r.status+' '+logs.slice(-1500))
+ assert.equal(r.status,303,'save status '+r.status+'; last RPC '+calls.at(-1)?.name+'; '+logs.slice(-1500))
  assert.deepEqual(calls.at(-1),{name:'hf_review_save',body:{p_org:org,p_lead:lead,p_revision:1,p_subject:'Synthetic edited',p_body:'Synthetic edited body'}})
  r=await get();html=await r.text();const approve=actionName(html,'Record founder review')
  r=await post(approve,{organizationId:org,leadId:lead,draftId:draft,fingerprint:hash,confirmed:'yes'})

@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "commit=$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = baed815b470b4b5624d7af86eb164dcae8cd2da0
+          test "$(git rev-parse HEAD^)" = 241ca088a9eab081d7d46c6d557c843744cc4087
           src=ci/hf-crm-014
           kit="$RUNNER_TEMP/hf-crm-014-kit"
           mkdir -m 755 "$kit"
