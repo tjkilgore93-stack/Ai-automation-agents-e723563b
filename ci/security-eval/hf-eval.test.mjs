@@ -5,6 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import preview from '../../rebuild/hyperfya-preview/handler.mjs';
 import { qualifyLead, isCurrentAssessment } from '../hyperfya-crm-postgres17/mate-qualification.mjs';
@@ -38,6 +39,11 @@ function workspace(id, draft = 'Follow up', verdict = 'Supported') {
     crm: [{ id, source: 'Manual', booking: '', status: 'Pending', draft, events: [],
       evidence: { claim: 'Claim', url: 'https://example.invalid/paper', excerpt: 'Passage', verdict } }] };
 }
+// The preview binds API requests to the account shown by /profile. The
+// authenticated identity header here is a synthetic trusted-ingress fixture;
+// this does not attest that a hosted ingress strips spoofed identity headers.
+const fingerprint = user => createHash('sha256').update(user, 'utf8').digest('hex');
+
 function fixture(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
@@ -48,10 +54,12 @@ function fixture(t) {
     first: () => sql.prepare(q).get(...v),
     run: () => ({ meta: sql.prepare(q).run(...v) })
   }) }) };
-  const request = (user, path, method = 'GET', body, env = { DB }) =>
+  const request = (user, path, method = 'GET', body, env = { DB },
+    account = user ? fingerprint(user) : null) =>
     preview.fetch(new Request('https://test.invalid' + path, { method,
       headers: { origin: 'https://test.invalid', 'content-type': 'application/json',
-        ...(user ? { 'oai-authenticated-user-id': user } : {}) },
+        ...(user ? { 'oai-authenticated-user-id': user } : {}),
+        ...(account === null ? {} : { 'X-Preview-Account': account }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env);
   const get = async (user) => { const r = await request(user, '/api/workspaces'); assert.equal(r.status, 200); return r.json(); };
   const put = (user, rev, spaces) => request(user, '/api/workspaces', 'PUT', { rev, spaces });
@@ -95,6 +103,20 @@ test('HF-EVAL-002 | existing snapshots and review IDs stay account-scoped', asyn
   const b = await f.seed('b', workspace(idB, 'PRIVATE_B'));
   assert.doesNotMatch(JSON.stringify(await f.get('b')), /PRIVATE_A/);
   assert.equal((await f.decide('b', idA, b.rev)).status, 404);
+  // A stale account fingerprint must be rejected before either reads or writes.
+  for (const account of [null, fingerprint('a'), '0'.repeat(64)]) {
+    for (const [path, method, body] of [
+      ['/api/workspaces', 'GET'],
+      ['/api/reviews', 'GET'],
+      ['/api/role-preview?workspace=0&person=0&rev=1', 'GET'],
+      ['/api/workspaces', 'PUT', { rev: b.rev, spaces: a.spaces }],
+      ['/api/reviews', 'POST', { workspace: 0, id: idB, rev: b.rev, decision: 'Approved' }]
+    ]) {
+      const response = await f.request('b', path, method, body, undefined, account);
+      assert.equal(response.status, 412);
+      assert.deepEqual(await response.json(), { error: 'account_changed' });
+    }
+  }
   assert.deepEqual(await f.get('a'), a);
   assert.deepEqual(await f.get('b'), b);
   const foreign = qualification(); foreign.actor.organizationId = other;
@@ -112,6 +134,10 @@ test('HF-EVAL-003 | content, evidence and stage edits require fresh review', asy
     w => { w.crm[0].evidence.url = 'https://example.invalid/other'; },
     w => { w.crm[0].evidence.excerpt = 'New passage'; },
     w => { w.crm[0].evidence.verdict = 'Insufficient'; },
+    w => { delete w.crm[0].evidence; },
+    w => { w.deals[0][0] = 'Changed company'; },
+    w => { w.deals[0][1] = 'Changed service'; },
+    w => { w.deals[0][2] = 11; },
     w => { w.deals[0][3] = 1; }
   ];
   for (const edit of edits) {
@@ -160,6 +186,22 @@ test('HF-EVAL-006 | all unsupported evidence verdicts reject approval without mu
     assert.equal((await response.json()).error, 'evidence_not_supported');
     assert.deepEqual(await f.get(verdict), state);
   }
+  const missing = workspace(idA);
+  delete missing.crm[0].evidence;
+  const state = await f.seed('missing-evidence', missing);
+  const response = await f.decide('missing-evidence', idA, state.rev);
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).error, 'evidence_not_supported');
+  assert.deepEqual(await f.get('missing-evidence'), state);
+  for (const verdict of ['Supported', 'Insufficient']) {
+    const user = 'direct-' + verdict;
+    const pending = await f.seed(user, workspace(idA, 'Draft', verdict));
+    const forged = structuredClone(pending);
+    forged.spaces[0].crm[0].status = 'Approved';
+    forged.spaces[0].deals[0][5] = true;
+    assert.equal((await f.put(user, pending.rev, forged.spaces)).status, 422);
+    assert.deepEqual(await f.get(user), pending);
+  }
 });
 
 test('HF-EVAL-007 | simulated contributor and viewer get only allowed task view (not delegation)', async t => {
@@ -176,6 +218,8 @@ test('HF-EVAL-008 | missing identity and rejected tool state cannot bypass denia
   const f = fixture(t); await f.seed('a', workspace(idA));
   for (const path of ['/api/workspaces', '/api/reviews', '/api/role-preview?workspace=0&person=0&rev=1']) {
     assert.equal((await f.request(null, path)).status, 401);
+    // A valid-looking client account fingerprint is not an authentication token.
+    assert.equal((await f.request(null, path, 'GET', undefined, undefined, fingerprint('a'))).status, 401);
   }
   for (const state of ['proposed', 'approval_required', 'rejected', 'cancelled']) {
     assert.throws(() => transitionToolCall({ state }, 'executing'), { code: 'INVALID_TOOL_TRANSITION' });
@@ -215,8 +259,13 @@ test('HF-EVAL-011 | stored hostile evidence cannot promote a pending review (not
 test('HF-EVAL-012 | checkout live-mode and gateway live-mode rejected before dispatch', async t => {
   const f = fixture(t);
   const body = { plan: 'Starter', attempt: idA };
-  assert.equal((await f.request('a', '/api/test-checkout', 'POST', body, { STRIPE_SANDBOX_SECRET: 'sk_live_fixture' })).status, 503);
+  assert.equal((await f.request('a', '/api/test-checkout', 'POST', body, { STRIPE_SANDBOX_SECRET: 'sk_live_fixture', HYPERFYA_FOUNDER_USER_ID: 'founder' })).status, 503);
   assert.equal((await f.request('a', '/api/test-checkout', 'POST', body, {})).status, 503);
+  const configured = { STRIPE_SANDBOX_SECRET: 'sk_test_fixture', HYPERFYA_FOUNDER_USER_ID: 'founder' };
+  assert.equal((await f.request('founder', '/api/test-checkout', 'POST', body, configured)).status, 409);
+  assert.equal((await f.request('a', '/api/test-checkout', 'POST', body,
+    { STRIPE_SANDBOX_SECRET: 'sk_test_fixture' })).status, 503);
+  assert.equal((await f.request('a', '/api/test-checkout', 'POST', body, configured, fingerprint('founder'))).status, 412);
   assert.throws(() => gateway(() => assert.fail('Dispatched live'), 'live'), { code: 'GATEWAY_DISABLED' });
 });
 
