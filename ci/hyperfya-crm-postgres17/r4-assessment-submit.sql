@@ -1,0 +1,6 @@
+SET ROLE service_role;
+WITH snap AS MATERIALIZED (
+ SELECT mate_private.load_snapshot('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000096') AS s
+)
+SELECT mate_private.save_assessment('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000096',(s->>'consentRevision')::bigint,(s->>'settingRevision')::bigint,s->>'snapshotHash',true,true,true,false) FROM snap;
+RESET ROLE;

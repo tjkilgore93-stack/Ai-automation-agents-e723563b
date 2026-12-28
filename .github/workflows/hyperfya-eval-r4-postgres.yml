@@ -1,0 +1,40 @@
+name: HF-EVAL R4 PostgreSQL isolated regression
+on:
+  push:
+    branches:
+      - dev/hf-eval-001r4-postgres-20261228
+permissions:
+  contents: read
+concurrency:
+  group: hf-eval-r4-postgres-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  postgres:
+    # Standard free hosted runner for this verified public repository.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare pinned synthetic kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "HF_EVAL_SOURCE_SHA=$GITHUB_SHA"
+          mkdir -m 755 "$RUNNER_TEMP/hf-eval-r4"
+          sh ci/hyperfya-crm-postgres17/prepare-r4.sh "$RUNNER_TEMP/hf-eval-r4"
+      - name: Execute existing and R4 PostgreSQL 17 assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Digest recovered from the prior successful isolated job 155656245520.
+          image='docker.io/library/postgres@sha256:6525076e7f52379c00944325cbe0c01d649cc01a505e24d9873b2a5199cadb30'
+          docker pull "$image"
+          docker run --rm --network none --user postgres --entrypoint sh "$image" -c 'postgres --version'
+          docker run --rm --network none --user postgres --entrypoint sh \
+            --mount "type=bind,source=$RUNNER_TEMP/hf-eval-r4,target=/work,readonly" \
+            "$image" /work/run-local.sh
+          echo 'HF_EVAL_R4_POSTGRES_PASSED'
