@@ -39,13 +39,25 @@ The Worker needs outbound HTTPS access to GitHub's API. No D1/KV binding is requ
 
 ## Local verification
 
-From the repository root:
+From the repository root with Node.js 24:
 
 ```sh
-node --test integrations/gh-stack-github-app/worker.test.mjs
+node --test integrations/gh-stack-github-app/dedupe.test.mjs integrations/gh-stack-github-app/worker.test.mjs integrations/gh-stack-github-app/recovery.test.mjs
 ```
 
-The tests use synthetic payloads, generated test keys, and a mocked GitHub API. They do not call GitHub or Cloudflare.
+The tests use synthetic payloads, generated test keys, and a mocked GitHub API.
+They do not call GitHub or Cloudflare. Run all three suites explicitly; the root
+application test command does not include every webhook suite.
+
+The recovery suite uses independent child processes and separate disposable
+SQLite files for reservation state and mock provider effects. It verifies
+actual SIGKILL/restart, simultaneous reservations, expired in-flight writes,
+commit acknowledgement loss, missing or foreign reconciliation markers,
+temporarily stale reads, and per-PR reservation namespaces. Each fixture
+counts provider POST attempts and committed mock effects independently.
+This is local process-recovery evidence, not a test of the hosted Durable
+Object runtime or the real GitHub API. Do not treat it as full HF-EVAL-005
+or HF-EVAL-009 production certification.
 
 For local webhook forwarding, a temporary Smee channel may be used only with a test App and synthetic test repository. Do not use Smee for production delivery. Production webhook delivery must go directly to the HTTPS Worker endpoint.
 
