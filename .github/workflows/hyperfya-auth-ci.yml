@@ -21,14 +21,24 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
     defaults:
       run:
         working-directory: auth-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Verify certification runtime
+        run: |
+          node --version
+          npm --version
+          node -e "if (process.version !== v24.24.0) process.exit(1)"
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Runtime contract tests
@@ -46,6 +56,6 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          NEXT_PUBLIC_SUPABASE_URL: https://yxrspvibmnfgnytijedd.supabase.co
+          NEXT_PUBLIC_SUPABASE_URL: https://supabase.invalid
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
           NEXT_PUBLIC_SITE_URL: http://localhost:3000

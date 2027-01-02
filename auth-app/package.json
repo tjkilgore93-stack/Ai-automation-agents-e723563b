@@ -14,7 +14,7 @@
     "test:workspace": "node --test ./test/workspace-access.test.mjs",
     "test:organizations": "node --test ./test/organization-access.test.mjs",
     "test:me": "node --test ./test/me-route.test.mjs",
-    "test:auth": "node --test ./test/auth-errors.test.mjs",
+    "test:auth": "node --test ./test/auth-errors.test.mjs ./test/proxy-response.test.mjs",
     "test:all": "npm run test:runtime && npm run test:workspace && npm run test:organizations && npm run test:me && npm run test:auth",
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",
